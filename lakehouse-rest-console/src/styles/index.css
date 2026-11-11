@@ -13,6 +13,7 @@
 
 :root {
   --pc-sidebar-w: 252px;
+  --pc-sidebar-w-collapsed: 64px;
   --pc-sidebar-bg: #0e1626;
   --pc-sidebar-fg: #c7d2e3;
   --pc-sidebar-dim: #7b8aa3;
@@ -113,6 +114,7 @@
 
 html.dark {
   --pc-sidebar-bg: #070c16;
+  --pc-sidebar-w-collapsed: 64px;
   --pc-sidebar-fg: #c3cfe3;
   --pc-sidebar-dim: #6f7f99;
   --pc-sidebar-hover: rgba(255, 255, 255, 0.05);

@@ -1,12 +1,23 @@
 <template>
   <div class="pc-shell">
-    <aside class="pc-sidebar pc-scroll">
+    <aside class="pc-sidebar pc-scroll" :class="{ 'pc-sidebar--collapsed': collapsed }">
       <div class="pc-brand">
         <div class="pc-brand-mark">P</div>
         <div class="pc-brand-text">
           <div class="pc-brand-name">LakeHouse Catalog</div>
           <div class="pc-brand-sub">管理控制台</div>
         </div>
+        <!-- 收缩入口：Logo 旁的汉堡切换，默认展开、不持久化（每次都展开） -->
+        <el-button
+          class="pc-brand-toggle"
+          size="small"
+          text
+          circle
+          :aria-label="collapsed ? '展开侧边栏' : '收起侧边栏'"
+          @click="toggleSidebar"
+        >
+          <el-icon><component :is="collapsed ? 'Expand' : 'Fold'" /></el-icon>
+        </el-button>
       </div>
 
       <nav class="pc-nav">
@@ -19,7 +30,10 @@
             class="pc-nav-item"
             :class="{ 'is-active': isActive(item) }"
           >
-            <el-icon class="pc-nav-icon"><component :is="item.icon" /></el-icon>
+            <!-- 收缩态下只剩图标，hover 时给出文字提示；展开态关掉提示 -->
+            <el-tooltip :content="item.title" placement="right" :disabled="!collapsed">
+              <el-icon class="pc-nav-icon"><component :is="item.icon" /></el-icon>
+            </el-tooltip>
             <span>{{ item.title }}</span>
           </RouterLink>
         </div>
@@ -101,7 +115,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import { navGroups } from '@/router/index.js'
@@ -113,6 +127,18 @@ import { theme } from '@/store/theme.js'
 
 const route = useRoute()
 const router = useRouter()
+
+/**
+ * 侧边栏收缩状态。
+ *
+ * <p>默认展开（每刷新一次都回到展开）：收缩只影响当前会话的视觉，不值得持久化到
+ * localStorage——那样会有人「上次收起了，这次也收起」，与「每次都默认展开」的诉求相悖。
+ */
+const collapsed = ref(false)
+
+function toggleSidebar() {
+  collapsed.value = !collapsed.value
+}
 
 const groups = navGroups()
 
@@ -248,6 +274,41 @@ onMounted(() => {
   background: var(--pc-sidebar-bg);
   color: var(--pc-sidebar-fg);
   overflow-y: auto;
+  transition: width 0.18s ease;
+}
+
+/* --- 收缩态：只剩图标，整列居中 ------------------------------------ */
+
+.pc-sidebar--collapsed {
+  width: var(--pc-sidebar-w-collapsed);
+}
+
+.pc-sidebar--collapsed .pc-brand-text,
+.pc-sidebar--collapsed .pc-nav-label,
+.pc-sidebar--collapsed .pc-sidebar-foot,
+.pc-sidebar--collapsed .pc-nav-item span {
+  display: none;
+}
+
+/* 品牌区在收缩态改为纵向居中：Logo 在上、切换按钮在下 */
+.pc-sidebar--collapsed .pc-brand {
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 0 14px;
+}
+
+.pc-sidebar--collapsed .pc-brand-toggle {
+  margin: 0;
+}
+
+/* 导航项只留图标并居中（图标本身已是 16px，整列靠 width 收成 64px） */
+.pc-sidebar--collapsed .pc-nav {
+  padding: 8px 0 18px;
+}
+
+.pc-sidebar--collapsed .pc-nav-item {
+  justify-content: center;
+  padding: 10px 0;
 }
 
 .pc-brand {
@@ -280,6 +341,16 @@ onMounted(() => {
   font-size: 13px;
   color: var(--pc-sidebar-dim);
   margin-top: 1px;
+}
+
+/* 切换按钮推到品牌行最右；收缩态下改纵向居中（见上面的 --collapsed 规则） */
+.pc-brand-toggle {
+  margin-left: auto;
+  color: var(--pc-sidebar-dim);
+}
+
+.pc-brand-toggle:hover {
+  color: var(--pc-sidebar-fg);
 }
 
 .pc-nav {
