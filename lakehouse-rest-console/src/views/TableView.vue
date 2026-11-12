@@ -747,6 +747,18 @@
     <!-- 创建全局索引：复用优化任务管线，在 k8s 上跑 CALL sys.create_global_index -->
     <el-dialog v-model="indexDialog.open" title="创建全局索引" width="580px" :close-on-click-modal="false"
       destroy-on-close>
+      <el-alert v-if="!indexPrereqOk" type="warning" :closable="false" show-icon
+        style="margin-bottom: 16px">
+        <template #title>该表未满足全局索引前置条件，建议先开启表属性再创建索引</template>
+        <template #default>
+          <div style="margin: 4px 0 0; line-height: 1.7">
+            全局索引建立在 Data Evolution（append）表之上、依赖 row-id 追踪，需为表设置以下 TBLPROPERTIES（缺哪个列哪个）：
+            <ul style="margin: 6px 0 0; padding-left: 18px">
+              <li v-for="m in indexPrereqMissing" :key="m"><code>{{ m }}</code></li>
+            </ul>
+          </div>
+        </template>
+      </el-alert>
       <el-form label-position="top" size="small" class="pc-form">
         <el-form-item label="列名（index-column）" required>
           <el-select v-model="indexDialog.column" filterable clearable placeholder="选择要建立索引的列" style="width: 100%">
@@ -770,7 +782,7 @@
       </el-form>
       <template #footer>
         <el-button @click="indexDialog.open = false">取消</el-button>
-        <el-button type="primary" :loading="indexDialog.saving" @click="saveIndex">创建</el-button>
+        <el-button type="primary" :loading="indexDialog.saving" :disabled="!indexPrereqOk" @click="saveIndex">创建</el-button>
       </template>
     </el-dialog>
   </div>
@@ -1544,6 +1556,24 @@ const indexCallPreview = computed(() => {
   if (indexDialog.options.trim()) parts.push(`options => '${indexDialog.options.trim()}'`)
   return `CALL ${prefix.value}.sys.create_global_index(\n  ` + parts.join(',\n  ') + '\n)'
 })
+
+/** 全局索引前置条件：本系统的 10 种索引（btree / bitmap / fm / multivalue / ivf-* / diskann / full-text）
+ *  全部走 CALL sys.create_global_index，即都是「全局索引」。全局索引建立在 Data Evolution（append）表之上、
+ *  依赖 row-id 追踪，因此表必须开启 row-tracking / data-evolution / global-index。
+ *  - row-tracking.enabled、data-evolution.enabled：默认 false，必须显式 = 'true'。
+ *  - global-index.enabled：Paimon 2.x 默认 true，缺省视为已开启；仅当被显式置为 false 时才不满足。
+ *  不满足时对话框给出告警并禁用「创建」按钮，提示用户先改表属性。 */
+const indexPrereqMissing = computed(() => {
+  const opt = table0.value?.schema?.options || {}
+  const isTrue = (k) => opt[k] != null && String(opt[k]).toLowerCase() === 'true'
+  const globalIndexOn = opt['global-index.enabled'] == null ? true : isTrue('global-index.enabled')
+  const miss = []
+  if (!isTrue('row-tracking.enabled')) miss.push("row-tracking.enabled = 'true'")
+  if (!isTrue('data-evolution.enabled')) miss.push("data-evolution.enabled = 'true'")
+  if (!globalIndexOn) miss.push("global-index.enabled = 'true'")
+  return miss
+})
+const indexPrereqOk = computed(() => indexPrereqMissing.value.length === 0)
 
 function openIndexDialog() {
   Object.assign(indexDialog, { open: true, saving: false, column: '', type: '', partitions: '', options: '' })
