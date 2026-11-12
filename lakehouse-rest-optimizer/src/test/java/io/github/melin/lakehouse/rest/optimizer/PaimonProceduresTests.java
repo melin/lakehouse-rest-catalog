@@ -330,6 +330,17 @@ class PaimonProceduresTests {
                 PaimonProcedures.normalizeActions(List.of("index_drop", "index_build")));
     }
 
+    @Test
+    void isIndexActionRecognizesBuildAndDropOnly() {
+        assertTrue(PaimonProcedures.isIndexAction("index_build"));
+        assertTrue(PaimonProcedures.isIndexAction("index_drop"));
+        assertFalse(PaimonProcedures.isIndexAction("compact"));
+        assertFalse(PaimonProcedures.isIndexAction("expire"));
+        assertFalse(PaimonProcedures.isIndexAction("orphan"));
+        assertFalse(PaimonProcedures.isIndexAction("something-else"));
+        assertFalse(PaimonProcedures.isIndexAction(null));
+    }
+
     /** 期望的窗口起点（与实现同一条规则：{@code now - hours}，按 JVM 默认时区格式化）。 */
     private static String expected(long hours) {
         return DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")

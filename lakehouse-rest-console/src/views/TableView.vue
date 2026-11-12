@@ -749,7 +749,9 @@
       destroy-on-close>
       <el-form label-position="top" size="small" class="pc-form">
         <el-form-item label="列名（index-column）" required>
-          <el-input v-model="indexDialog.column" placeholder="要建立索引的列，例如 name" />
+          <el-select v-model="indexDialog.column" filterable clearable placeholder="选择要建立索引的列" style="width: 100%">
+            <el-option v-for="c in indexColumns" :key="c.name" :label="`${c.name} (${c.type})`" :value="c.name" />
+          </el-select>
         </el-form-item>
         <el-form-item label="索引类型（index-type）" required>
           <el-select v-model="indexDialog.type" placeholder="选择类型" style="width: 100%">
@@ -964,6 +966,11 @@ const isObjectTable = computed(() => tableKind.value === 'object-table')
 
 /** 数据策略编辑器的列选项来源：与预览同一份全量 schema（列名 + 类型）。 */
 const policyColumns = computed(() =>
+  (table0.value?.schema?.fields || []).map((field) => ({ name: field.name, type: field.type })),
+)
+
+/** 创建索引对话框的「列名」下拉选项：全量 schema 的字段（列名 + 类型），filterable 可搜索。 */
+const indexColumns = computed(() =>
   (table0.value?.schema?.fields || []).map((field) => ({ name: field.name, type: field.type })),
 )
 

@@ -419,4 +419,9 @@ public final class PaimonProcedures {
         }
         return normalized;
     }
+
+    /** 是否索引建/删动作（{@code create/drop_global_index}）：它们走独立的 CALL，不入存储优化策略回路。 */
+    public static boolean isIndexAction(String action) {
+        return INDEX_BUILD.equals(action) || INDEX_DROP.equals(action);
+    }
 }

@@ -152,6 +152,13 @@ public final class TableOptimizerJob {
         boolean changed = false;
         for (Step step : steps) {
             long started = System.currentTimeMillis();
+            // 执行前先把要发的 CALL 打出来：失败时这行是复现依据，平时也是审计轨迹。
+            // 索引动作额外标出「存储过程 SQL」，便于在 Pod 日志里直接看到建/删索引到底发了什么。
+            if (PaimonProcedures.isIndexAction(step.action())) {
+                log.info("table {}: index action {} -> procedure SQL: {}", within, step.action(), step.statement());
+            } else {
+                log.info("table {}: executing {} -> {}", within, step.action(), step.statement());
+            }
             StepResult result;
             try {
                 result = switch (format) {
@@ -259,6 +266,8 @@ public final class TableOptimizerJob {
                 Row row = session.sql(step.statement()).head();
                 boolean applied = asBoolean(row, "result");
                 metrics.put("result", Boolean.toString(applied));
+                // 把这次下发的存储过程 SQL 一并存进指标，控制台任务详情里能直接看到建了什么索引。
+                metrics.put("procedure-sql", step.statement());
                 return new StepResult(applied, metrics);
             }
             case PaimonProcedures.INDEX_DROP -> {
@@ -270,9 +279,16 @@ public final class TableOptimizerJob {
                 metrics.put("result", Boolean.toString(applied));
                 long dropped = asLong(row, "dropped_file_count");
                 metrics.put("dropped-files", Long.toString(dropped));
+                // 把这次下发的存储过程 SQL 一并存进指标，控制台任务详情里能直接看到删了什么索引。
+                metrics.put("procedure-sql", step.statement());
                 return new StepResult(applied || dryRun(step), metrics);
             }
-            default -> throw new IllegalArgumentException("unsupported action: " + step.action());
+            default -> {
+                // 动作不被本执行器识别：先记一行日志（带表名与未知动作）再抛，
+                // 让这次失败在 Pod 日志里可检索、且错误信息明确——不静默跳过。
+                log.error("table {}: unsupported Paimon action '{}'", table, step.action());
+                throw new IllegalArgumentException("unsupported action: " + step.action());
+            }
         }
     }
 
@@ -321,7 +337,10 @@ public final class TableOptimizerJob {
                 metrics.put("deleted-files", Long.toString(files));
                 return new StepResult(files > 0 || dryRun(step), metrics);
             }
-            default -> throw new IllegalArgumentException("unsupported action: " + step.action());
+            default -> {
+                log.error("unsupported Iceberg action '{}'", step.action());
+                throw new IllegalArgumentException("unsupported action: " + step.action());
+            }
         }
     }
 
@@ -367,7 +386,10 @@ public final class TableOptimizerJob {
                 metrics.put("bytes-removed", humanSize(bytes));
                 return new StepResult(versions > 0, metrics);
             }
-            default -> throw new IllegalArgumentException("unsupported lance action: " + step.action());
+            default -> {
+                log.error("unsupported Lance action '{}'", step.action());
+                throw new IllegalArgumentException("unsupported lance action: " + step.action());
+            }
         }
     }
 
