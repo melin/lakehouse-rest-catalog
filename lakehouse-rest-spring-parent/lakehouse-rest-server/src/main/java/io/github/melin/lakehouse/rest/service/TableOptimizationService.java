@@ -2,6 +2,7 @@ package io.github.melin.lakehouse.rest.service;
 
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
 import io.github.melin.lakehouse.rest.domain.entity.DatabaseEntity;
+import io.github.melin.lakehouse.rest.domain.entity.OptimizationJobEntity;
 import io.github.melin.lakehouse.rest.domain.entity.OptimizationJobItemEntity;
 import io.github.melin.lakehouse.rest.domain.entity.TableEntity;
 import io.github.melin.lakehouse.rest.domain.entity.TableOptimizationEntity;
@@ -146,6 +147,12 @@ public class TableOptimizationService {
                 // （能力边界由 ActionPolicy.supported 表达，见 toPolicy）。
                 if (!OptimizationOptions.isSupported(format, action)) {
                     throw ApiException.badRequest(OptimizationOptions.unsupportedReason(format, action));
+                }
+                // 索引动作（INDEX_BUILD / INDEX_DROP）不走策略：它们由表详情页「索引」Tab
+                // 上的按钮按一次提交一次，不进策略/默认值/调度。放到策略里更新等于一个永不生效的开关。
+                if (OptimizationOptions.isIndexAction(action)) {
+                    throw ApiException.badRequest("index actions are submitted on demand via the index"
+                            + " endpoints, not through the optimization policy");
                 }
                 if (update.enabled() != null) {
                     switch (action) {
@@ -305,6 +312,60 @@ public class TableOptimizationService {
                 List.of(new BatchTable(table.getId(), fullName, actions)), null, principal).getId(), false);
     }
 
+    /**
+     * 按需提交一次索引任务（建索引 / 删索引）。
+     *
+     * <p>与 {@link #run}（立即执行存储优化）共用落库/提交/回调机制，但索引任务**不入策略**：
+     * {@code index_build} / {@code index_drop} 由表详情页「索引」Tab 上的按钮按一次提交一次，
+     * 参数全由前端显式给出，随明细落库到 {@code index_params_json}，不读
+     * {@code OptimizationConfigResolver} 的三项策略参数回路。
+     *
+     * <p>只 Paimon 认得这两个动作（Iceberg / Lance 走各自的索引体系），非 Paimon 表、外部表
+     * 直接 400。参数必填项（{@code index-column} / {@code index-type}）与类型合法性在校验里挡下。
+     * 同样 fail-closed：没有可派发执行集群时 400，而不是造一个永远 PENDING 的批次。
+     */
+    @Transactional
+    public OptimizationJobEntity runIndex(String prefix, String databaseName, String tableName,
+                                         Action indexAction, Map<String, String> options, String principal) {
+        if (!OptimizationOptions.isIndexAction(indexAction)) {
+            throw ApiException.badRequest("action " + indexAction.wire() + " is not an index action");
+        }
+        TableRef ref = requireTable(prefix, databaseName, tableName);
+        TableEntity table = ref.table();
+        requireOptimizable(table);
+        CatalogFormat format = formatOf(table);
+        if (!OptimizationOptions.isSupported(format, indexAction)) {
+            throw ApiException.badRequest(OptimizationOptions.unsupportedReason(format, indexAction));
+        }
+        // 整包透传：键名与必填项由 OptimizationOptions.validate 把关，这里只做 trim。
+        Map<String, String> config = new LinkedHashMap<>();
+        if (options != null) {
+            options.forEach((key, value) -> {
+                if (key != null && value != null) {
+                    config.put(key.trim(), value.trim());
+                }
+            });
+        }
+        OptimizationOptions.validate(format, indexAction, config);
+        // 立即执行同样 fail-closed：它直接建批次，不经过出批那条路，因此这里不拦的话，
+        // 「没有执行集群」的时候点一下按钮就会造出一个永远 PENDING 的批次。
+        clusters.assertDispatchable(prefix);
+        // 与 run / 出批同一把锁、同一顺序：先锁 catalog 行，再复查这张表有没有活跃明细，
+        // 避免与调度批次、或另一个「建/删索引」请求同表双跑——两个线程就能复现。
+        catalogRepository.lockById(table.getCatalogId());
+        itemRepository.findFirstByTableIdAndStatusInOrderByCreatedAtDesc(table.getId(), ACTIVE_ITEMS)
+                .ifPresent(active -> {
+                    throw ApiException.conflict("table " + prefix + "." + ref.database().getName() + "."
+                            + table.getName() + " is already in batch " + active.getJobId());
+                });
+        String fullName = prefix + "." + ref.database().getName() + "." + table.getName();
+        Map<Action, Map<String, String>> actionOptions = Map.of(indexAction, config);
+        return jobService.createJob(table.getCatalogId(),
+                OptimizationJobService.TRIGGER_MANUAL,
+                List.of(new BatchTable(table.getId(), fullName, List.of(indexAction), actionOptions)),
+                null, principal);
+    }
+
     // ------------------------------------------------------------------ 内部
 
     /**
@@ -450,7 +511,7 @@ public class TableOptimizationService {
      */
     public static List<Action> enabledActions(TableOptimizationEntity policy, CatalogFormat format) {
         List<Action> actions = new ArrayList<>();
-        for (Action action : Action.values()) {
+        for (Action action : OptimizationOptions.OPTIMIZATION_ACTIONS) {
             if (!OptimizationOptions.isSupported(format, action)) {
                 continue;
             }
@@ -458,6 +519,8 @@ public class TableOptimizationService {
                 case COMPACT -> policy.isCompactionEnabled();
                 case EXPIRE -> policy.isSnapshotExpireEnabled();
                 case ORPHAN -> policy.isOrphanRemoveEnabled();
+                // 到这里只会是 OPTIMIZATION_ACTIONS（循环已限定），default 仅为让 switch 表达式穷尽
+                default -> false;
             };
             if (enabled) {
                 actions.add(action);
@@ -491,11 +554,12 @@ public class TableOptimizationService {
         // 但绝不能因为「不知道该用哪套参数」而让整个策略接口 500
         CatalogFormat rendering = format == null ? CatalogFormat.DEFAULT : format;
         List<ActionPolicy> actions = new ArrayList<>();
-        for (Action action : Action.values()) {
+        for (Action action : OptimizationOptions.OPTIMIZATION_ACTIONS) {
             Map<String, String> config = policy == null ? new LinkedHashMap<>() : switch (action) {
                 case COMPACT -> policy.getCompactionConfig();
                 case EXPIRE -> policy.getSnapshotExpireConfig();
                 case ORPHAN -> policy.getOrphanRemoveConfig();
+                default -> new LinkedHashMap<>();
             };
             boolean supported = format != null && OptimizationOptions.isSupported(format, action);
             // 不支持的动作一律回 enabled=false：库里那一列对 Lance 表是无意义的
@@ -505,6 +569,7 @@ public class TableOptimizationService {
                         case COMPACT -> policy.isCompactionEnabled();
                         case EXPIRE -> policy.isSnapshotExpireEnabled();
                         case ORPHAN -> policy.isOrphanRemoveEnabled();
+                        default -> false;
                     };
             actions.add(new ActionPolicy(action.wire(), action.displayName(), enabled,
                     config == null ? new LinkedHashMap<>() : new LinkedHashMap<>(config),
@@ -545,7 +610,7 @@ public class TableOptimizationService {
 
     private List<ActionPolicy> defaultActions(CatalogEntity catalog, CatalogFormat format) {
         List<ActionPolicy> policies = new ArrayList<>();
-        for (Action action : Action.values()) {
+        for (Action action : OptimizationOptions.OPTIMIZATION_ACTIONS) {
             Map<String, String> catalogConfig =
                     OptimizationOptions.catalogDefaults(catalog.getProperties(), format, action);
             boolean supported = OptimizationOptions.isSupported(format, action);

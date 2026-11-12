@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>多模态表 · 索引管理原型（Index Tab）· 对齐 Paimon 2.1 官方文档</title>
+<style>
+  :root{
+    --pc-bg:#f4f6f9; --pc-card:#ffffff; --pc-border:#e4e7ed; --pc-border-strong:#d0d5dd;
+    --pc-text:#1f2329; --pc-dim:#8a9099; --pc-primary:#2f6bff; --pc-primary-weak:#eaf1ff;
+    --pc-green:#18a058; --pc-green-weak:#e8f6ee; --pc-orange:#e08a00; --pc-orange-weak:#fdf3e2;
+    --pc-blue:#2f6bff; --pc-blue-weak:#eaf1ff; --pc-red:#d03050; --pc-red-weak:#fce8ec;
+    --pc-mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+    --pc-radius:8px; --pc-shadow:0 1px 3px rgba(0,0,0,.06),0 1px 2px rgba(0,0,0,.04);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--pc-bg);color:var(--pc-text);font:14px/1.6 -apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif}
+  .topbar{height:52px;background:#fff;border-bottom:1px solid var(--pc-border);display:flex;align-items:center;padding:0 20px;gap:10px}
+  .topbar .logo{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,#2f6bff,#7aa2ff);display:inline-block}
+  .topbar .crumb{color:var(--pc-dim);font-size:13px}
+  .topbar .crumb b{color:var(--pc-text)}
+  .wrap{max-width:1180px;margin:0 auto;padding:20px}
+  .pc-mono{font-family:var(--pc-mono);font-size:12.5px}
+  .card{background:var(--pc-card);border:1px solid var(--pc-border);border-radius:var(--pc-radius);box-shadow:var(--pc-shadow)}
+  .tabs{display:flex;gap:4px;border-bottom:1px solid var(--pc-border);background:#fff;padding:0 16px;border-radius:var(--pc-radius) var(--pc-radius) 0 0}
+  .tab{padding:12px 14px;color:var(--pc-dim);cursor:pointer;border-bottom:2px solid transparent;font-size:13.5px}
+  .tab.active{color:var(--pc-primary);border-bottom-color:var(--pc-primary);font-weight:600}
+  .tab .badge{display:inline-block;min-width:16px;padding:0 5px;margin-left:6px;border-radius:9px;background:var(--pc-primary-weak);color:var(--pc-primary);font-size:11px;font-weight:600}
+  .tab-body{padding:18px}
+  .tip{border:1px solid var(--pc-border);background:#fbfcfe;border-left:3px solid var(--pc-primary);border-radius:6px;padding:10px 12px;color:#4a5159;font-size:13px;margin-bottom:14px}
+  .tip b{color:var(--pc-text)}
+  .tip.warn{border-left-color:var(--pc-orange);background:#fffaf0}
+  .toolbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:12px;flex-wrap:wrap}
+  .btn{border:1px solid var(--pc-border-strong);background:#fff;color:var(--pc-text);padding:7px 14px;border-radius:6px;cursor:pointer;font-size:13px}
+  .btn:hover{border-color:var(--pc-primary);color:var(--pc-primary)}
+  .btn.primary{background:var(--pc-primary);border-color:var(--pc-primary);color:#fff}
+  .btn.primary:hover{filter:brightness(1.05);color:#fff}
+  .btn.danger{color:var(--pc-red);border-color:#f3c2cb}
+  .btn.danger:hover{background:var(--pc-red-weak);border-color:var(--pc-red)}
+  .btn.sm{padding:4px 10px;font-size:12px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--pc-border)}
+  th{color:var(--pc-dim);font-weight:600;background:#fafbfc;font-size:12.5px}
+  tr:hover td{background:#fafbfe}
+  .tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600}
+  .tag.green{background:var(--pc-green-weak);color:var(--pc-green)}
+  .tag.orange{background:var(--pc-orange-weak);color:var(--pc-orange)}
+  .tag.blue{background:var(--pc-blue-weak);color:var(--pc-blue)}
+  .tag.gray{background:#eef0f3;color:var(--pc-dim)}
+  .cov{font-family:var(--pc-mono);font-size:12px}
+  .cov .ok{color:var(--pc-green)} .cov .warn{color:var(--pc-orange)}
+  .jobs{margin-top:26px}
+  .jobs h3{font-size:14px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+  .jobs h3 .pill{font-size:11px;font-weight:600;color:var(--pc-dim);background:#eef0f3;padding:1px 8px;border-radius:9px}
+  .link{color:var(--pc-primary);cursor:pointer;text-decoration:none}
+  .link:hover{text-decoration:underline}
+  .mask{position:fixed;inset:0;background:rgba(15,23,42,.45);display:none;align-items:center;justify-content:center;z-index:50}
+  .mask.show{display:flex}
+  .dialog{width:600px;max-width:94vw;background:#fff;border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.2);overflow:hidden}
+  .dialog h2{margin:0;padding:16px 20px;border-bottom:1px solid var(--pc-border);font-size:15px}
+  .dbody{padding:18px 20px;max-height:66vh;overflow:auto}
+  .field{margin-bottom:14px}
+  .field label{display:block;font-size:12.5px;color:#4a5159;margin-bottom:5px;font-weight:600}
+  .field .hint{color:var(--pc-dim);font-size:11.5px;margin-top:4px;line-height:1.5}
+  select,input,textarea{width:100%;border:1px solid var(--pc-border-strong);border-radius:6px;padding:7px 10px;font-size:13px;font-family:inherit;background:#fff;color:var(--pc-text)}
+  textarea{font-family:var(--pc-mono);font-size:12px;min-height:60px;resize:vertical}
+  .dfoot{padding:14px 20px;border-top:1px solid var(--pc-border);display:flex;justify-content:flex-end;gap:10px}
+  .toast{position:fixed;left:50%;bottom:32px;transform:translateX(-50%) translateY(20px);background:#1f2329;color:#fff;padding:11px 18px;border-radius:8px;font-size:13px;opacity:0;transition:.25s;z-index:99;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .toast a{color:#9bc0ff;margin-left:8px}
+  .muted{color:var(--pc-dim)}
+  .kv{display:inline-block;background:#f3f5f8;border-radius:4px;padding:0 6px;font-family:var(--pc-mono);font-size:11.5px}
+  .sqlprev{background:#0f172a;color:#cdd6f4;font-family:var(--pc-mono);font-size:12px;padding:12px 14px;border-radius:8px;white-space:pre-wrap;line-height:1.55;margin-top:4px}
+  .sqlprev .k{color:#89b4fa} .sqlprev .s{color:#a6e3a1} .sqlprev .c{color:#7f8499}
+  .legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:8px 0 0;font-size:12px;color:#4a5159}
+  .legend .tag{font-size:11.5px}
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <span class="logo"></span>
+    <span class="crumb">Lakehouse Catalog / my_db / <b>product_images</b> · 多模态表（Data Evolution）</span>
+  </div>
+
+  <div class="wrap">
+    <div class="card">
+      <div class="tabs">
+        <div class="tab">概览</div>
+        <div class="tab">Schema</div>
+        <div class="tab">数据预览</div>
+        <div class="tab">优化</div>
+        <div class="tab active">索引 <span class="badge" id="idxBadge">4</span></div>
+        <div class="tab">权限</div>
+        <div class="tab">敏感数据</div>
+      </div>
+      <div class="tab-body">
+        <div class="tip">
+          <b>索引是对表数据跑的 Spark/Flink 任务，不是只写元数据。</b> 创建 / 删除走
+          <span class="pc-mono">CALL sys.create_global_index / drop_global_index</span>，
+          与「存储优化」共用同一套批次任务机制——提交后在 <a class="link" onclick="gotoJobs()">优化任务</a> 中查看进度。
+          它会<b>扫描现有数据、计算并产出索引文件</b>，提交到表的 Index Manifest；新写入的数据需<b>再次构建（增量覆盖）</b>才会被索引命中。
+        </div>
+        <div class="tip warn">
+          <b>覆盖与新鲜度：</b> 搜索模式默认 <span class="kv">fast</span>（只搜已索引的 row-id 范围）。
+          持续写入后若需包含新数据，请用 <span class="kv">full</span> / <span class="kv">detail</span> 模式，或对新增分区<b>重新构建</b>。
+          索引覆盖只证明 row-id 被索引，<b>不证明索引值是最新的</b>——变更已索引列需配合 <span class="kv">global-index.column-update-action</span>（IGNORE 下引擎可刷新变更范围）。
+        </div>
+
+        <div class="toolbar">
+          <div class="muted">表属性：<span class="kv">row-tracking.enabled=true</span> <span class="kv">data-evolution.enabled=true</span> <span class="kv">global-index.enabled=true</span></div>
+          <button class="btn primary" onclick="openDialog()">+ 创建索引</button>
+        </div>
+
+        <div class="legend">
+          <span>官方 2.1 支持的索引族：</span>
+          <span class="tag green">btree</span><span class="tag green">bitmap</span><span class="tag green">multivalue</span><span class="tag green">fm</span>
+          <span class="tag blue">ivf-flat</span><span class="tag blue">ivf-pq</span><span class="tag blue">ivf-sq</span><span class="tag blue">ivf-rq</span><span class="tag blue">diskann</span>
+          <span class="tag gray">full-text</span>
+          <span class="muted">（hybrid-search 是查询 API，非可构建索引）</span>
+        </div>
+
+        <table style="margin-top:12px">
+          <thead>
+            <tr><th>字段</th><th>索引类型</th><th>覆盖范围</th><th>分区范围</th><th>构建参数</th><th>最近任务</th><th>操作</th></tr>
+          </thead>
+          <tbody id="idxBody">
+            <tr>
+              <td class="pc-mono">product_id</td>
+              <td><span class="tag green">btree</span></td>
+              <td class="cov"><span class="ok">12,480 / 12,480 (100%)</span></td>
+              <td class="muted">全部</td>
+              <td class="muted">—</td>
+              <td><a class="link" onclick="gotoJobs()">job-7f3a</a></td>
+              <td><button class="btn danger sm" onclick="dropIndex(this,'product_id','btree')">删除</button></td>
+            </tr>
+            <tr>
+              <td class="pc-mono">category</td>
+              <td><span class="tag green">bitmap</span></td>
+              <td class="cov"><span class="ok">12,480 / 12,480 (100%)</span></td>
+              <td class="muted">全部</td>
+              <td class="muted">—</td>
+              <td><a class="link" onclick="gotoJobs()">job-2a10</a></td>
+              <td><button class="btn danger sm" onclick="dropIndex(this,'category','bitmap')">删除</button></td>
+            </tr>
+            <tr>
+              <td class="pc-mono">tags</td>
+              <td><span class="tag green">multivalue</span></td>
+              <td class="cov"><span class="warn">9,200 / 12,480 (74%)</span></td>
+              <td class="muted">全部</td>
+              <td class="muted">—</td>
+              <td><a class="link" onclick="gotoJobs()">job-5e44</a> <span class="tag blue">构建中</span></td>
+              <td><button class="btn danger sm" onclick="dropIndex(this,'tags','multivalue')">删除</button></td>
+            </tr>
+            <tr>
+              <td class="pc-mono">embedding</td>
+              <td><span class="tag blue">ivf-pq</span></td>
+              <td class="cov"><span class="ok">12,480 / 12,480 (100%)</span></td>
+              <td class="muted">全部</td>
+              <td class="pc-mono" style="font-size:11.5px">ivf-pq.dimension=768,ivf-pq.distance.metric=cosine,ivf-pq.nlist=256</td>
+              <td><a class="link" onclick="gotoJobs()">job-9c21</a></td>
+              <td><button class="btn danger sm" onclick="dropIndex(this,'embedding','ivf-pq')">删除</button></td>
+            </tr>
+            <tr>
+              <td class="pc-mono">content</td>
+              <td><span class="tag gray">full-text</span></td>
+              <td class="cov"><span class="ok">12,480 / 12,480 (100%)</span></td>
+              <td class="muted">全部</td>
+              <td class="pc-mono" style="font-size:11.5px">full-text.tokenizer=jieba</td>
+              <td><a class="link" onclick="gotoJobs()">job-1b88</a></td>
+              <td><button class="btn danger sm" onclick="dropIndex(this,'content','full-text')">删除</button></td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="hint muted" style="margin-top:8px">
+          索引列表数据来源于表的系统表 <span class="pc-mono">`my_table$table_indexes`</span>（列：index_type / index_field_name / row_range_start / row_range_end），
+          并非 REST Catalog 的字段 schema——因此需在「优化任务」里跑一次查询来刷新此视图。
+        </div>
+
+        <div class="jobs">
+          <h3>优化任务 <span class="pill">与存储优化同一视图</span> <a class="link" style="margin-left:auto;font-size:12px" onclick="gotoJobs()">查看全部 →</a></h3>
+          <div class="card" style="box-shadow:none">
+            <table>
+              <thead>
+                <tr><th>任务 ID</th><th>动作</th><th>目标表</th><th>状态</th><th>提交时间</th></tr>
+              </thead>
+              <tbody id="jobBody">
+                <tr><td class="pc-mono">job-7f3a</td><td>create_global_index(btree)</td><td class="pc-mono">my_db.product_images</td><td><span class="tag green">成功</span></td><td class="muted">11-12 09:14</td></tr>
+                <tr><td class="pc-mono">job-2a10</td><td>create_global_index(bitmap)</td><td class="pc-mono">my_db.product_images</td><td><span class="tag green">成功</span></td><td class="muted">11-12 09:20</td></tr>
+                <tr><td class="pc-mono">job-5e44</td><td>create_global_index(multivalue)</td><td class="pc-mono">my_db.product_images</td><td><span class="tag blue">运行中</span></td><td class="muted">11-12 13:02</td></tr>
+                <tr><td class="pc-mono">job-9c21</td><td>create_global_index(ivf-pq)</td><td class="pc-mono">my_db.product_images</td><td><span class="tag green">成功</span></td><td class="muted">11-12 10:31</td></tr>
+                <tr><td class="pc-mono">job-1b88</td><td>create_global_index(full-text)</td><td class="pc-mono">my_db.product_images</td><td><span class="tag green">成功</span></td><td class="muted">11-11 22:40</td></tr>
+                <tr><td class="pc-mono">job-3d10</td><td>compaction</td><td class="pc-mono">my_db.product_images</td><td><span class="tag green">成功</span></td><td class="muted">11-12 02:00</td></tr>
+                <tr><td class="pc-mono">job-3d11</td><td>expire_snapshots</td><td class="pc-mono">my_db.product_images</td><td><span class="tag green">成功</span></td><td class="muted">11-12 02:00</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 创建索引对话框 -->
+  <div class="mask" id="mask">
+    <div class="dialog">
+      <h2>创建全局索引</h2>
+      <div class="dbody">
+        <div class="field">
+          <label>索引字段</label>
+          <select id="fField">
+            <option value="product_id">product_id · BIGINT</option>
+            <option value="name">name · STRING</option>
+            <option value="category">category · STRING（枚举/标签）</option>
+            <option value="tag">tag · STRING</option>
+            <option value="tags">tags · ARRAY&lt;STRING&gt;（multivalue）</option>
+            <option value="content">content · STRING（全文）</option>
+            <option value="embedding">embedding · ARRAY&lt;FLOAT&gt;（向量，dim=768）</option>
+          </select>
+          <div class="hint">
+            向量列声明为 <span class="kv">ARRAY&lt;FLOAT&gt;</span>（或 <span class="kv">VECTOR&lt;FLOAT, n&gt;</span>），
+            维度通过构建参数 <span class="kv">&lt;type&gt;.dimension</span> 传入；<br/>
+            <span class="muted">（Alibaba/DLF 的 <span class="kv">__VECTOR_FIELD;dim;desc</span> 列注释是可选封装，官方 2.1 用构建参数即可。）</span>
+          </div>
+        </div>
+        <div class="field">
+          <label>索引类型</label>
+          <select id="fType" onchange="onTypeChange()">
+            <option value="btree">btree · 标量等值/IN/范围</option>
+            <option value="bitmap">bitmap · 枚举/标签列</option>
+            <option value="multivalue">multivalue · 数组成员判定（ARRAY_CONTAINS 等）</option>
+            <option value="fm">fm · 子串/包含查询</option>
+            <option value="ivf-flat">ivf-flat · 向量 ANN（精确）</option>
+            <option value="ivf-pq">ivf-pq · 向量 ANN（PQ 量化）</option>
+            <option value="ivf-sq">ivf-sq · 向量 ANN（标量量化）</option>
+            <option value="ivf-rq">ivf-rq · 向量 ANN（旋转残差量化）</option>
+            <option value="diskann">diskann · 向量 ANN（DiskANN）</option>
+            <option value="full-text">full-text · 全文检索</option>
+          </select>
+          <div class="hint" id="typeHint"></div>
+        </div>
+        <div class="field">
+          <label>分区范围（可选）</label>
+          <input id="fPart" placeholder="如 dt=2026-06-18;dt=2026-06-19（; 为 OR，留空=全部分区）" />
+        </div>
+        <div class="field">
+          <label>构建参数 options（可选，k=v 逗号分隔）</label>
+          <textarea id="fOpts" placeholder='如 ivf-pq.dimension=768,ivf-pq.distance.metric=cosine,ivf-pq.nlist=256'></textarea>
+          <div class="hint" id="optHint">标量类（btree/bitmap/multivalue/fm）通常留空；向量类填 &lt;type&gt;.dimension / &lt;type&gt;.distance.metric(l2|cosine|inner_product) / &lt;type&gt;.nlist；full-text 填 full-text.tokenizer(ngram|jieba|simple|default)。</div>
+        </div>
+        <div class="field">
+          <label>将提交的 CALL（预览）</label>
+          <div class="sqlprev" id="sqlPrev"></div>
+        </div>
+      </div>
+      <div class="dfoot">
+        <button class="btn" onclick="closeDialog()">取消</button>
+        <button class="btn primary" onclick="submitIndex()">提交（建 Spark 任务）</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script>
+  const TYPE_HINTS = {
+    'btree':'BTree：数值/字符串/日期/时间戳列的等值、IN、范围、null 判定。可配 sorted-index.records-per-file。',
+    'bitmap':'Bitmap：枚举/标签列的等值、IN、前缀、补集、null 判定（压缩 row-id bitmap）。',
+    'multivalue':'Multivalue：ARRAY<标量> 列的成员判定，服务于 ARRAY_CONTAINS / ARRAYS_OVERLAP / ARRAY_CONTAINS_ALL。',
+    'fm':'FM：字符列的精确子串过滤，任意长度 needle，分区构造、按需加载。',
+    'ivf-flat':'IVF-Flat：精确 ANN，召回最高、存储最大。必填 &lt;type&gt;.dimension、&lt;type&gt;.distance.metric。',
+    'ivf-pq':'IVF-PQ：乘积量化压缩 ANN，文件最小。必填 dimension、distance.metric、nlist。',
+    'ivf-sq':'IVF-SQ：8-bit 标量量化残差，每维 1 字节。必填 dimension、distance.metric。',
+    'ivf-rq':'IVF-RQ：旋转残差量化，高召回高压缩；ivf-rq.rq.bits 默认 4（1~8）。必填 dimension、distance.metric。',
+    'diskann':'DiskANN：图遍历 + 持久化 rerank 向量，适合本地 SSD/全量缓存。必填 dimension、distance.metric。',
+    'full-text':'全文索引：分词评分检索。选 full-text.tokenizer（default/simple/whitespace/raw/ngram/jieba），ngram 可配 min-gram/max-gram。'
+  };
+  function onTypeChange(){ renderSql(); }
+
+  function buildSql(){
+    const f=document.getElementById('fField').value;
+    const t=document.getElementById('fType').value;
+    const part=document.getElementById('fPart').value.trim();
+    const opts=document.getElementById('fOpts').value.trim();
+    let s=`CALL sys.create_global_index(\n`+
+          `    table => 'my_db.product_images',\n`+
+          `    index_column => '${f}',\n`+
+          `    index_type => '${t}'`;
+    if(part) s+=`,\n    partitions => '${part}'`;
+    if(opts) s+=`,\n    options => '${opts}'`;
+    s+=`\n);`;
+    return s;
+  }
+  function renderSql(){
+    const t=document.getElementById('fType').value;
+    document.getElementById('typeHint').textContent=TYPE_HINTS[t]||'';
+    const raw=buildSql();
+    // 轻量高亮
+    const hl=raw
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+      .replace(/\b(CALL|sys)\b/g,'<span class="k">$1</span>')
+      .replace(/'([^']*)'/g,'<span class="s">\'$1\'</span>')
+      .replace(/--.*$/gm,'<span class="c">$&</span>');
+    document.getElementById('sqlPrev').innerHTML=hl;
+  }
+
+  function openDialog(){renderSql();document.getElementById('mask').classList.add('show');}
+  function closeDialog(){document.getElementById('mask').classList.remove('show');}
+  document.getElementById('mask').addEventListener('click',e=>{if(e.target.id==='mask')closeDialog();});
+  ['fField','fPart','fOpts'].forEach(id=>document.getElementById(id).addEventListener('input',renderSql));
+
+  function toast(msg,link){
+    const t=document.getElementById('toast');
+    t.innerHTML=msg+(link?'<a href="#" onclick="gotoJobs();return false;">查看任务 →</a>':'');
+    t.classList.add('show');
+    setTimeout(()=>t.classList.remove('show'),3200);
+  }
+  function gotoJobs(){toast('已跳转到「优化任务」视图（原型演示）。','');}
+
+  let jobSeq=0;
+  function submitIndex(){
+    const f=document.getElementById('fField').value;
+    const t=document.getElementById('fType').value;
+    const part=document.getElementById('fPart').value.trim();
+    const opts=document.getElementById('fOpts').value.trim();
+    const jobId='job-'+Math.random().toString(36).slice(2,6);
+    const tb=document.getElementById('idxBody');
+    const tr=document.createElement('tr');
+    const isVec=['ivf-flat','ivf-pq','ivf-sq','ivf-rq','diskann'].includes(t);
+    const cls=isVec?'blue':(t==='full-text'?'gray':'green');
+    tr.innerHTML=`<td class="pc-mono">${f}</td>`+
+      `<td><span class="tag ${cls}">${t}</span></td>`+
+      `<td class="cov"><span class="warn">0 / ? (构建中)</span></td>`+
+      `<td class="muted">${part||'全部'}</td>`+
+      `<td class="pc-mono" style="font-size:11.5px">${opts||'—'}</td>`+
+      `<td><a class="link" onclick="gotoJobs()">${jobId}</a> <span class="tag blue">构建中</span></td>`+
+      `<td><button class="btn danger sm" onclick="dropIndex(this,'${f}','${t}')">删除</button></td>`;
+    tb.prepend(tr);
+    const jb=document.getElementById('jobBody');
+    const now=new Date();
+    const ts=`${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+    const jr=document.createElement('tr');
+    jr.innerHTML=`<td class="pc-mono">${jobId}</td><td>create_global_index(${t})</td><td class="pc-mono">my_db.product_images</td><td><span class="tag blue">运行中</span></td><td class="muted">${ts}</td>`;
+    jb.prepend(jr);
+    const b=document.getElementById('idxBadge'); b.textContent=parseInt(b.textContent)+1;
+    closeDialog();
+    toast(`已提交索引构建任务 ${jobId}`,true);
+  }
+
+  function dropIndex(btn,f,t){
+    if(!confirm(`确认删除索引 ${t} @ ${f}？（将提交 drop_global_index Spark 任务）`))return;
+    const tr=btn.closest('tr'); tr.remove();
+    const b=document.getElementById('idxBadge'); b.textContent=Math.max(0,parseInt(b.textContent)-1);
+    toast(`已提交删除索引任务（drop_global_index ${t} @ ${f}）`,true);
+  }
+  renderSql();
+</script>
+</body>
+</html>

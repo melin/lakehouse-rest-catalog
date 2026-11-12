@@ -630,7 +630,13 @@ const PAIMON_TYPES = [
   'BOOLEAN', 'TINYINT', 'SMALLINT', 'INT', 'BIGINT', 'FLOAT', 'DOUBLE',
   'DECIMAL(10, 2)', 'CHAR(10)', 'VARCHAR(64)', 'STRING', 'BINARY(16)', 'VARBINARY(64)', 'BYTES',
   'DATE', 'TIME', 'TIMESTAMP', 'TIMESTAMP_LTZ',
-  'ARRAY<STRING>', 'MAP<STRING, STRING>', 'ROW<a STRING, b INT>',
+  'ARRAY<STRING>', 'ARRAY<FLOAT>', 'MAP<STRING, STRING>', 'ROW<a STRING, b INT>',
+  // 多模态列通过「类型 + 列注释 / 表属性」表达，下拉不单列 BLOB / VECTOR 类型（对齐 Paimon 2.1 官方文档）：
+  //  - 半结构化：VARIANT（Paimon 1.1+ 一等类型）
+  //  - 向量列：ARRAY<FLOAT>（或 VECTOR<FLOAT, n>）；维度通过全局索引构建参数 <type>.dimension 传入，
+  //            <type>.distance.metric 选 l2|cosine|inner_product。Alibaba/DLF 的 `__VECTOR_FIELD;<dim>;<desc>` 列注释是可选封装。
+  //  - 大对象：BYTES + 表属性 `blob-field` = 列名（DLF 多模态约定）
+  'VARIANT',
 ]
 
 /**

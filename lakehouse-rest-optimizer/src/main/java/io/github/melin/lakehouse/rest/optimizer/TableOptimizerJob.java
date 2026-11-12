@@ -252,6 +252,26 @@ public final class TableOptimizerJob {
                 // dry-run 与否由策略参数决定，这里不替它判断。
                 return new StepResult(files > 0 || dryRun(step), metrics);
             }
+            case PaimonProcedures.INDEX_BUILD -> {
+                // create_global_index 输出单列 result（布尔）：true 表示索引已建/已增量续建。
+                // 它不报「建了几个文件」，故不写文件数指标——与 compact 的 before/after 口径不同，
+                // 硬凑一个 0 反而会在控制台上误读成「表里没有索引文件」。
+                Row row = session.sql(step.statement()).head();
+                boolean applied = asBoolean(row, "result");
+                metrics.put("result", Boolean.toString(applied));
+                return new StepResult(applied, metrics);
+            }
+            case PaimonProcedures.INDEX_DROP -> {
+                // drop_global_index 输出两列：result（布尔）+ dropped_file_count（长整）。
+                // 干跑（dry_run => true）时 Paimon 不落任何改动、只报会删几个，用户按下的就是「预览」，
+                // 照 orphan 的约定仍记 SUCCESS。
+                Row row = session.sql(step.statement()).head();
+                boolean applied = asBoolean(row, "result");
+                metrics.put("result", Boolean.toString(applied));
+                long dropped = asLong(row, "dropped_file_count");
+                metrics.put("dropped-files", Long.toString(dropped));
+                return new StepResult(applied || dryRun(step), metrics);
+            }
             default -> throw new IllegalArgumentException("unsupported action: " + step.action());
         }
     }

@@ -1128,6 +1128,7 @@
         table_full_name varchar(1024),
         metrics_json varchar(8192),
         created_by varchar(255),
+        index_params_json text,
         owner varchar(255),
         updated_by varchar(255),
         primary key (id)
@@ -1177,6 +1178,9 @@
 
     comment on column lakehouse_optimization_job_item.created_by is
         '创建者主体名（写入前已按列宽归一化）';
+
+    comment on column lakehouse_optimization_job_item.index_params_json is
+        '索引动作（index_build/index_drop）的按需参数（JSON），不入存储优化策略';
 
     comment on column lakehouse_optimization_job_item.owner is
         '记录归属主体（展示与过滤用，不参与授权判定）';

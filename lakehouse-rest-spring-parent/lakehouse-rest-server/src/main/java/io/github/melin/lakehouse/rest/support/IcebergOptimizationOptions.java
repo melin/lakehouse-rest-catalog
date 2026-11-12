@@ -74,7 +74,11 @@ public final class IcebergOptimizationOptions {
             Action.COMPACT, Set.of(STRATEGY, SORT_COLUMNS, MIN_INPUT_FILES, TARGET_FILE_SIZE_MB,
                     MAX_CONCURRENT_REWRITES, INTERVAL_HOURS),
             Action.EXPIRE, Set.of(RETENTION_HOURS, RETAIN_LAST, INTERVAL_HOURS),
-            Action.ORPHAN, Set.of(OLDER_THAN_HOURS, INTERVAL_DAYS, DRY_RUN));
+            Action.ORPHAN, Set.of(OLDER_THAN_HOURS, INTERVAL_DAYS, DRY_RUN),
+            // 索引动作是 Paimon 专属，Iceberg 上不存在——给空集让 isKnownOption 永不 NPE，
+            // 但索引动作根本不会被路由到这条路径（OptimizationOptions.isSupported 已拦死）。
+            Action.INDEX_BUILD, Set.of(),
+            Action.INDEX_DROP, Set.of());
 
     /** 这个参数名是不是该项动作认得的。 */
     public static boolean isKnownOption(Action action, String key) {

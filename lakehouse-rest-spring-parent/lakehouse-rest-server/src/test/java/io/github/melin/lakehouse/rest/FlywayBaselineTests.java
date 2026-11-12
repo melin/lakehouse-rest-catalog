@@ -102,7 +102,8 @@ class FlywayBaselineTests {
             "V2__add_scan_strategy_and_spark_conf.sql",
             "V3__add_sensitive_data_tables.sql",
             "V4__add_sensitivity_suppression.sql",
-            "V5__add_sensitivity_schedule.sql");
+            "V5__add_sensitivity_schedule.sql",
+            "V6__add_index_params_to_job_item.sql");
 
     /**
      * MySQL 基线：整份执行一遍，建出全部实体表，且可重复执行。
@@ -234,9 +235,10 @@ class FlywayBaselineTests {
                 .baselineVersion("1")
                 .load();
         MigrateResult upgrade = toLatest.migrate();
-        assertEquals(4, upgrade.migrationsExecuted,
-                "存量库上应补跑 V2 / V3 / V4 / V5 四条（V1 已记录，不重放）——"
-                        + "V2 加列、V3 建敏感数据五张表、V4 建抑制项表、V5 建调度项表");
+        assertEquals(5, upgrade.migrationsExecuted,
+                "存量库上应补跑 V2 / V3 / V4 / V5 / V6 五条（V1 已记录，不重放）——"
+                        + "V2 加列、V3 建敏感数据五张表、V4 建抑制项表、V5 建调度项表、"
+                        + "V6 给优化批次明细加索引参数列");
 
         try (Connection connection = DriverManager.getConnection(url, USER, PASSWORD);
              PreparedStatement query = connection.prepareStatement(
@@ -304,6 +306,12 @@ class FlywayBaselineTests {
                     + "/V5__add_sensitivity_schedule.sql");
             assertTrue(v5.contains("create table " + SCHEDULE_TABLE),
                     vendor + " 的 V5 迁移里没有建 " + SCHEDULE_TABLE + "，内容可疑");
+            // V6 给优化批次明细加索引参数列；少了它，按需提交的建/删索引任务拿不到参数，
+            // 表现是该列不存在、执行侧按动作名取参数为空——而那时离「漏了一个迁移文件」已隔了五个版本
+            String v6 = readClasspath("/db/migration/" + vendor
+                    + "/V6__add_index_params_to_job_item.sql");
+            assertTrue(v6.contains("index_params_json"),
+                    vendor + " 的 V6 迁移里没有给 lakehouse_optimization_job_item 加 index_params_json 列，内容可疑");
         }
     }
 

@@ -92,6 +92,11 @@ export const catalogApi = {
     params: { prefix, database, table, query },
   }),
 
+  // ------------------------------------------------------------------ index（Paimon $table_indexes 系统表，Java SDK 读取，无 Spark）
+  tableIndexes: (prefix, database, table, query = {}) => get('tableIndexes', {
+    params: { prefix, database, table, query },
+  }),
+
   // ------------------------------------------------------------------ view
   listViews: (prefix, database, query = {}) => get('listViews', { params: { prefix, database, query } }),
   createView: (prefix, database, body) => post('createView', { params: { prefix, database }, body }),

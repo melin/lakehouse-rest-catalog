@@ -86,7 +86,10 @@ public final class LanceOptimizationOptions {
             Action.COMPACT, Set.of(TARGET_ROWS_PER_FRAGMENT, MAX_ROWS_PER_GROUP, MATERIALIZE_DELETIONS,
                     MATERIALIZE_DELETIONS_THRESHOLD, DEFER_INDEX_REMAP, BATCH_SIZE, INTERVAL_HOURS),
             Action.EXPIRE, Set.of(RETENTION_HOURS, DELETE_UNVERIFIED, INTERVAL_DAYS),
-            Action.ORPHAN, Set.of());
+            Action.ORPHAN, Set.of(),
+            // 索引动作是 Paimon 专属，Lance 上不存在——空集避免 isKnownOption NPE（同 Iceberg 侧注释）。
+            Action.INDEX_BUILD, Set.of(),
+            Action.INDEX_DROP, Set.of());
 
     /** 这个参数名是不是该项动作认得的。 */
     public static boolean isKnownOption(Action action, String key) {

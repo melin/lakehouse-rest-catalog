@@ -69,6 +69,20 @@ public class OptimizationJobItemEntity extends AuditedEntity {
     @Column(name = "metrics_json", length = 8192, comment = "执行前后指标（JSON，形状随动作变化）")
     private Map<String, String> metrics = new LinkedHashMap<>();
 
+    /**
+     * 索引动作（index_build / index_drop）的按需参数，JSON 形态。
+     *
+     * <p>索引动作不入存储优化策略（没有默认开关、不读 catalog 默认值、不参与调度），
+     * 它的参数由前端在表详情「索引」Tab 提交时显式传入，随明细落库到这里；
+     * 执行侧拉取清单时按动作名从这里取，而不是走 {@code OptimizationConfigResolver}
+     * 的三项策略参数回路。三类动作（compact / expire / orphan）的参数走策略，
+     * 与这里互不交叉。
+     */
+    @Convert(converter = StringMap.class)
+    @Column(name = "index_params_json", columnDefinition = "text",
+            comment = "索引动作（index_build/index_drop）的按需参数（JSON），不入存储优化策略")
+    private Map<String, String> indexParams = new LinkedHashMap<>();
+
     @Column(name = "error_message", length = 1000, comment = "失败原因")
     private String errorMessage;
 

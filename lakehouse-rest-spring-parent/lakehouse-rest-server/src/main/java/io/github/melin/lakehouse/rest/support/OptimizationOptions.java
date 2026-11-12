@@ -35,12 +35,25 @@ public final class OptimizationOptions {
     /** catalog 属性里承载优化默认值的前缀。 */
     public static final String CATALOG_PREFIX = "optimization.";
 
-    /** 三项动作。{@code wire} 名用于 API 与数据库存储，改名等于改契约。 */
+    /**
+     * 三项**存储优化**动作。{@code wire} 名用于 API 与数据库存储，改名等于改契约。
+     *
+     * <p>索引的建/删（{@link #INDEX_BUILD} / {@link #INDEX_DROP}）也借用了同一套任务的
+     * 落库/提交/回调机制，但**不属于存储优化策略**——它没有默认开关、不入 catalog 默认值、
+     * 不参与调度，只由用户在表详情页「索引」Tab 上点按钮时按需提交。因此它们被收进
+     * {@link #OPTIMIZATION_ACTIONS} 之外的动作，凡是遍历「优化策略动作」的循环都只认
+     * {@code OPTIMIZATION_ACTIONS}，索引动作不会出现在策略、默认值或启停开关里。
+     */
     public enum Action {
 
         COMPACT("compact", "Compaction"),
         EXPIRE("expire", "Snapshot Expire"),
-        ORPHAN("orphan", "Orphan File Remove");
+        ORPHAN("orphan", "Orphan File Remove"),
+
+        /** 按需建索引：提交 {@code CALL sys.create_global_index(...)}。仅 Paimon 支持。 */
+        INDEX_BUILD("index_build", "Index Build"),
+        /** 按需删索引：提交 {@code CALL sys.drop_global_index(...)}。仅 Paimon 支持。 */
+        INDEX_DROP("index_drop", "Index Drop");
 
         private final String wire;
         private final String displayName;
@@ -81,10 +94,26 @@ public final class OptimizationOptions {
      */
     public static String actionNames() {
         List<String> names = new ArrayList<>();
-        for (Action action : Action.values()) {
+        for (Action action : OPTIMIZATION_ACTIONS) {
             names.add(action.wire());
         }
         return String.join(", ", names);
+    }
+
+    /**
+     * 属于「存储优化策略」的动作集合（compact / expire / orphan）。
+     *
+     * <p>遍历策略动作的地方（策略读取、写入、catalog 默认值、启用动作计算、配置解析）
+     * 一律只认这个集合，不认 {@link Action#values()}——索引的建/删动作借用了同一套任务机制，
+     * 但绝不参与策略/默认值/调度，因此必须被排除在策略循环之外，否则它会以
+     * 「一个支持的、但默认关着的开关」形态出现在策略响应里。
+     */
+    public static final Set<Action> OPTIMIZATION_ACTIONS =
+            Set.of(Action.COMPACT, Action.EXPIRE, Action.ORPHAN);
+
+    /** 这一项动作是不是「按需提交的索引任务」（不入存储优化策略）。 */
+    public static boolean isIndexAction(Action action) {
+        return action == Action.INDEX_BUILD || action == Action.INDEX_DROP;
     }
 
     // ---------------------------------------------------------------- 参数键
@@ -114,11 +143,36 @@ public final class OptimizationOptions {
     /** Orphan File Remove：是否只预览不删除。 */
     public static final String DRY_RUN = "dry-run";
 
+    // ---------------------------------------------------------------- 索引动作参数键
+    //
+    // 建/删全局索引（INDEX_BUILD / INDEX_DROP）也借用了动作机制，但**不是存储优化策略**，
+    // 因此这些键只在「按需提交的索引任务」里出现，永不进入 catalog 默认值、表策略或启停开关。
+    // 参数名刻意对齐 Paimon 的 CALL sys.create/drop_global_index 形参（index_column /
+    // index_type / partitions / options / dry_run），执行侧只做字符串透传。
+
+    /** Index Build / Drop：要建索引的列名（必填）。 */
+    public static final String INDEX_COLUMN = "index-column";
+    /** Index Build / Drop：索引类型（必填）。合法取值见 {@link #INDEX_TYPES}。 */
+    public static final String INDEX_TYPE = "index-type";
+    /** Index Build / Drop：分区过滤（选填，Paimon 的 partitions 形参）。 */
+    public static final String INDEX_PARTITIONS = "partitions";
+    /** Index Build：Paimon 的 options 形参（选填，自由键值串，原样透传）。 */
+    public static final String INDEX_OPTIONS = "options";
+    /** Index Drop：是否只预览不删（选填，Paimon 的 dry_run 形参）。 */
+    public static final String INDEX_DRY_RUN = "dry-run";
+
+    /** Paimon 2.1 支持的全局索引类型（建/删索引时校验用），与多模态表 Global Index 文档对齐。 */
+    public static final Set<String> INDEX_TYPES = Set.of(
+            "btree", "bitmap", "fm", "multivalue", "ivf-flat", "ivf-pq", "ivf-sq", "ivf-rq",
+            "diskann", "full-text");
+
     /** 每项动作允许出现的键，用于拒绝拼错的参数名。 */
     private static final Map<Action, Set<String>> KNOWN_KEYS = Map.of(
             Action.COMPACT, Set.of(STRATEGY, MIN_INPUT_FILES, TARGET_FILE_SIZE_MB, SORT_COLUMNS, INTERVAL_HOURS),
             Action.EXPIRE, Set.of(RETENTION_HOURS, RETAIN_MIN, INTERVAL_HOURS),
-            Action.ORPHAN, Set.of(OLDER_THAN_HOURS, INTERVAL_DAYS, DRY_RUN));
+            Action.ORPHAN, Set.of(OLDER_THAN_HOURS, INTERVAL_DAYS, DRY_RUN),
+            Action.INDEX_BUILD, Set.of(INDEX_COLUMN, INDEX_TYPE, INDEX_PARTITIONS, INDEX_OPTIONS),
+            Action.INDEX_DROP, Set.of(INDEX_COLUMN, INDEX_TYPE, INDEX_PARTITIONS, INDEX_DRY_RUN));
 
     /** 这个参数名是不是该项动作认得的。用于校验「别人写进 catalog 属性的键」。 */
     public static boolean isKnownOption(Action action, String key) {
@@ -243,6 +297,11 @@ public final class OptimizationOptions {
      * 必须在**同一次响应**里说清（见 {@code ActionPolicy.supported}）。
      */
     public static boolean isSupported(CatalogFormat format, Action action) {
+        // 索引的建/删只 Paimon 认得：Iceberg / Lance 走的是各自的分析型索引体系，
+        // 这里的 CALL sys.create/drop_global_index 是 Paimon 专属。
+        if (isIndexAction(action)) {
+            return format == CatalogFormat.PAIMON;
+        }
         return switch (formatOrPaimon(format)) {
             case PAIMON, ICEBERG -> true;
             case LANCE -> action != Action.ORPHAN;
@@ -275,6 +334,8 @@ public final class OptimizationOptions {
     private static String unsupportedMessage(Action action) {
         return switch (action) {
             case ORPHAN -> LanceOptimizationOptions.unsupportedOrphanReason();
+            case INDEX_BUILD, INDEX_DROP -> "index action " + action.wire()
+                    + " is only supported for Paimon tables";
             default -> "storage optimization action " + action.wire() + " is not supported"
                     + " for this table format";
         };
@@ -296,6 +357,10 @@ public final class OptimizationOptions {
      * 比孤儿清理更大。要开它是一次显式决定（{@code docs/lance-table-optimization-design.md} §8 R3）。
      */
     public static boolean defaultEnabled(CatalogFormat format, Action action) {
+        // 索引动作不入策略，因此永远不是「默认启用的开关」——它由前端按钮按需提交。
+        if (isIndexAction(action)) {
+            return false;
+        }
         if (!isSupported(format, action)) {
             return false;
         }
@@ -336,6 +401,8 @@ public final class OptimizationOptions {
                 values.put(INTERVAL_DAYS, "7");
                 values.put(DRY_RUN, "true");
             }
+            // 索引动作按需提交，没有「内置默认」一说：参数都由前端显式给。
+            case INDEX_BUILD, INDEX_DROP -> { }
         }
         return values;
     }
@@ -353,7 +420,8 @@ public final class OptimizationOptions {
      */
     public static Map<String, String> catalogDefaults(Map<String, String> catalogProperties, Action action) {
         Map<String, String> result = new LinkedHashMap<>();
-        if (catalogProperties == null) {
+        // 索引动作是「按需提交」的，参数永远来自前端显式传入，不读 catalog 默认值。
+        if (catalogProperties == null || isIndexAction(action)) {
             return result;
         }
         String prefix = CATALOG_PREFIX + action.wire() + ".";
@@ -435,6 +503,32 @@ public final class OptimizationOptions {
                 integer(tableConfig, INTERVAL_DAYS, 1, 365);
                 flag(tableConfig, DRY_RUN);
             }
+            case INDEX_BUILD -> {
+                requireIndexColumn(tableConfig);
+                requireIndexType(tableConfig);
+                // partitions 与 options 选填，options 是 Paimon 的自由键值串，原样透传不做语义校验。
+            }
+            case INDEX_DROP -> {
+                requireIndexColumn(tableConfig);
+                requireIndexType(tableConfig);
+                flag(tableConfig, INDEX_DRY_RUN);
+            }
+        }
+    }
+
+    private static void requireIndexColumn(Map<String, String> config) {
+        if (text(config, INDEX_COLUMN) == null) {
+            throw ApiException.badRequest(INDEX_COLUMN + " is required for index actions");
+        }
+    }
+
+    private static void requireIndexType(Map<String, String> config) {
+        String type = text(config, INDEX_TYPE);
+        if (type == null) {
+            throw ApiException.badRequest(INDEX_TYPE + " is required for index actions");
+        }
+        if (!INDEX_TYPES.contains(type.toLowerCase(Locale.ROOT))) {
+            throw ApiException.badRequest(INDEX_TYPE + " must be one of: " + String.join(", ", INDEX_TYPES));
         }
     }
 
@@ -483,6 +577,10 @@ public final class OptimizationOptions {
             }
             case EXPIRE -> {
                 return Duration.ofHours(longValue(effective, INTERVAL_HOURS, 24));
+            }
+            // 索引动作是一次性提交，不参与调度节拍，给一个中性默认值即可。
+            case INDEX_BUILD, INDEX_DROP -> {
+                return Duration.ofHours(1);
             }
             default -> {
                 return Duration.ofHours(longValue(effective, INTERVAL_HOURS, 1));

@@ -116,6 +116,18 @@ public final class OptimizationDtos {
     public record RunOptimizationRequest(List<String> actions) {
     }
 
+    /**
+     * 按需索引任务（建/删）的请求体。
+     *
+     * <p>自由键值对直接对应 Paimon {@code CALL sys.create/drop_global_index} 的形参，
+     * 服务端只做键名与必填项校验、不做语义加工，整包透传到任务明细里。建索引用
+     * {@code index-column} / {@code index-type} / {@code partitions} / {@code options}，
+     * 删索引用 {@code index-column} / {@code index-type} / {@code partitions} / {@code dry-run}。
+     * 与存储优化策略不同：索引是「点一次提交一次」，没有默认开关、不入 catalog 默认值。
+     */
+    public record IndexActionRequest(Map<String, String> options) {
+    }
+
     // ---------------------------------------------------------------- 批次
 
     /**

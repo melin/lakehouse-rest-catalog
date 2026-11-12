@@ -112,8 +112,26 @@ public class OptimizationJobService {
     private final SchedulerLease lease;
     private final Clock clock;
 
-    /** 入批的一张表：id、展示用的全名、这张表要执行的动作。 */
-    public record BatchTable(String tableId, String fullName, List<Action> actions) {
+    /**
+     * 入批的一张表：id、展示用的全名、这张表要执行的动作。
+     *
+     * <p>{@code actionOptions} 仅用于「按需提交、不入策略」的动作（索引的建/删）：
+     * 它们的参数由调用方显式给出，随明细落库到 {@code index_params_json}，
+     * 不读 {@code OptimizationConfigResolver} 的三项策略参数回路。三类存储优化动作
+     * （compact / expire / orphan）不传这个字段——它们的参数在提交时由 resolver 现算。
+     */
+    public record BatchTable(String tableId, String fullName, List<Action> actions,
+                            Map<Action, Map<String, String>> actionOptions) {
+        public BatchTable {
+            if (actionOptions == null) {
+                actionOptions = Map.of();
+            }
+        }
+
+        /** 兼容旧调用方：不带按需参数（存储优化动作走策略回路）。 */
+        public BatchTable(String tableId, String fullName, List<Action> actions) {
+            this(tableId, fullName, actions, Map.of());
+        }
     }
 
     // ------------------------------------------------------------------ 创建
@@ -161,6 +179,18 @@ public class OptimizationJobService {
             item.setTableFullName(truncate(table.fullName(), 1024));
             item.setActions(OptimizationOptions.wire(table.actions()));
             item.setStatus(Item.PENDING.name());
+            // 索引动作（index_build / index_drop）不进策略，参数由前端显式传入，
+            // 随明细落库到 index_params_json；执行侧拉取清单时按动作名取用。
+            Map<String, String> indexParams = new LinkedHashMap<>();
+            for (Action action : table.actions()) {
+                if (OptimizationOptions.isIndexAction(action)) {
+                    Map<String, String> opts = table.actionOptions().get(action);
+                    if (opts != null) {
+                        indexParams.putAll(opts);
+                    }
+                }
+            }
+            item.setIndexParams(indexParams);
             item.markCreated(principal, now);
             item.setUpdatedAt(now);
             itemRepository.save(item);
@@ -563,7 +593,15 @@ public class OptimizationJobService {
                     .resolveByTable(format, job.getCatalogId(), item.getTableId());
             Map<String, Map<String, String>> wanted = new LinkedHashMap<>();
             for (Action action : OptimizationOptions.fromWire(item.getActions())) {
-                wanted.put(action.wire(), all.get(action.wire()));
+                Map<String, String> params;
+                if (OptimizationOptions.isIndexAction(action)) {
+                    // 索引动作不入策略，参数直接来自明细落库的 index_params_json；
+                    // 缺省为空 Map（与执行侧「无参数则按 procedure 默认值」语义一致）。
+                    params = item.getIndexParams() == null ? Map.of() : item.getIndexParams();
+                } else {
+                    params = all.get(action.wire());
+                }
+                wanted.put(action.wire(), params);
             }
             tables.add(new SubmissionTable(item.getId(), item.getTableFullName(), item.getStatus(), wanted));
         }

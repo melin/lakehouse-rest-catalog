@@ -98,4 +98,30 @@ export const optimizationApi = {
 
   /** 取消批次：未提交的直接作废，已在跑的会连带删掉执行侧资源。 */
   cancel: (jobId) => post('cancelOptimizationJob', { params: { jobId } }),
+
+  // ------------------------------------------------------------------ 全局索引（Paimon 专属，复用优化任务管线）
+  /**
+   * 建全局索引。
+   *
+   * <p>options 是 Paimon `CALL sys.create_global_index` 的形参（kebab-case 键，
+   * 与服务端 `OptimizationOptions` 对齐）：`index-column`（列名，必填）、`index-type`
+   * （btree/bitmap/fm/ivf-flat/ivf-pq/ivf-sq/ivf-rq/diskann/full-text，必填）、
+   * `partitions`（选填）、`options`（选填，Paimon 的 `k1=v1,k2=v2` 串）。
+   * 返回新建的批次 Job，进度在「优化任务」页查看——索引建完那一刻 `$table_indexes` 才会多出一行。
+   */
+  buildIndex: (catalogName, databaseName, tableName, options) => post('indexBuild', {
+    params: { catalogName, databaseName, tableName },
+    body: options && Object.keys(options).length ? { options } : {},
+  }),
+
+  /**
+   * 删全局索引。
+   *
+   * <p>options 含 `index-column` 与 `index-type`（必填），`partitions`（选填）可把删除
+   * 缩到某些分区，`dry-run`（选填，Paimon 的布尔）只预览不删。
+   */
+  dropIndex: (catalogName, databaseName, tableName, options) => post('indexDrop', {
+    params: { catalogName, databaseName, tableName },
+    body: options && Object.keys(options).length ? { options } : {},
+  }),
 }

@@ -1,7 +1,9 @@
 package io.github.melin.lakehouse.rest.paimon.web;
 
+import io.github.melin.lakehouse.rest.paimon.dto.IndexDtos;
 import io.github.melin.lakehouse.rest.paimon.dto.TableDtos;
 import io.github.melin.lakehouse.rest.paimon.service.CredentialService;
+import io.github.melin.lakehouse.rest.paimon.service.TableIndexService;
 import io.github.melin.lakehouse.rest.paimon.service.TableService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -30,6 +32,7 @@ public class TableController {
 
     private final TableService tableService;
     private final CredentialService credentialService;
+    private final TableIndexService tableIndexService;
 
     // ------------------------------------------------------------------ 列举
 
@@ -191,5 +194,21 @@ public class TableController {
                                                            @PathVariable String table,
                                                            @RequestBody(required = false) TableDtos.AuthTableQueryRequest request) {
         return credentialService.auth(prefix, database, table, request);
+    }
+
+    // ------------------------------------------------------------------ 索引元数据
+
+    /**
+     * 读取表的索引元数据（全局索引 / 删除向量等）。
+     *
+     * <p>数据来自 Paimon 的 {@code $table_indexes} 系统表，由服务端用 Paimon Java SDK 直接读取，
+     * 不依赖 Spark。表尚未建立任何索引时返回空列表而非 404。本端点不在 Paimon 官方 REST
+     * 规格内，已在 {@code scripts/verify-console.py} 的扩展端点白名单里登记。
+     */
+    @GetMapping("/databases/{database}/tables/{table}/indexes")
+    public IndexDtos.ListTableIndexesResponse listIndexes(@PathVariable String prefix,
+                                                          @PathVariable String database,
+                                                          @PathVariable String table) {
+        return tableIndexService.listIndexes(prefix, database, table);
     }
 }

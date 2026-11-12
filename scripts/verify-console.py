@@ -327,6 +327,11 @@ EXTENSION_ENDPOINTS = {
     ("GET", "/api/management/v1/optimization/jobs/{jobId}"): "优化：批次详情（含表级明细）",
     ("POST", "/api/management/v1/optimization/jobs/{jobId}/retry"): "优化：重试失败的表（新建批次）",
     ("POST", "/api/management/v1/optimization/jobs/{jobId}/cancel"): "优化：取消批次",
+    # 表索引管理（本工程扩展，挂管理 API 基址）：建 / 删全局索引复用优化任务的批次机制，
+    # 但参数不进 catalog 默认值、表策略或调度，由前端按钮按需提交；服务端见 IndexController。
+    # 执行侧把 index_type 原样透传进 CALL sys.create/drop_global_index，这里只登记两个入口。
+    ("POST", "/api/management/v1/indexes/tables/{catalogName}/{databaseName}/{tableName}/build"): "索引：建全局索引（提交 CALL sys.create_global_index，复用优化批次）",
+    ("POST", "/api/management/v1/indexes/tables/{catalogName}/{databaseName}/{tableName}/drop"): "索引：删全局索引（提交 CALL sys.drop_global_index，复用优化批次）",
     # 存储页的聚合端点（本工程扩展，挂管理 API 基址）：一次查询取 catalog 下全部表的
     # 当前快照统计，替代「一张表一个请求」的逐表扫描。服务端实现见
     # ManagementCatalogController#tableStats。
@@ -431,6 +436,11 @@ EXTENSION_ENDPOINTS = {
     ("GET", "/api/management/v1/sensitivity-schedules/{id}"): "调度项详情（编辑器打开时取当前值；不存在 404，id 非数字 400）",
     ("PUT", "/api/management/v1/sensitivity-schedules/{id}"): "改调度项（整份替换；改名 400；每次重算 next_run_at；entityVersion 乐观锁）",
     ("DELETE", "/api/management/v1/sensitivity-schedules/{id}"): "删调度项（真删；停用是 PUT enabled=false，两者语义不同）",
+    # 表索引元数据（全局索引 / 删除向量等）。数据来自 Paimon 的 $table_indexes 系统表，
+    # 由服务端用 Paimon Java SDK 直接读取、不依赖 Spark；表详情页「索引」页签调用它。
+    # 两份规格（catalog / management）都不涉及这件事——读索引不是 Paimon 元数据操作，
+    # 规格面只搬 snapshot / tag / branch，因此按扩展端点登记（服务端见 TableController#listIndexes）。
+    ("GET", "/v1/{prefix}/databases/{database}/tables/{table}/indexes"): "表详情页「索引」Tab：Paimon $table_indexes 系统表读取（Java SDK，无 Spark）",
 }
 
 problems = []
@@ -2565,8 +2575,8 @@ check("RestServerProperties.Optimization 与 yml 对齐（只有三个节拍字�
 # --- 22.9 fail-closed 的落点 ---------------------------------------------
 TABLE_OPTIMIZATION_SERVICE = os.path.join(SERVER_JAVA, "service/TableOptimizationService.java")
 gate_count = read(TABLE_OPTIMIZATION_SERVICE).count("clusters.assertDispatchable(")
-check("保存策略与「立即优化」两处都 fail-closed（各一次 assertDispatchable）",
-      gate_count == 2, f"实际出现 {gate_count} 次")
+check("保存策略、立即优化与索引建/删三处都 fail-closed（各一次 assertDispatchable）",
+      gate_count == 3, f"实际出现 {gate_count} 次")
 check("出批侧在造批次之前判「可派发」（不可派发就整组跳过、不动游标）",
       "clusters.dispatchable(" in read(os.path.join(SERVER_JAVA, "service/OptimizationBatchService.java")),
       "OptimizationBatchService 没有判断可派发")

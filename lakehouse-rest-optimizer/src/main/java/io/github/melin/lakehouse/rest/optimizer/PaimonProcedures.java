@@ -31,6 +31,10 @@ import java.util.Map;
  *       是字符串，{@code retain_max}/{@code retain_min}/{@code max_deletes} 是整数；
  *   <li>{@code remove_orphan_files}: {@code table}/{@code older_than}/{@code mode}
  *       是字符串，{@code dry_run} 是布尔，{@code parallelism} 是整数。
+ *   <li>{@code create/drop_global_index}（Paimon 2.1 起）：{@code table}/{@code index_column}/
+ *       {@code index_type} 是字符串（后两者为 procedure 声明的必填形参），
+ *       {@code partitions}/{@code options}/{@code dry_run} 选填；本模块不绑定这些形参的
+ *       Java 类型，键名翻译见 {@link #indexArgs}。
  * </ul>
  *
  * <p>把 {@code retain_min} 写成 {@code '10'}（带引号）在 ANSI 模式下会直接抛转换错误，
@@ -69,6 +73,11 @@ public final class PaimonProcedures {
     public static final String EXPIRE = "expire";
     public static final String ORPHAN = "orphan";
 
+    /** 按需建全局索引：提交 {@code CALL sys.create_global_index(...)}。仅 Paimon 表，不入存储优化策略。 */
+    public static final String INDEX_BUILD = "index_build";
+    /** 按需删全局索引：提交 {@code CALL sys.drop_global_index(...)}。仅 Paimon 表，不入存储优化策略。 */
+    public static final String INDEX_DROP = "index_drop";
+
     /**
      * wire 名 → Paimon 的 procedure 名。
      *
@@ -80,7 +89,9 @@ public final class PaimonProcedures {
     private static final Map<String, String> PROCEDURES = Map.of(
             COMPACT, "compact",
             EXPIRE, "expire_snapshots",
-            ORPHAN, "remove_orphan_files");
+            ORPHAN, "remove_orphan_files",
+            INDEX_BUILD, "create_global_index",
+            INDEX_DROP, "drop_global_index");
 
     /**
      * 一批内的动作执行顺序。
@@ -88,8 +99,12 @@ public final class PaimonProcedures {
      * <p>顺序是写死的语义而不是偏好：compaction 产生新快照后，expire 才能基于最新状态
      * 判过期；orphan 放最后，它「只删早于窗口的文件」这条约束天然保护前两步刚产生的文件。
      * 顺序错了会删掉还需要的数据，因此不给配置项。
+     *
+     * <p>索引的建/删（{@code index_build} / {@code index_drop}）排在末尾：它们走独立的
+     * {@code CALL sys.create/drop_global_index}，与三项存储优化动作**不在同一批次**——
+     * 由前端按钮按需单点提交、按一次执行，从不被组进 compact/expire/orphan 的批里。
      */
-    private static final List<String> ORDER = List.of(COMPACT, EXPIRE, ORPHAN);
+    private static final List<String> ORDER = List.of(COMPACT, EXPIRE, ORPHAN, INDEX_BUILD, INDEX_DROP);
 
     private static final String P_STRATEGY = "strategy";
     private static final String P_MIN_INPUT_FILES = "min-input-files";
@@ -100,6 +115,18 @@ public final class PaimonProcedures {
     private static final String P_OLDER_THAN_HOURS = "older-than-hours";
     private static final String P_INTERVAL_DAYS = "interval-days";
     private static final String P_DRY_RUN = "dry-run";
+
+    /**
+     * 索引建/删（{@code INDEX_BUILD} / {@code INDEX_DROP}）的参数键。键名对齐服务端
+     * {@code OptimizationOptions} 的 kebab-case（{@code index-column} / {@code index-type} / ...），
+     * 而 Paimon 的 {@code CALL} 形参是 snake_case（{@code index_column} / {@code index_type} / ...），
+     * 翻译发生在 {@link #indexArgs}。{@code partitions} / {@code options} / {@code dry-run} 两边同名，无需改键。
+     */
+    private static final String INDEX_COLUMN = "index-column";
+    private static final String INDEX_TYPE = "index-type";
+    private static final String INDEX_PARTITIONS = "partitions";
+    private static final String INDEX_OPTIONS = "options";
+    private static final String INDEX_DRY_RUN = "dry-run";
 
     /** Paimon 的表选项名。翻译发生在这里，服务端只认「策略参数名」。 */
     private static final String O_MIN_FILE_NUM = "compaction.min.file-num";
@@ -151,6 +178,8 @@ public final class PaimonProcedures {
             case COMPACT -> compactArgs(args, values);
             case EXPIRE -> expireArgs(args, values);
             case ORPHAN -> orphanArgs(args, values, now);
+            case INDEX_BUILD -> indexArgs(args, values, false);
+            case INDEX_DROP -> indexArgs(args, values, true);
             default -> throw new IllegalArgumentException("unsupported optimization action: " + action);
         }
         return "CALL " + catalog + ".sys." + PROCEDURES.get(action) + arguments(args);
@@ -195,6 +224,46 @@ public final class PaimonProcedures {
         args.put("older_than", Arg.text(windowStart(now,
                 hours(values, P_OLDER_THAN_HOURS, "older-than-hours is required"))));
         args.put("dry_run", Arg.flag(Boolean.parseBoolean(text(values, P_DRY_RUN, "true"))));
+    }
+
+    /**
+     * 建/删全局索引的参数翻译。
+     *
+     * <p>服务端下发的键是 kebab-case（{@code index-column} / {@code index-type} / ...），
+     * 而 Paimon 的 {@code CALL sys.create/drop_global_index} 形参是 snake_case
+     * （{@code index_column} / {@code index_type} / ...），这里把键名翻过去、值原样透传——
+     * 这正是「用 SQL 而不是 Java API」的好处：参数语义随目标集群的 Paimon 版本走，
+     * 本模块不绑定任何一版的 Java 形参类型。{@code partitions} / {@code options} /
+     * {@code dry-run} 两边同名，不必改键。
+     *
+     * <p>建与删共用同一段逻辑，靠 {@code drop} 区分：删多一个 {@code dry_run} 形参、
+     * 没有 {@code options}。两个 procedure 都没有「保留多久 / 最少几个」这类窗口概念，
+     * 因此不碰 {@link #hours}。
+     *
+     * <p><b>键缺失即失败，而不是默默忽略。</b>非必填项（{@code partitions} /
+     * {@code options} / {@code dry-run}）缺失时不写这一项，让 Paimon 用 procedure 默认值；
+     * 但 {@code index_column} / {@code index_type} 是 procedure 声明的必填形参，缺了会在
+     * 集群上以「缺少必需参数」失败——与其发一条注定失败的语句，不如在生成期就抛错，
+     * 好让上层的错误信息直接带上这张表的动作。
+     */
+    private static void indexArgs(Map<String, Arg> args, Map<String, String> values, boolean drop) {
+        args.put("index_column", Arg.text(required(values, INDEX_COLUMN, "index-column is required")));
+        args.put("index_type", Arg.text(required(values, INDEX_TYPE, "index-type is required")));
+        String partitions = text(values, INDEX_PARTITIONS, null);
+        if (partitions != null) {
+            args.put("partitions", Arg.text(partitions));
+        }
+        if (drop) {
+            String dryRun = text(values, INDEX_DRY_RUN, null);
+            if (dryRun != null) {
+                args.put("dry_run", Arg.flag(Boolean.parseBoolean(dryRun)));
+            }
+        } else {
+            String options = text(values, INDEX_OPTIONS, null);
+            if (options != null) {
+                args.put("options", Arg.text(options));
+            }
+        }
     }
 
     /**

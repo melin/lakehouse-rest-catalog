@@ -72,7 +72,7 @@ public class OptimizationConfigResolver {
                                                     Map<String, String> catalogProperties,
                                                     Map<String, Map<String, String>> tableConfigs) {
         Map<String, Map<String, String>> resolved = new LinkedHashMap<>();
-        for (Action action : Action.values()) {
+        for (Action action : OptimizationOptions.OPTIMIZATION_ACTIONS) {
             Map<String, String> tableConfig = tableConfigs == null ? null : tableConfigs.get(action.wire());
             resolved.put(action.wire(), resolve(format, action, catalogProperties, tableConfig));
         }

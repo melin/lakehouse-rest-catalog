@@ -115,6 +115,9 @@ export const ENDPOINTS = {
   renameBranch: { method: 'POST', path: '/v1/{prefix}/databases/{database}/tables/{table}/branches/{branch}/rename' },
   forwardBranch: { method: 'POST', path: '/v1/{prefix}/databases/{database}/tables/{table}/branches/{branch}/forward' },
   listPartitions: { method: 'GET', path: '/v1/{prefix}/databases/{database}/tables/{table}/partitions' },
+  // Paimon 的 $table_indexes 系统表：服务端用 Java SDK 直接读取，不依赖 Spark。
+  // 不在 Paimon 官方 REST 规格内，已在 scripts/verify-console.py 的扩展端点白名单登记。
+  tableIndexes: { method: 'GET', path: '/v1/{prefix}/databases/{database}/tables/{table}/indexes' },
 
   // ------------------------------------------------------------------ catalog API：权限（Paimon 官方 management API）
   // 授权只有这一套模型：三元组 `(resource, access, principal)`，access 取官方 12 项
@@ -314,6 +317,13 @@ export const ENDPOINTS = {
   // 重试只重跑失败的表，因此它会**新建**一个批次（返回 201 与新的批次号，`retryOf` 指向原批次）。
   retryOptimizationJob: { method: 'POST', path: '/api/management/v1/optimization/jobs/{jobId}/retry' },
   cancelOptimizationJob: { method: 'POST', path: '/api/management/v1/optimization/jobs/{jobId}/cancel' },
+
+  // ------------------------------------------------------------------ 全局索引（Paimon 专属，复用优化任务管线）
+  // 建/删全局索引复用优化任务的落库/提交/回调机制，但**不进**存储优化策略/调度：
+  // 由表详情「索引」页签的按钮按需提交。返回新建的批次 Job（与 runTableOptimization
+  // 同形状），进度在「优化任务」页查看。已在 scripts/verify-console.py 的扩展端点白名单登记。
+  indexBuild: { method: 'POST', path: '/api/management/v1/indexes/tables/{catalogName}/{databaseName}/{tableName}/build' },
+  indexDrop: { method: 'POST', path: '/api/management/v1/indexes/tables/{catalogName}/{databaseName}/{tableName}/drop' },
 
   // ------------------------------------------------------------------ 管理 API：血缘
   // 挂管理 API 而不是 catalog API：血缘是**跨 catalog** 的关系（prefix 只是其中一个维度），

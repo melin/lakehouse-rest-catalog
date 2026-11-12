@@ -263,6 +263,73 @@ class PaimonProceduresTests {
                 () -> PaimonProcedures.steps(CATALOG, "db.t 1", List.of(), Map.of(), NOW));
     }
 
+    @Test
+    void indexBuildTranslatesKebabKeysToPaimonSnakeCase() {
+        List<Step> steps = PaimonProcedures.steps(CATALOG, TABLE, List.of("index_build"), Map.of(
+                "index_build", Map.of("index-column", "name", "index-type", "btree",
+                        "partitions", "pt=p1", "options", "sorted-index.records-per-file=1000000")), NOW);
+
+        assertEquals(1, steps.size());
+        assertEquals("index_build", steps.get(0).action());
+        // 服务端下发的键是 kebab-case（index-column / index-type / ...），
+        // Paimon 的 CALL 形参是 snake_case（index_column / index_type / ...），
+        // 翻译发生在这里；partitions / options 两边同名，原样透传。
+        assertEquals("CALL paimon.sys.create_global_index(table => 'db.t1',"
+                        + " index_column => 'name', index_type => 'btree',"
+                        + " partitions => 'pt=p1', options => 'sorted-index.records-per-file=1000000')",
+                steps.get(0).statement());
+    }
+
+    @Test
+    void indexBuildOmitsOptionalArgumentsWhenAbsent() {
+        List<Step> steps = PaimonProcedures.steps(CATALOG, TABLE, List.of("index_build"), Map.of(
+                "index_build", Map.of("index-column", "content", "index-type", "full-text")), NOW);
+
+        String sql = steps.get(0).statement();
+        assertEquals("CALL paimon.sys.create_global_index(table => 'db.t1',"
+                + " index_column => 'content', index_type => 'full-text')", sql);
+        assertFalse(sql.contains("partitions"), sql);
+        assertFalse(sql.contains("options"), sql);
+    }
+
+    @Test
+    void indexDropSupportsDryRunAndDropsOptionalArgsCorrectly() {
+        List<Step> steps = PaimonProcedures.steps(CATALOG, TABLE, List.of("index_drop"), Map.of(
+                "index_drop", Map.of("index-column", "name", "index-type", "btree",
+                        "partitions", "pt=p1", "dry-run", "true")), NOW);
+
+        String sql = steps.get(0).statement();
+        assertEquals("CALL paimon.sys.drop_global_index(table => 'db.t1',"
+                + " index_column => 'name', index_type => 'btree',"
+                + " partitions => 'pt=p1', dry_run => true)", sql);
+        // drop 没有 options 形参，只有 dry_run
+        assertFalse(sql.contains("options"), sql);
+    }
+
+    @Test
+    void indexBuildRequiresColumnAndType() {
+        // index-column 缺失
+        IllegalArgumentException noColumn = assertThrows(IllegalArgumentException.class,
+                () -> PaimonProcedures.statement(CATALOG, "index_build", TABLE,
+                        Map.of("index-type", "btree"), NOW));
+        assertTrue(noColumn.getMessage().contains("index-column"), noColumn.getMessage());
+        // index-type 缺失
+        IllegalArgumentException noType = assertThrows(IllegalArgumentException.class,
+                () -> PaimonProcedures.statement(CATALOG, "index_build", TABLE,
+                        Map.of("index-column", "name"), NOW));
+        assertTrue(noType.getMessage().contains("index-type"), noType.getMessage());
+    }
+
+    @Test
+    void indexBuildAndDropAreNormalizedActions() {
+        assertEquals(List.of("index_build"), PaimonProcedures.normalizeActions(List.of("INDEX_BUILD")));
+        assertEquals(List.of("index_drop"), PaimonProcedures.normalizeActions(List.of("index_drop")));
+        // normalizeActions 只做大小写归一与去重，不重排顺序——真正的执行顺序由 steps() 里的
+        // ORDER 决定，所以这里断言保持输入顺序（index_drop 在前）。
+        assertEquals(List.of("index_drop", "index_build"),
+                PaimonProcedures.normalizeActions(List.of("index_drop", "index_build")));
+    }
+
     /** 期望的窗口起点（与实现同一条规则：{@code now - hours}，按 JVM 默认时区格式化）。 */
     private static String expected(long hours) {
         return DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")

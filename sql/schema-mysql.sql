@@ -348,6 +348,7 @@ USE `lakehouse_catalog`;
         table_full_name varchar(1024) comment 'catalog.database.table，冗余存储以便删表后历史仍可读',
         metrics_json varchar(8192) comment '执行前后指标（JSON，形状随动作变化）',
         created_by varchar(255) comment '创建者主体名（写入前已按列宽归一化）',
+        index_params_json text comment '索引动作（index_build/index_drop）的按需参数（JSON），不入存储优化策略',
         owner varchar(255) comment '记录归属主体（展示与过滤用，不参与授权判定）',
         updated_by varchar(255) comment '最后更新者主体名（写入前已按列宽归一化）',
         primary key (id)

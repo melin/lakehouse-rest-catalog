@@ -108,6 +108,10 @@
                Lance 的目录浏览进得去，`database` / `table` 两段就是命名空间与表的叶子名，
                与服务端 `TableOptimizationService#requireTable` 的取法一致。 -->
           <el-tab-pane v-if="isPaimonTable" label="存储优化" name="optimization" />
+          <!-- 索引来自 Paimon 的 $table_indexes 系统表：服务端用 Java SDK 直接读取，
+               不依赖 Spark。与快照 / 标签 / 分支同一条伸缩规则（只给 Paimon 表）。
+               表无索引时返回空列表，整块显示空态而非页签消失 -->
+          <el-tab-pane v-if="isPaimonTable" label="索引" name="indexes" />
         </el-tabs>
 
         <div class="pc-tab-body">
@@ -422,6 +426,63 @@
             </el-table>
           </template>
 
+          <!-------------------------------- 索引 ---------------------------------->
+          <template v-else-if="tab === 'indexes'">
+            <div class="pc-tools-row">
+              <span class="pc-dim">
+                来自 Paimon 的 $table_indexes 系统表（服务端用 Java SDK 直接读取，不依赖 Spark）。
+                一个索引文件一行，可按「索引类型 + 字段名」归类查看。
+              </span>
+              <span style="flex: 1" />
+              <el-button size="small" type="primary" @click="openIndexDialog">创建索引</el-button>
+            </div>
+            <el-table
+              v-loading="indexesLoading"
+              :data="indexRowsWithCoverage"
+              size="small"
+              empty-text="这张表还没有建立任何索引"
+            >
+              <el-table-column prop="indexType" label="索引类型" min-width="130" />
+              <el-table-column prop="indexFieldName" label="字段名" min-width="160">
+                <template #default="{ row }">{{ orPlaceholder(row.indexFieldName) }}</template>
+              </el-table-column>
+              <el-table-column label="分区" min-width="140">
+                <template #default="{ row }">{{ orPlaceholder(row.partition) }}</template>
+              </el-table-column>
+              <el-table-column prop="bucket" label="Bucket" width="90" align="right" />
+              <el-table-column prop="fileName" label="文件名" min-width="220" show-overflow-tooltip />
+              <el-table-column label="文件大小" width="110" align="right">
+                <template #default="{ row }">{{ formatBytes(row.fileSize) }}</template>
+              </el-table-column>
+              <el-table-column label="行数" width="110" align="right">
+                <template #default="{ row }">{{ formatNumber(row.rowCount) }}</template>
+              </el-table-column>
+              <el-table-column label="行区间" min-width="180">
+                <template #default="{ row }">
+                  <span v-if="row.rowRangeStart != null && row.rowRangeEnd != null" class="pc-mono">
+                    {{ formatNumber(row.rowRangeStart) }} ~ {{ formatNumber(row.rowRangeEnd) }}
+                  </span>
+                  <span v-else class="pc-dim">—</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="覆盖范围" min-width="170">
+                <template #default="{ row }">
+                  <span v-if="row._coverage" class="pc-mono"
+                        :class="row._coverage.covered === row._coverage.total ? 'pc-cov-ok' : 'pc-cov-warn'">
+                    {{ formatNumber(row._coverage.covered) }} /
+                    {{ formatNumber(row._coverage.total) }} ({{ row._coverage.pct }}%)
+                  </span>
+                  <span v-else class="pc-dim">—</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" width="90" align="right" fixed="right">
+                <template #default="{ row }">
+                  <el-button size="small" type="danger" link @click="confirmDropIndex(row)">删除</el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+          </template>
+
           <!------------------------------ 文件列表 -------------------------------->
           <template v-else-if="tab === 'files' && table0">
             <div class="pc-tools-row">
@@ -682,6 +743,34 @@
         <el-button type="primary" :loading="branchDialog.saving" @click="saveBranch">创建</el-button>
       </template>
     </el-dialog>
+
+    <!-- 创建全局索引：复用优化任务管线，在 k8s 上跑 CALL sys.create_global_index -->
+    <el-dialog v-model="indexDialog.open" title="创建全局索引" width="580px" :close-on-click-modal="false"
+      destroy-on-close>
+      <el-form label-position="top" size="small" class="pc-form">
+        <el-form-item label="列名（index-column）" required>
+          <el-input v-model="indexDialog.column" placeholder="要建立索引的列，例如 name" />
+        </el-form-item>
+        <el-form-item label="索引类型（index-type）" required>
+          <el-select v-model="indexDialog.type" placeholder="选择类型" style="width: 100%">
+            <el-option v-for="t in INDEX_TYPES" :key="t" :label="t" :value="t" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="分区（partitions，选填）">
+          <el-input v-model="indexDialog.partitions" placeholder="留空表示全部分区，例如 pt=p1;pt=p2" />
+        </el-form-item>
+        <el-form-item label="选项（options，选填）">
+          <el-input v-model="indexDialog.options" placeholder="Paimon 选项串，例如 sorted-index.records-per-file=1000000" />
+        </el-form-item>
+        <el-form-item label="CALL 预览">
+          <pre class="pc-call-preview">{{ indexCallPreview || '填写列名与索引类型后显示预览' }}</pre>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="indexDialog.open = false">取消</el-button>
+        <el-button type="primary" :loading="indexDialog.saving" @click="saveIndex">创建</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -705,6 +794,7 @@ import TimeText from '@/components/TimeText.vue'
 import TipNote from '@/components/TipNote.vue'
 import { catalogApi } from '@/api/catalog.js'
 import { consoleApi } from '@/api/console.js'
+import { optimizationApi } from '@/api/optimization.js'
 import { describeError } from '@/api/client.js'
 import {
   confirmDanger,
@@ -1138,6 +1228,63 @@ const {
   onSizeChange: onPartitionSizeChange,
 } = useRemotePaging(fetchPartitions, { immediate: false })
 
+// 索引：来自 Paimon 的 $table_indexes 系统表，数据量小（一张表通常几条到几十条），
+// 服务端一次全量返回，这里仍走 useRemotePaging 以复用统一的载入 / 错误 / 分页骨架。
+// 表无索引时返回空列表，rows 为空即空态。
+async function fetchIndexes({ page, pageSize }) {
+  const payload = await catalogApi.tableIndexes(prefix.value, database.value, table.value, {})
+  const indexes = payload?.indexes || []
+  return { items: indexes, total: indexes.length }
+}
+
+const {
+  loading: indexesLoading,
+  error: indexesError,
+  rows: indexesRows,
+  total: totalIndexes,
+  page: indexPage,
+  pageSize: indexPageSize,
+  load: loadIndexes,
+  reload: reloadIndexes,
+  onPageChange: onIndexPageChange,
+  onSizeChange: onIndexSizeChange,
+} = useRemotePaging(fetchIndexes, { immediate: false })
+
+// 索引「覆盖范围」百分比（对齐 mockup 的「覆盖范围 X / Y (Z%)」）。
+// $table_indexes 没有表的真实总行数，可用的最好近似是「所有索引文件里最大的 row-id + 1」
+// ——Paimon 在 row-tracking 下 row-id 从 0 连续递增，最后一个被索引的 row-id 即表的逻辑行数上界。
+// 覆盖行数按（字段名 + 索引类型）聚合成逻辑索引，取它所有文件 rowCount 之和；
+// 分母为整张表的 row-id 上界。删除向量（indexFieldName 为空）无 row-id 区间，覆盖列显示「—」。
+const indexTableTotalRows = computed(() => {
+  let maxEnd = -1
+  for (const r of indexesRows.value) {
+    if (r.rowRangeEnd != null && r.rowRangeEnd > maxEnd) maxEnd = r.rowRangeEnd
+  }
+  return maxEnd >= 0 ? maxEnd + 1 : null
+})
+
+const indexRowsWithCoverage = computed(() => {
+  const total = indexTableTotalRows.value
+  const coveredByIndex = {}
+  for (const r of indexesRows.value) {
+    if (r.indexFieldName == null || r.indexType == null) continue
+    const key = r.indexFieldName + '|' + r.indexType
+    const g = coveredByIndex[key] || (coveredByIndex[key] = { covered: 0 })
+    g.covered += r.rowCount || 0
+  }
+  return indexesRows.value.map((r) => {
+    let coverage = null
+    if (total != null && r.indexFieldName != null && r.indexType != null) {
+      const g = coveredByIndex[r.indexFieldName + '|' + r.indexType]
+      if (g) {
+        const covered = g.covered
+        coverage = { covered, total, pct: total > 0 ? Math.round((covered / total) * 100) : 0 }
+      }
+    }
+    return { ...r, _coverage: coverage }
+  })
+})
+
 // 逐字符过滤会把每次按键都变成一次分区查询：300ms 内的连续输入只在最后发一次
 let partitionFilterTimer = null
 watch(partitionFilterInput, (value) => {
@@ -1182,6 +1329,7 @@ function onTabChange(name) {
   if (name === 'snapshots') snapshots.load()
   if (name === 'tags') tags.load()
   if (name === 'branches') branches.load()
+  if (name === 'indexes') loadIndexes()
   // 文件列表要等概览回来才有 tableId：概览没到时先不请求（加载器会返回 null），
   // 等下次切到这个页签、或概览加载完成后的 reloadAll 再拉
   if (name === 'files' && table0.value && !tableFilesLoaded.value && !tableFilesLoading.value) {
@@ -1219,7 +1367,7 @@ watch([prefix, database, table], () => {
   // 不认识的参数静默忽略——它是便利入口，不是协议
   const requested = String(route.query.tab || '')
   if (['details', 'lineage', 'preview', 'snapshots', 'tags', 'branches', 'files',
-    'access', 'policy', 'sensitivity', 'optimization'].includes(requested)) {
+    'access', 'policy', 'sensitivity', 'optimization', 'indexes'].includes(requested)) {
     tab.value = requested
   }
   overview.load()
@@ -1369,6 +1517,75 @@ async function confirmDropTag(name) {
 // ------------------------------------------------------------------ 分支
 
 const branchDialog = reactive({ open: false, branch: '', fromTag: '', saving: false })
+
+// ------------------------------------------------------------------ 全局索引（创建 / 删除，复用优化任务管线）
+// 索引动作点一次提交一次：建/删都走 IndexController 新建一个批次 Job，在 k8s 上跑
+// CALL sys.create/drop_global_index；进度与「立即优化」一样落在「优化任务」页。
+const INDEX_TYPES = ['btree', 'bitmap', 'fm', 'multivalue', 'ivf-flat', 'ivf-pq', 'ivf-sq', 'ivf-rq', 'diskann', 'full-text']
+
+const indexDialog = reactive({ open: false, saving: false, column: '', type: '', partitions: '', options: '' })
+
+/** 实时拼出将要下发的 CALL 语句，让用户提交前能核对接下来的操作。 */
+const indexCallPreview = computed(() => {
+  if (!indexDialog.column.trim() || !indexDialog.type) return ''
+  const parts = [
+    `table => '${database.value}.${table.value}'`,
+    `index_column => '${indexDialog.column.trim()}'`,
+    `index_type => '${indexDialog.type}'`,
+  ]
+  if (indexDialog.partitions.trim()) parts.push(`partitions => '${indexDialog.partitions.trim()}'`)
+  if (indexDialog.options.trim()) parts.push(`options => '${indexDialog.options.trim()}'`)
+  return `CALL ${prefix.value}.sys.create_global_index(\n  ` + parts.join(',\n  ') + '\n)'
+})
+
+function openIndexDialog() {
+  Object.assign(indexDialog, { open: true, saving: false, column: '', type: '', partitions: '', options: '' })
+}
+
+async function saveIndex() {
+  if (!indexDialog.column.trim() || !indexDialog.type) {
+    notifyError(new Error('请填写列名与索引类型'))
+    return
+  }
+  const options = {
+    'index-column': indexDialog.column.trim(),
+    'index-type': indexDialog.type,
+  }
+  if (indexDialog.partitions.trim()) options['partitions'] = indexDialog.partitions.trim()
+  if (indexDialog.options.trim()) options['options'] = indexDialog.options.trim()
+  indexDialog.saving = true
+  try {
+    const job = await optimizationApi.buildIndex(prefix.value, database.value, table.value, options)
+    notifySuccess(`已创建索引批次 ${job?.id}，进度见「优化任务」页`)
+    indexDialog.open = false
+    await reloadIndexes()
+  } catch (error) {
+    notifyError(error)
+  } finally {
+    indexDialog.saving = false
+  }
+}
+
+async function confirmDropIndex(row) {
+  const ok = await confirmDanger({
+    title: '删除全局索引',
+    target: `对 ${table.value} 删除列「${row.indexFieldName}」的 ${row.indexType} 索引？`,
+    detail: row.partition
+      ? `分区范围：${row.partition}。删除不可撤销。`
+      : '将删除该列该类型的全部索引文件，操作不可撤销。',
+    confirmText: '删除',
+  })
+  if (!ok) return
+  const options = { 'index-column': row.indexFieldName, 'index-type': row.indexType }
+  if (row.partition) options['partitions'] = row.partition
+  try {
+    const job = await optimizationApi.dropIndex(prefix.value, database.value, table.value, options)
+    notifySuccess(`已创建删除批次 ${job?.id}，进度见「优化任务」页`)
+    await reloadIndexes()
+  } catch (error) {
+    notifyError(error)
+  }
+}
 
 function branchName(row) {
   return row.branchName || row.name || String(row)
@@ -1627,6 +1844,32 @@ async function confirmDrop() {
 
 .pc-prefix-input {
   width: 240px;
+}
+
+/* 创建索引对话框里的 CALL 预览：等宽、浅底、可滚动，与服务端将要下发的语句逐字一致 */
+.pc-call-preview {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--el-fill-color-light, #f5f7fa);
+  border: 1px solid var(--el-border-color-lighter, #ebeef5);
+  border-radius: 6px;
+  font-family: var(--el-font-family-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 220px;
+  overflow: auto;
+  color: var(--el-text-color-primary, #303133);
+}
+
+/* 索引覆盖范围百分比：满覆盖（覆盖行数 = 表 row-id 上界）绿色，未全覆盖橙色 */
+.pc-cov-ok {
+  color: #18a058;
+}
+
+.pc-cov-warn {
+  color: #e08a00;
 }
 
 </style>
