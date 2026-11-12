@@ -108,10 +108,11 @@
                Lance 的目录浏览进得去，`database` / `table` 两段就是命名空间与表的叶子名，
                与服务端 `TableOptimizationService#requireTable` 的取法一致。 -->
           <el-tab-pane v-if="isPaimonTable" label="存储优化" name="optimization" />
-          <!-- 索引来自 Paimon 的 $table_indexes 系统表：服务端用 Java SDK 直接读取，
-               不依赖 Spark。与快照 / 标签 / 分支同一条伸缩规则（只给 Paimon 表）。
+          <!-- 索引页签对应的是 **全局索引**（$table_indexes + create_global_index），
+               只给无主键的 append / Data Evolution 表：主键表用另一套 bucket-local 的
+               Primary-Key Indexes（pk-* 表属性、随 compaction 构建），不在本页签的范围。
                表无索引时返回空列表，整块显示空态而非页签消失 -->
-          <el-tab-pane v-if="isPaimonTable" label="索引" name="indexes" />
+          <el-tab-pane v-if="showIndexTab" label="多模索引" name="indexes" />
         </el-tabs>
 
         <div class="pc-tab-body">
@@ -427,7 +428,7 @@
           </template>
 
           <!-------------------------------- 索引 ---------------------------------->
-          <template v-else-if="tab === 'indexes'">
+          <template v-else-if="tab === 'indexes' && showIndexTab">
             <div class="pc-tools-row">
               <span class="pc-dim">
                 来自 Paimon 的 $table_indexes 系统表（服务端用 Java SDK 直接读取，不依赖 Spark）。
@@ -955,6 +956,15 @@ const latest = computed(() => overview.data.value?.snapshot?.snapshot || null)
 const tableKind = computed(() => tableKindOf(table0.value))
 const kindLabel = computed(() => tableKindLabel(table0.value))
 const isPaimonTable = computed(() => isSnapshotManaged(table0.value))
+
+/** 是否主键表：schema.primaryKeys 非空。
+ *  主键表用的是 **bucket-local 的 Primary-Key Indexes**（`pk-btree.index.columns` /
+ *  `pk-bitmap.index.columns` / `pk-vector.index.columns` 等表属性，随 compaction 自动构建），
+ *  与这里「索引」页签的 **全局索引**（`CALL sys.create_global_index` + `$table_indexes`，
+ *  建立在 Data Evolution append 表之上、依赖 row-tracking / data-evolution）是两套机制。
+ *  因此当前索引页签只对无主键（append / Data Evolution）表开放，主键表不显示。 */
+const isPrimaryKeyTable = computed(() => (table0.value?.schema?.primaryKeys || []).length > 0)
+const showIndexTab = computed(() => isPaimonTable.value && !isPrimaryKeyTable.value)
 /**
  * 是不是 Lance 表（`options.type=lance-table`）。
  *
@@ -1397,6 +1407,14 @@ watch([prefix, database, table], () => {
     onTabChange(tab.value)
   }
 }, { immediate: true })
+
+// 深链接 `?tab=indexes` / 刷新落在当前表没有的页签（主键表或非 Paimon 表没有「索引」）时，
+// 内容区会是一片空白。等概览回来能判定 showIndexTab 后再兜底回「详细信息」；在此之前
+// （table0 仍为 null）先不动，免得把 append 表本身的合法深链接也误重置。
+watch([tab, table0], () => {
+  if (!table0.value) return
+  if (tab.value === 'indexes' && !showIndexTab.value) tab.value = 'details'
+})
 
 function typeText(type) {
   if (type === null || type === undefined) return '—'
