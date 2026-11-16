@@ -554,6 +554,10 @@ I4 依赖回收器常开。
 - `docs/catalog-execution-cluster-design.md` §12.2 的「回调地址」一项要与本文 §8 第 2 条对齐：
   多副本下它必须是 Service DNS。
 - `docs/metrics-design.md` 的 Gauge 口径与本文 §10 P2 的指标条目一致。
+- `docs/lease-fencing-idempotency-design.md` 是本文的加固与泛化（**设计稿**）：本文的正确性
+  放在各处的 CAS 上、租约只降噪；那篇把租约升为第一道闸门（DB 时间、每次执行唯一 owner、
+  执行期续租、fence 传导到执行侧、外部副作用 outbox）。若那篇落地，本文 §4 第 4 条与
+  §5.1「时钟漂移只损失余量」两处的措辞要跟着改。
 
 ## 13. 落地记录（实现与本文的对应关系）
 
