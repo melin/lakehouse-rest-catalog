@@ -74,16 +74,19 @@ public class OptimizationDispatcher {
         if (!properties.getOptimization().isSchedulerEnabled()) {
             return;
         }
-        // 抢不到就整拍早退：另一台机器正在扫。不是错误，连 WARN 都不该有——
-        // 多副本的常态就是「一半的拍次不由我跑」
-        if (!lease.tryAcquire(SchedulerLease.CHANNEL_SCAN)) {
-            log.debug("skip optimization scan: another instance holds {}", SchedulerLease.CHANNEL_SCAN);
-            return;
-        }
-        try {
-            batchService.scanAndCreateBatches();
-        } catch (RuntimeException exception) {
-            log.error("optimization scan failed", exception);
+        // 抢不到就整拍早退：另一台机器（或同进程的另一个执行体）正在扫。不是错误，
+        // 连 WARN 都不该有——多副本的常态就是「一半的拍次不由我跑」
+        try (SchedulerLease.Lease scope = lease.acquire(SchedulerLease.CHANNEL_SCAN)) {
+            if (!scope.held()) {
+                log.debug("skip optimization scan: another execution holds {}", SchedulerLease.CHANNEL_SCAN);
+                return;
+            }
+            try {
+                // 逐 catalog 检查 lost：续租已经失败就不该继续往库里写批次（旧代与新代撞）
+                batchService.scanAndCreateBatches(scope::lost);
+            } catch (RuntimeException exception) {
+                log.error("optimization scan failed", exception);
+            }
         }
     }
 
@@ -94,23 +97,41 @@ public class OptimizationDispatcher {
         if (!properties.getOptimization().isSchedulerEnabled()) {
             return;
         }
-        if (lease.tryAcquire(SchedulerLease.CHANNEL_DISPATCH)) {
-            submitPending();
-            reapStaleSubmissions();
-        } else {
-            log.debug("skip optimization submit: another instance holds {}", SchedulerLease.CHANNEL_DISPATCH);
+        try (SchedulerLease.Lease scope = lease.acquire(SchedulerLease.CHANNEL_DISPATCH)) {
+            if (scope.held()) {
+                submitPending(scope);
+                reapStaleSubmissions();
+            } else {
+                log.debug("skip optimization submit: another execution holds {}",
+                        SchedulerLease.CHANNEL_DISPATCH);
+            }
         }
         // 跟踪不占租约：写全是条件更新，并发安全；放开之后接管只差一拍
         pollRunning();
     }
 
-    /** 把 PENDING 批次发到各自 catalog 的执行集群。 */
+    /** 把 PENDING 批次发到各自 catalog 的执行集群（调用方自行保证单写者：测试与手动路径）。 */
     public void submitPending() {
+        submitPending(null);
+    }
+
+    /**
+     * 把 PENDING 批次发到各自 catalog 的执行集群。
+     *
+     * @param scope 本拍的租约凭据；{@code null} 表示调用方自行保证单写者。非 {@code null} 时
+     *              每个批次之前检查一次 {@link SchedulerLease.Lease#lost()}——租约已丢还继续
+     *              提交，就是「旧代把新代的批次又发一遍」
+     */
+    public void submitPending(SchedulerLease.Lease scope) {
         // 本拍内每个 catalog 的「已经放出去几个」与「上限」。库里数一次之后就地累加，
         // 避免每提交一个批次就再查两次库；上限为 -1 表示这个 catalog 不可派发。
         Map<String, Long> dispatched = new HashMap<>();
         Map<String, Long> limits = new HashMap<>();
         for (OptimizationJobEntity job : jobRepository.findTop50ByStatusOrderByCreatedAtAsc(Job.PENDING.name())) {
+            if (scope != null && scope.lost()) {
+                log.warn("stop submitting optimization batches: lease {} was taken over", scope.channel());
+                return;
+            }
             String catalogId = job.getCatalogId();
             long limit = limits.computeIfAbsent(catalogId, key -> {
                 // 不可派发（未配置 / 停用 / 验证失败）：**只跳过，不判失败**。
@@ -148,8 +169,9 @@ public class OptimizationDispatcher {
                 continue;
             }
             try {
+                // attempt 就是本批次的 fence：随 Job 注解落到执行侧，再随每次上报回来
                 Submitted submitted = submitter.submit(
-                        new SubmissionRequest(job.getId(), catalogId, job.getCallbackToken()));
+                        new SubmissionRequest(job.getId(), catalogId, job.getCallbackToken(), attempt));
                 if (!jobService.markSubmitted(job.getId(), submitted, attempt)) {
                     // 回写被丢弃：租约在提交期间过期并被别的实例回收了。那个实例会重投，
                     // 而重投命中同名 Job（幂等），所以这里什么都不用做

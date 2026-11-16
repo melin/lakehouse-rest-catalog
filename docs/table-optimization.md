@@ -6,7 +6,7 @@
 > （见 `docs/authorization.md` §7）。落地过程中与原方案的偏差都写在对应小节里，
 > 并注明了改动的理由——本文同时是「当时为什么这么设计」的记录。
 >
-> 各节的实现状态：§2 动作映射 ✅（含 §2.5 Iceberg） · §3 执行架构 ✅ · §4 数据模型 ✅（`sql/schema-mysql.sql` 当时是 22 张表，**Iceberg 未新增表**；当前总数是 36 张（多出的 14 张与表优化无关：行过滤/列脱敏、血缘、审计、执行集群、调度租约、敏感数据七张、Lance 版本账等），逐张清单见 `docs/data-model.md`）·
+> 各节的实现状态：§2 动作映射 ✅（含 §2.5 Iceberg） · §3 执行架构 ✅ · §4 数据模型 ✅（`sql/schema-mysql.sql` 当时是 22 张表，**Iceberg 未新增表**；当前总数是 37 张（多出的 15 张与表优化无关：行过滤/列脱敏、血缘、审计、执行集群、调度租约、副作用 outbox、敏感数据七张、Lance 版本账等），逐张清单见 `docs/data-model.md`）·
 > §5 API ✅ · §6 优化任务模块 ✅（`lakehouse-rest-optimizer`，三个格式分支）· §7 控制台 ✅（三种格式共用同一面板，参数与动作能力按格式分派）· §8 分期见文末。
 >
 > 对标对象：阿里云 DLF 的表存储优化（Compaction / Snapshot Expire / Orphan File Remove 三个子页签）与 AWS Lake Formation 的 Enable optimization（三项勾选 + 默认/自定义配置 + 三块历史）。**产品分层以 AWS 为基准**（总开关 → 三项独立启用 → 默认/自定义 → 历史三块），DLF 的快照详情卡、「立即清理」按钮与中文文案吸收进来。执行链路是本方案的自有部分：DLF 由服务端托管调度，AWS 由托管 optimizer（按 DPU 计费），我们用**先落库、再异步提交 k8s 运行 Spark 任务、多表合并执行**的方式实现。
@@ -328,8 +328,8 @@ Lance 面见 [`lance-table-optimization-design.md`](lance-table-optimization-des
 | `GET /optimization/jobs?status=&catalog=&action=&limit=` | 批次列表（全局「优化任务」页） |
 | `GET /optimization/jobs/{jobId}` | 批次详情（含 items——表内历史三块的数据源就是按表过滤的 items） |
 | `POST /optimization/jobs/{jobId}/retry` / `POST .../cancel` | 重试（只重跑 FAILED item）/ 取消 |
-| `GET /optimization/jobs/{jobId}/submission` | **回调端点**（optimizer 专用 token）：任务启动时拉执行清单 |
-| `POST /optimization/jobs/{jobId}/items/{itemId}` | **回调端点**（同一 token）：运行中逐表上报结果 |
+| `GET /optimization/jobs/{jobId}/submission` | **回调端点**（optimizer 专用 token）：任务启动时拉执行清单，响应里带 `fence`（本次提交的代数） |
+| `POST /optimization/jobs/{jobId}/items/{itemId}` | **回调端点**（同一 token）：运行中逐表上报结果；body 的 `fence` 与清单一致，不一致返回 409（缺省则不校验，见 [`lease-fencing-idempotency-design.md`](lease-fencing-idempotency-design.md) §13.2） |
 | `GET / PUT / DELETE /catalogs/{catalog}/execution-cluster` | 执行集群配置读写与删除（优化任务的落点；完整契约见 [`catalog-execution-cluster-design.md`](catalog-execution-cluster-design.md) §8） |
 | `POST /catalogs/{catalog}/execution-cluster/kubeconfig/parse` | 解析 kubeconfig，逐 context 给 `OK / WARN / UNSUPPORTED / UNAVAILABLE` 结论（**不落库**，纯预检） |
 | `POST /catalogs/{catalog}/execution-cluster/probe?full=` | 现场探活五步（`full=false` 只跑前 3 步） |

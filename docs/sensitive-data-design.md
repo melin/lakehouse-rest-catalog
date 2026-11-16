@@ -420,7 +420,7 @@ confidence = clamp( 0.35·s_name + 0.10·s_type + 0.40·s_value + 0.10·s_dict +
 
 | 机制 | 表优化那边 | 敏感识别这边 | 一致？ |
 |---|---|---|---|
-| 调度单写者 | `lakehouse_scheduler_lease`，两个通道：`optimization.scan`（出批节拍）/ `optimization.dispatch`（提交作业） | 同形两个通道：**`sensitivity.scan`**（调度节拍）/ **`sensitivity.dispatch`**（B 路线提交作业），登记进 `SchedulerLease.CHANNELS` | ✅ 同表、同 API（`tryAcquire` / `renew` / `release`） |
+| 调度单写者 | `lakehouse_scheduler_lease`，两个通道：`optimization.scan`（出批节拍）/ `optimization.dispatch`（提交作业） | 同形两个通道：**`sensitivity.scan`**（调度节拍）/ **`sensitivity.dispatch`**（B 路线提交作业），登记进 `SchedulerLease.CHANNELS` | ✅ 同表、同 API（`acquire` 的 `Lease` 句柄 / `renew` / `release`；租约语义后来由 `lease-fencing-idempotency-design.md` 加固） |
 | 到点抢占 | `lakehouse_table_optimization.next_run_at` 条件更新 | `lakehouse_sensitivity_schedule.next_run_at` 条件更新 | ✅ 同手法（**不是**新加分布式锁） |
 | 节拍来源 | `@EnableScheduling`（`OptimizationSchedulingConfig`，可按配置关掉） | 复用同一个节拍（不新开一个 `SchedulingConfig`——两个 `@EnableScheduling` 没有意义，同一个开关关掉的是「服务端有没有定时任务」这件事本身） | ✅ 同一处 |
 

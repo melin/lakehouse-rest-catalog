@@ -7,6 +7,7 @@ import io.fabric8.kubernetes.api.model.batch.v1.JobBuilder;
 import io.github.melin.lakehouse.rest.service.exec.ResolvedCluster;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 优化任务的 Job 报文：**提交与探活共用这一份构造**。
@@ -45,6 +46,9 @@ public final class OptimizerJob {
     /** 资源名前缀。k8s 名字上限 63 字符，批次 id 是 32 位十六进制，加前缀仍在限内。 */
     public static final String NAME_PREFIX = "paimon-optimize-";
 
+    /** Job 注解：本次提交的代数（fencing token）。排障与审计用，语义见 {@link #build}。 */
+    public static final String FENCE_ANNOTATION = "lakehouse.rest/fence";
+
     /** 管理 API 的固定前缀，与 {@code OptimizationController} 的类级映射一致。 */
     private static final String MANAGEMENT_PATH = "/api/management/v1";
 
@@ -78,6 +82,21 @@ public final class OptimizerJob {
      * @param callbackToken 批次回调令牌；探活时传一个占位串（dry-run 不落库，也不需要真令牌）
      */
     public static Job build(String jobId, ResolvedCluster cluster, String callbackToken) {
+        return build(jobId, cluster, callbackToken, 0);
+    }
+
+    /**
+     * 构造一个 Job（带区分执行代的 fence）。
+     *
+     * <p>{@code fence} 写进 Job 的注解 {@value #FENCE_ANNOTATION}，供三处对齐：
+     * 排障时 {@code kubectl describe} 能看出「这个 Pod 是第几代」；执行侧从回调清单里
+     * 取同一个值随结果带回；服务端按它做条件更新。**走不通下游的 fence 等于没加**，
+     * 因此它必须出现在 Job 对象上，而不只是数据库里。
+     *
+     * @param fence 本次提交的代数（{@code claim_attempt}）；{@code 0} 表示调用方没有代数
+     *              （探活），此时不写注解
+     */
+    public static Job build(String jobId, ResolvedCluster cluster, String callbackToken, int fence) {
         List<String> args = new ArrayList<>();
         args.add("--job-id");
         args.add(jobId);
@@ -108,6 +127,7 @@ public final class OptimizerJob {
                     .withNamespace(cluster.namespace())
                     .addToLabels("app", "paimon-optimizer")
                     .addToLabels("lakehouse-rest-job", jobId)
+                    .addToAnnotations(fenceAnnotation(fence))
                 .endMetadata()
                 .withNewSpec()
                     .withBackoffLimit(0)
@@ -162,6 +182,16 @@ public final class OptimizerJob {
             base = base.substring(0, base.length() - 1);
         }
         return base.endsWith(MANAGEMENT_PATH) ? base : base + MANAGEMENT_PATH;
+    }
+
+    /**
+     * fence 注解：只在有代数时写。
+     *
+     * <p>探活（dry-run）不带代数，写一个 {@code 0} 会让「这一代」看起来像真的；
+     * 空 Map 则让 {@code kubectl describe} 干净地表明「没有代数」。
+     */
+    static Map<String, String> fenceAnnotation(int fence) {
+        return fence > 0 ? Map.of(FENCE_ANNOTATION, Integer.toString(fence)) : Map.of();
     }
 
     private static String blankToNull(String value) {

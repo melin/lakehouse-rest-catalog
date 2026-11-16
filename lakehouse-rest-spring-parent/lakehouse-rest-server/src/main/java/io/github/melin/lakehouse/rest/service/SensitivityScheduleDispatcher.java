@@ -104,19 +104,25 @@ public class SensitivityScheduleDispatcher {
         if (!properties.getOptimization().isSchedulerEnabled()) {
             return;
         }
-        // 抢不到就整拍早退：另一台实例正在扫。不是错误，连 WARN 都不该有
-        if (!lease.tryAcquire(SchedulerLease.CHANNEL_SENSITIVITY_SCAN)) {
-            log.debug("skip sensitivity schedule tick: another instance holds {}",
-                    SchedulerLease.CHANNEL_SENSITIVITY_SCAN);
-            return;
-        }
-        try {
-            // 抢占与入队留在调度线程（快），真正的扫描在 workers 上跑（慢）
-            for (SensitivityScheduleEntity due : claimDue()) {
-                submit(due);
+        // 抢不到就整拍早退：另一台实例（或同进程的另一个执行体）正在扫。不是错误
+        try (SchedulerLease.Lease scope = lease.acquire(SchedulerLease.CHANNEL_SENSITIVITY_SCAN)) {
+            if (!scope.held()) {
+                log.debug("skip sensitivity schedule tick: another execution holds {}",
+                        SchedulerLease.CHANNEL_SENSITIVITY_SCAN);
+                return;
             }
-        } catch (RuntimeException exception) {
-            log.error("sensitivity schedule tick failed", exception);
+            try {
+                // 抢占与入队留在调度线程（快），真正的扫描在 workers 上跑（慢）
+                for (SensitivityScheduleEntity due : claimDue()) {
+                    if (scope.lost()) {
+                        log.warn("stop sensitivity schedule tick: lease was taken over after claiming");
+                        break;
+                    }
+                    submit(due);
+                }
+            } catch (RuntimeException exception) {
+                log.error("sensitivity schedule tick failed", exception);
+            }
         }
     }
 

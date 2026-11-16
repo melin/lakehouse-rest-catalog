@@ -13,6 +13,7 @@ import io.github.melin.lakehouse.rest.service.submit.OptimizationJobSubmitter.Jo
 import io.github.melin.lakehouse.rest.service.submit.ScanJobSubmitter;
 import io.github.melin.lakehouse.rest.service.submit.ScanJobSubmitter.Submitted;
 import io.github.melin.lakehouse.rest.service.submit.ScanJobSubmitter.Submission;
+import io.github.melin.lakehouse.rest.support.DatabaseClock;
 import io.github.melin.lakehouse.rest.support.OptimizationStatus.Job;
 import io.github.melin.lakehouse.rest.support.ScanTokens;
 import java.time.Clock;
@@ -62,6 +63,8 @@ public class SensitivityScanDispatcher {
     private final ExecutionClusterService clusters;
     private final CatalogRepository catalogRepository;
     private final SchedulerLease lease;
+    /** 提交租约两端的时间源（I1）：JVM 时钟漂移会让「提交中」被提前接管。 */
+    private final DatabaseClock dbClock;
     private final RestServerProperties properties;
     private final Clock clock;
 
@@ -78,24 +81,39 @@ public class SensitivityScanDispatcher {
         if (!properties.getOptimization().isSchedulerEnabled()) {
             return;
         }
-        if (lease.tryAcquire(SchedulerLease.CHANNEL_SENSITIVITY_DISPATCH)) {
-            submitPending();
-            reapStaleSubmissions();
-        } else {
-            log.debug("skip sensitivity submit: another instance holds {}",
-                    SchedulerLease.CHANNEL_SENSITIVITY_DISPATCH);
+        try (SchedulerLease.Lease scope = lease.acquire(SchedulerLease.CHANNEL_SENSITIVITY_DISPATCH)) {
+            if (scope.held()) {
+                submitPending(scope);
+                reapStaleSubmissions();
+            } else {
+                log.debug("skip sensitivity submit: another execution holds {}",
+                        SchedulerLease.CHANNEL_SENSITIVITY_DISPATCH);
+            }
         }
         // 跟踪不占租约：写全是条件更新，并发安全；放开之后接管只差一拍（与优化批次同一条）
         pollRunning();
     }
 
-    /** 把 PENDING 的扫描提交到各自 catalog 的执行集群。 */
+    /** 把 PENDING 的扫描提交到各自 catalog 的执行集群（调用方自行保证单写者）。 */
     public void submitPending() {
+        submitPending(null);
+    }
+
+    /**
+     * 把 PENDING 的扫描提交到各自 catalog 的执行集群。
+     *
+     * @param scope 本拍的租约凭据；{@code null} 表示调用方自行保证单写者
+     */
+    public void submitPending(SchedulerLease.Lease scope) {
         // 本拍内每个 catalog 的「已经放出去几个」与「上限」：库里数一次之后就累加，
         // 避免每提交一个就再查两次库
         Map<String, Long> dispatched = new HashMap<>();
         Map<String, Long> limits = new HashMap<>();
         for (SensitivityScanEntity scan : scanRepository.findTop50ByStatusOrderByCreatedAtAsc(PENDING)) {
+            if (scope != null && scope.lost()) {
+                log.warn("stop submitting sensitivity scans: lease {} was taken over", scope.channel());
+                return;
+            }
             String catalogId = catalogIdOf(scan);
             if (catalogId == null) {
                 // catalog 被删了：这一行是历史事实，永远提交不出去。**不判失败**——
@@ -125,7 +143,15 @@ public class SensitivityScanDispatcher {
                 continue;
             }
 
-            long now = clock.millis();
+            long now;
+            try {
+                // 与优化批次同一条：提交租约的两端都取数据库时间（I1）
+                now = dbClock.nowMillis();
+            } catch (RuntimeException exception) {
+                log.warn("cannot read database time, skip submitting scans this round: {}",
+                        exception.getMessage());
+                return;
+            }
             long expires = now + lease.sensitivitySubmissionLeaseTtl().toMillis();
             if (scanRepository.claimForSubmission(scan.getId(), now, expires) == 0) {
                 continue;

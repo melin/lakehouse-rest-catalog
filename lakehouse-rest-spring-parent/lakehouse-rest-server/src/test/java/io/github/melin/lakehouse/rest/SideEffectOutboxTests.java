@@ -1,0 +1,128 @@
+package io.github.melin.lakehouse.rest;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.melin.lakehouse.rest.domain.entity.SideEffectOutboxEntity;
+import io.github.melin.lakehouse.rest.domain.repo.AuditEventRepository;
+import io.github.melin.lakehouse.rest.domain.repo.SideEffectOutboxRepository;
+import io.github.melin.lakehouse.rest.event.CatalogEvent;
+import io.github.melin.lakehouse.rest.event.CatalogEventPublisher;
+import io.github.melin.lakehouse.rest.event.CatalogEventType;
+import io.github.melin.lakehouse.rest.service.SideEffectOutbox;
+import io.github.melin.lakehouse.rest.service.SideEffectOutboxDispatcher;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
+
+/**
+ * outbox 的三条语义：同事务落库、唯一键去重、失败退避到封顶。
+ *
+ * <p>为什么不并进 {@code OptimizationApiTests}：outbox 是<b>开关</b>（默认同步投递），
+ * 而这个类要把它打开。为了一个开关去污染那条主用例上下文的属性，
+ * 会让「默认行为」再也没有干净的执行环境。
+ *
+ * <p>投递节拍设成 {@code PT1H}：这里手调 {@code tick()}，不让后台线程与断言竞争。
+ * 这是这类测试唯一可靠的做法——靠 {@code sleep} 等一个节拍，
+ * 在机器一卡时就会假失败。
+ */
+@SpringBootTest
+@ActiveProfiles("test")
+@TestPropertySource(properties = {
+        "lakehouse.rest.event.outbox-enabled=true",
+        "lakehouse.rest.event.outbox-interval=PT1H",
+        "lakehouse.rest.optimization.scheduler-enabled=false"
+})
+class SideEffectOutboxTests {
+
+    @Autowired
+    private SideEffectOutbox outbox;
+    @Autowired
+    private SideEffectOutboxDispatcher dispatcher;
+    @Autowired
+    private SideEffectOutboxRepository repository;
+    @Autowired
+    private AuditEventRepository auditEventRepository;
+    @Autowired
+    private CatalogEventPublisher events;
+
+    /**
+     * 每个用例前清空 outbox。
+     *
+     * <p>清空是安全的：测试库（{@code jdbc:h2:mem:paimon}）在同一个 JVM 里跨测试类共享，
+     * 但只有本类会写这张表——别的上下文的 outbox 开关是关的。
+     */
+    @BeforeEach
+    void clear() {
+        repository.deleteAll();
+    }
+
+    /** 同一次副作用登记两次只有一行：幂等键是业务键，重试不该产生第二行。 */
+    @Test
+    void enqueueIsIdempotentByBusinessKey() {
+        CatalogEvent event = events.newEvent(CatalogEventType.OPTIMIZATION_JOB_SUCCEEDED,
+                "catalog-a", CatalogEvent.TARGET_JOB, "job-1", Map.of("state", "SUCCESS"));
+        outbox.enqueueEvent(event, "job-1:SUCCESS");
+        outbox.enqueueEvent(event, "job-1:SUCCESS");
+
+        assertEquals(1, repository.count(), "同一业务键只应有一行");
+        SideEffectOutboxEntity row = repository.findAll().get(0);
+        assertEquals(SideEffectOutboxEntity.NEW, row.getStatus());
+        assertTrue(row.getPayload().contains("job-1"));
+    }
+
+    /** 正常路径：{@code NEW → CONFIRMED}，事件真的被监听器收到（落进审计表）。 */
+    @Test
+    void deliveryPublishesTheEventAndConfirms() {
+        CatalogEvent event = events.newEvent(CatalogEventType.OPTIMIZATION_JOB_SUCCEEDED,
+                "catalog-b", CatalogEvent.TARGET_JOB, "job-2", Map.of("state", "SUCCESS"));
+        outbox.enqueueEvent(event, "job-2:SUCCESS");
+        long before = auditEventRepository.count();
+
+        dispatcher.tick();
+
+        SideEffectOutboxEntity row = repository.findAll().get(0);
+        assertEquals(SideEffectOutboxEntity.CONFIRMED, row.getStatus(), "投递成功后转 CONFIRMED");
+        assertEquals(before + 1, auditEventRepository.count(),
+                "事件要真的投给监听器（审计监听器写一行）");
+        assertNotNull(row.getUpdatedAt());
+    }
+
+    /** 投递失败的副作用退避重排，重试封顶之后转 {@code FAILED}，不会无限刷。 */
+    @Test
+    void failedDeliveryBacksOffAndEventuallyGivesUp() {
+        // 不认识的类型：投递必然失败（deliver 抛异常），用来验证退避与封顶
+        SideEffectOutboxEntity row = new SideEffectOutboxEntity();
+        row.setId(UUID.randomUUID().toString());
+        row.setIdempotencyKey("unknown-type:1");
+        row.setType("NOTIFY");
+        row.setPayload("{}");
+        row.setStatus(SideEffectOutboxEntity.NEW);
+        row.setAttempt(0);
+        long now = System.currentTimeMillis();
+        row.setNextRetryAt(now - 1_000);
+        row.setUpdatedAt(now);
+        repository.save(row);
+
+        // 每一次都把「下次可投递时刻」拨到过去，模拟退避到点
+        for (int i = 1; i <= SideEffectOutboxDispatcher.MAX_ATTEMPTS; i++) {
+            repository.findById(row.getId()).ifPresent(current -> {
+                current.setStatus(SideEffectOutboxEntity.NEW);
+                current.setNextRetryAt(0L);
+                repository.save(current);
+            });
+            dispatcher.tick();
+        }
+
+        SideEffectOutboxEntity failed = repository.findById(row.getId()).orElseThrow();
+        assertEquals(SideEffectOutboxEntity.FAILED, failed.getStatus(),
+                "重试到上限之后必须停下（否则日志会被一条坏事件刷满）");
+        assertNotNull(failed.getLastError(), "失败原因要留下来，否则只知道「没发出去」");
+    }
+}

@@ -271,6 +271,10 @@ public final class CatalogAccessRules {
             case "auth" -> Access.SELECT;
             case "partitions" -> partitionAccess(path.size() > 5 ? path.get(5) : "", method, read);
             case "consumers" -> read ? Access.DESCRIBE : Access.ALTER;
+            // 索引列表与表元数据同一档：它读的是 Paimon 的 $table_indexes 系统表，
+            // 不读业务数据。漏登记这一条会让「有 DESCRIBE 权限的人看不了自己的索引」，
+            // 而 fail-closed 的表现是 403——看起来像权限没给对，其实是映射表缺一行
+            case "indexes" -> read ? Access.DESCRIBE : Access.ALTER;
             default -> null; // snapshot / snapshots / branches / tags
         };
         if (required == null) {

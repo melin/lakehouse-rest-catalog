@@ -1525,7 +1525,7 @@
         '租约到期时刻（epoch 毫秒）；到期即可被他人抢走';
 
     comment on column lakehouse_scheduler_lease.fencing_token is
-        '代数：每次易主 +1，用于识别过期持有者';
+        '代数：每次获取或接管 +1（续租不动），用于识别过期持有者';
 
     comment on column lakehouse_scheduler_lease.updated_at is
         '最后续约时刻（epoch 毫秒）';
@@ -1534,7 +1534,7 @@
         '通道名';
 
     comment on column lakehouse_scheduler_lease.lease_owner is
-        '当前持有者（实例标识 = hostname/pid）';
+        '当前持有者（实例标识 = hostname/pid#run，每次执行唯一）';
 
     create table lakehouse_semantic_view (
         created_at bigint,
@@ -2021,6 +2021,70 @@
         '记录归属主体（展示与过滤用，不参与授权判定）';
 
     comment on column lakehouse_sensitivity_suppression.updated_by is
+        '最后更新者主体名（写入前已按列宽归一化）';
+
+    create table lakehouse_side_effect_outbox (
+        attempt integer not null,
+        created_at bigint,
+        fence bigint,
+        next_retry_at bigint,
+        updated_at bigint,
+        status varchar(16) not null,
+        type varchar(32) not null,
+        id varchar(64) not null,
+        idempotency_key varchar(200) not null,
+        last_error varchar(1000),
+        created_by varchar(255),
+        owner varchar(255),
+        payload text,
+        updated_by varchar(255),
+        primary key (id),
+        constraint uk_side_effect_outbox_key unique (idempotency_key)
+    );
+
+    comment on table lakehouse_side_effect_outbox is
+        '外部副作用 outbox（与状态变更同事务落库，异步投递）';
+
+    comment on column lakehouse_side_effect_outbox.attempt is
+        '已投递次数';
+
+    comment on column lakehouse_side_effect_outbox.created_at is
+        '创建时刻（epoch 毫秒）';
+
+    comment on column lakehouse_side_effect_outbox.fence is
+        '提交时携带的 fence（供下游校验旧代）';
+
+    comment on column lakehouse_side_effect_outbox.next_retry_at is
+        '下次可投递时刻（epoch 毫秒）';
+
+    comment on column lakehouse_side_effect_outbox.updated_at is
+        '最后更新时刻（epoch 毫秒）';
+
+    comment on column lakehouse_side_effect_outbox.status is
+        '投递状态（NEW/SENDING/SENT/CONFIRMED/FAILED）';
+
+    comment on column lakehouse_side_effect_outbox.type is
+        '副作用类型（EVENT/NOTIFY/...）';
+
+    comment on column lakehouse_side_effect_outbox.id is
+        '主键（UUID）';
+
+    comment on column lakehouse_side_effect_outbox.idempotency_key is
+        '幂等键（业务键，如 jobId:state；重试时不变）';
+
+    comment on column lakehouse_side_effect_outbox.last_error is
+        '最近一次投递失败原因（截断）';
+
+    comment on column lakehouse_side_effect_outbox.created_by is
+        '创建者主体名（写入前已按列宽归一化）';
+
+    comment on column lakehouse_side_effect_outbox.owner is
+        '记录归属主体（展示与过滤用，不参与授权判定）';
+
+    comment on column lakehouse_side_effect_outbox.payload is
+        '投递内容（JSON）';
+
+    comment on column lakehouse_side_effect_outbox.updated_by is
         '最后更新者主体名（写入前已按列宽归一化）';
 
     create table lakehouse_snapshot (
@@ -2587,6 +2651,9 @@
 
     create index ix_sensitivity_suppression_catalog 
        on lakehouse_sensitivity_suppression (catalog_name);
+
+    create index ix_side_effect_outbox_due 
+       on lakehouse_side_effect_outbox (status, next_retry_at);
 
     create index ix_snapshot_table 
        on lakehouse_snapshot (table_id);

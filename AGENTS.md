@@ -317,10 +317,10 @@ core / storage / server **共用同一个包树**（`io.github.melin.lakehouse.r
 | `catalog-api-endpoints.md` | Catalog API 的端点、基址、前缀、授权映射；**两个协议面各一章**——Paimon 的 60 个与 Iceberg 的 30 个（含 5 个不声明的、各端点的成功码、错误模型） |
 | `management-api-overview.md` | Paimon 官方权限端点与服务端扩展端点落在哪几个控制器、易读错的语义 |
 | `management-api-contract.md` | **存档**（勿手改）：由已移除的 Polaris 管理规格生成的字段与权限枚举；catalog role 与 64 项 privilege 已不存在 |
-| `data-model.md` | 改实体 / 看 36 张表划分、摘要列与审计列的理由、实体与仓储分在哪两个模块、Iceberg 协议面新增的 9 个列（§1.1）、血缘三表（§2.3） |
+| `data-model.md` | 改实体 / 看 37 张表划分、摘要列与审计列的理由、实体与仓储分在哪两个模块、Iceberg 协议面新增的 9 个列（§1.1）、血缘三表（§2.3） |
 | `table-optimization.md` | 改表存储优化：三层配置合并、批次与调度游标、组批与提交、前后指标；**三种表格式共用一套策略表与批次表**，参数键与动作能力按格式分派（§2.5 是 Iceberg 的对应物，§6.5 是执行侧差异，Lance 见 `lance-table-optimization-design.md`） |
 | `optimization-multi-instance-design.md` | 多副本部署优化调度 / 排查「同一任务被两台机器发起」（**已实现 P0 + P1**，偏差见其 §13）：现状审计（出批与提交已有 CAS，收尾、崩溃回收、配额闸门、手动入口四处没有）、三类重复的实际后果、租约表 + 代理（fencing）提交租约 + 终态收尾 CAS、锁顺序与事务拆分、部署七条前提、双实例验收 SQL |
-| `lease-fencing-idempotency-design.md` | 评审「租约能否真的保证至多一次」/ 排查「抢到租约仍并发」「有 fence 仍被旧代覆盖」（**设计稿，未实现**）：上一行的加固——那篇靠各处 CAS 保正确、租约只降噪，本文把租约升为第一道闸门。五条不变量（DB 时间 / 每次执行唯一 owner / 续租是 CAS 且失败即停 / fence 只在易主 +1 / 外部副作用用业务键幂等）+ 现状判定（I4 已对、I1–I3 缺、I5 只差 outbox）、租约状态机与迁移矩阵、三张表草案（含「哪张不用新建」）、取时两形态（PG `now()` 是事务开始时刻，必须 `clock_timestamp()`）、P0–P3 与三类故障注入验收 |
+| `lease-fencing-idempotency-design.md` | 评审「租约能否真的保证至多一次」/ 排查「抢到租约仍并发」「有 fence 仍被旧代覆盖」（**已实现 P0–P3**，outbox 默认关闭）：上一行的加固——那篇靠各处 CAS 保正确、租约只降噪，本文把租约升为第一道闸门。五条不变量（DB 时间 / 每次执行唯一 owner / 续租是 CAS 且失败即停 / fence 只在易主 +1 / 外部副作用用业务键幂等）+ 现状判定（I4 已对、I1–I3 缺、I5 只差 outbox）、租约状态机与迁移矩阵、三张表草案（含「哪张不用新建」）、取时两形态（PG `now()` 是事务开始时刻，必须 `clock_timestamp()`）、P0–P3 与三类故障注入验收、落地记录（代码对应 + 偏差 + 用例） |
 | `catalog-execution-cluster-design.md` | 给 catalog 配执行集群 / 评审该方案（**已实现**，偏差见其 §15）：配置从 `optimization.*` 下移到 catalog、kubeconfig 逐 context 解析（`exec:` 硬拒）、探活五问与状态机、fabric8 要点（禁 autoConfigure 回落、client 缓存必关、AKS scope 用 AKS 的 audience 而不是管理面）；**批次策略一张表两组**（表优化 vs 敏感识别各一套 + 各一组 Spark 参数 JSON 列，不进 `config_hash`）——**M5 的配置层 / 前端 / 迁移（V2）/ 守卫已落地；「真正执行扫描」与 `*SparkConf` 下发随敏感识别下推路线（该稿 P4）待做** |
 | `event-framework.md` | 加事件 / 接 listener：10 类 45 个领域事件与触发点、与 Polaris 枚举的映射、`audit_event` 表、发布监听链路、按监听器的类别/类型订阅、增量拉取契约（`?since=` / `?category=`）与不发清单 |
 | `generic-table-design.md` | parquet / orc / lance / vortex 纳入目录（**设计稿，未实现**）：格式能力矩阵、`table_kind` 方案取舍、端点与权限、Spark 接入、影响面与风险 |

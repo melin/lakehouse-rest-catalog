@@ -80,10 +80,30 @@ public final class OptimizationApiClient implements AutoCloseable {
      */
     public void report(String jobId, String itemId, String status,
                        Map<String, String> metrics, String errorMessage) {
+        report(jobId, itemId, status, metrics, errorMessage, 0);
+    }
+
+    /**
+     * 上报一张表的结果，并带回本次执行的代数（fence）。
+     *
+     * <p>{@code fence} 来自清单（{@link Plan#fence()}），与 Job 注解是同一个值。
+     * 服务端按它做条件判断：已经不是当前一代时，这次上报会被丢弃（HTTP 409）。
+     * 传 {@code 0} 表示「没有代数」——旧服务端不发这个字段，此时退化成今天的行为。
+     *
+     * <p>拿到 409 <b>不该重试</b>：那只说明本代已经出局，重试只是把同一个结论再问一遍。
+     * 这里刻意不区分状态码——服务端把它归为「非 2xx」就抛异常，任务把它记进日志，
+     * 由服务端的收尾逻辑（deadline / 新一代的上报）决定最终结论。
+     */
+    public void report(String jobId, String itemId, String status,
+                       Map<String, String> metrics, String errorMessage, int fence) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("status", status);
         body.put("metrics", metrics == null ? Map.of() : metrics);
         body.put("errorMessage", errorMessage);
+        if (fence > 0) {
+            // 只在有代数时才发这个字段：旧服务端不认识它也不会被 null 干扰
+            body.put("fence", fence);
+        }
         String payload;
         try {
             payload = mapper.writeValueAsString(body);
@@ -170,7 +190,13 @@ public final class OptimizationApiClient implements AutoCloseable {
      * {@code TableOptimizerJob.Format#parse}。
      */
     public record Plan(String jobId, String catalog, String format, String triggerType,
-                       List<String> actions, List<Table> tables) {
+                       List<String> actions, List<Table> tables, int fence) {
+
+        /** 旧服务端不发 fence：缺省 {@code 0} 表示「不校验」，与今天的行为一致。 */
+        public Plan(String jobId, String catalog, String format, String triggerType,
+                    List<String> actions, List<Table> tables) {
+            this(jobId, catalog, format, triggerType, actions, tables, 0);
+        }
     }
 
     /**

@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -55,6 +56,17 @@ public class OptimizationBatchService {
      * 因此这里的每一步都以「快速返回」为先：没有到期策略时连分组都不做。
      */
     public int scanAndCreateBatches() {
+        return scanAndCreateBatches(() -> false);
+    }
+
+    /**
+     * 扫描一遍到期策略并出批，按 catalog 逐组检查是否该停。
+     *
+     * @param stop 是否已经失去租约（{@code SchedulerLease.Lease::lost}）。为 {@code true} 时
+     *             <b>立刻停止出批</b>：抢不走游标的那台机器仍在写批次，就是「旧代与新代
+     *             同时出批」——cas 能挡住重复的游标，但挡不住两代各写一半批次
+     */
+    public int scanAndCreateBatches(BooleanSupplier stop) {
         long now = clock.millis();
         initializeCursors(now);
         List<TableOptimizationEntity> due =
@@ -68,6 +80,10 @@ public class OptimizationBatchService {
         }
         int created = 0;
         for (Map.Entry<String, List<TableOptimizationEntity>> group : groups.entrySet()) {
+            if (stop.getAsBoolean()) {
+                log.warn("stop creating optimization batches after {} batch(es): lease was taken over", created);
+                break;
+            }
             String catalogId = group.getKey();
             // 不可派发的 catalog **整组跳过，并且不动游标**：它们的策略保持「已到期」，
             // 于是配好执行集群之后的下一拍就会立刻把该跑的表跑掉。若这里消耗掉游标，

@@ -57,7 +57,18 @@ public interface OptimizationJobSubmitter {
      * <p>{@code catalogId} 是**内部 id**，不是 prefix：实现要拿它去查这个 catalog 的
      * 执行集群配置（表上存的就是 id）。
      */
-    record SubmissionRequest(String jobId, String catalogId, String callbackToken) {
+    record SubmissionRequest(String jobId, String catalogId, String callbackToken, int fence) {
+
+        /**
+         * 没有 fence 的构造（探活与旧调用方）：执行侧收到 {@code 0} 表示「不校验」。
+         *
+         * <p>这不是为了兼容而留的后门，而是<b>滚动发布的降级路径</b>：服务端先升、
+         * 执行侧镜像还是旧的，旧镜像不会带回 fence，服务端就不能因此拒收——
+         * 那会让发布期间所有批次都失败。
+         */
+        public SubmissionRequest(String jobId, String catalogId, String callbackToken) {
+            this(jobId, catalogId, callbackToken, 0);
+        }
     }
 
     /** 提交结果：执行侧的资源定位信息，回填到批次上用于跟踪与取消。 */

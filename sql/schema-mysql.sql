@@ -446,10 +446,10 @@ USE `lakehouse_catalog`;
     create table lakehouse_scheduler_lease (
         acquired_at bigint comment '本轮租约开始时刻（epoch 毫秒）',
         expires_at bigint comment '租约到期时刻（epoch 毫秒）；到期即可被他人抢走',
-        fencing_token bigint not null comment '代数：每次易主 +1，用于识别过期持有者',
+        fencing_token bigint not null comment '代数：每次获取或接管 +1（续租不动），用于识别过期持有者',
         updated_at bigint comment '最后续约时刻（epoch 毫秒）',
         name varchar(64) not null comment '通道名',
-        lease_owner varchar(128) comment '当前持有者（实例标识 = hostname/pid）',
+        lease_owner varchar(128) comment '当前持有者（实例标识 = hostname/pid#run，每次执行唯一）',
         primary key (name)
     ) comment='调度通道租约（多副本部署下的单写者）' engine=InnoDB;
 
@@ -586,6 +586,24 @@ USE `lakehouse_catalog`;
         updated_by varchar(255) comment '最后更新者主体名（写入前已按列宽归一化）',
         primary key (id)
     ) comment='人审否决的永久抑制项（按列哈希 + 类型记，重扫不再自动打标）' engine=InnoDB;
+
+    create table lakehouse_side_effect_outbox (
+        attempt integer not null comment '已投递次数',
+        created_at bigint comment '创建时刻（epoch 毫秒）',
+        fence bigint comment '提交时携带的 fence（供下游校验旧代）',
+        next_retry_at bigint comment '下次可投递时刻（epoch 毫秒）',
+        updated_at bigint comment '最后更新时刻（epoch 毫秒）',
+        status varchar(16) not null comment '投递状态（NEW/SENDING/SENT/CONFIRMED/FAILED）',
+        type varchar(32) not null comment '副作用类型（EVENT/NOTIFY/...）',
+        id varchar(64) not null comment '主键（UUID）',
+        idempotency_key varchar(200) not null comment '幂等键（业务键，如 jobId:state；重试时不变）',
+        last_error varchar(1000) comment '最近一次投递失败原因（截断）',
+        created_by varchar(255) comment '创建者主体名（写入前已按列宽归一化）',
+        owner varchar(255) comment '记录归属主体（展示与过滤用，不参与授权判定）',
+        payload text comment '投递内容（JSON）',
+        updated_by varchar(255) comment '最后更新者主体名（写入前已按列宽归一化）',
+        primary key (id)
+    ) comment='外部副作用 outbox（与状态变更同事务落库，异步投递）' engine=InnoDB;
 
     create table lakehouse_snapshot (
         version_number integer comment '快照文件格式版本，不是自增序号',
@@ -886,6 +904,12 @@ USE `lakehouse_catalog`;
 
     alter table lakehouse_sensitivity_suppression 
        add constraint uk_sensitivity_suppression unique (column_ref_hash, type_code);
+
+    create index ix_side_effect_outbox_due 
+       on lakehouse_side_effect_outbox (status, next_retry_at);
+
+    alter table lakehouse_side_effect_outbox 
+       add constraint uk_side_effect_outbox_key unique (idempotency_key);
 
     create index ix_snapshot_table 
        on lakehouse_snapshot (table_id);

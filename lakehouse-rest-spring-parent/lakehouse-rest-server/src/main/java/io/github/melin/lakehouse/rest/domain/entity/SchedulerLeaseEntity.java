@@ -19,10 +19,13 @@ import lombok.Setter;
  * {@code SchedulerLease}），不在 DDL 里塞种子数据——{@code sql/schema-mysql.sql}
  * 是从实体生成的产物，写进去会在下次生成时丢失。
  *
- * <p><b>{@code fencing_token} 的用途是「认出过期持有者」</b>：每次易主 +1，所以
- * 「我是第几代」这件事可判定。但正确性不依赖它——真正确保不重复的是各处的条件更新
- * （出批的 {@code next_run_at} CAS、提交的 {@code claim_attempt}、终态的 {@code status} CAS）。
- * 租约只负责把「绝大多数拍次」收敛成单写者，减少白跑与相互阻塞。
+ * <p><b>{@code fencing_token} 的用途是「认出过期持有者」</b>：每次<b>获取或接管</b> +1
+ * （续租不动它），所以「我是第几代」这件事可判定。语义细节与三条不变量见
+ * {@code docs/lease-fencing-idempotency-design.md}。
+ *
+ * <p><b>时间列由数据库写、不由 JVM 写。</b>{@code expires_at} 与 {@code updated_at} 取的是
+ * 数据库当前时刻（{@code DatabaseClock}）：JVM 时钟被 NTP 步进或 VM 冷迁移改动之后，
+ * 各实例对「是否过期」的判断会不一致——回拨时租约永不过期，步进时提前过期。
  */
 @Entity
 @Table(name = "lakehouse_scheduler_lease",
@@ -37,12 +40,12 @@ public class SchedulerLeaseEntity {
     private String name;
 
     /**
-     * 当前持有者（实例标识 = {@code hostname/pid}）。
+     * 当前持有者（实例标识 = {@code hostname/pid#run}，{@code run} 每次执行新生成）。
      *
      * <p>不叫 {@code owner}：本项目的审计列里 {@code created_by} / {@code updated_by} 表示
      * 「归属主体」，复用一个同义字段名会让「这一行属于谁」和「谁在跑」在日志里混淆。
      */
-    @Column(name = "lease_owner", length = 128, comment = "当前持有者（实例标识 = hostname/pid）")
+    @Column(name = "lease_owner", length = 128, comment = "当前持有者（实例标识 = hostname/pid#run，每次执行唯一）")
     private String leaseOwner;
 
     @Column(name = "acquired_at", comment = "本轮租约开始时刻（epoch 毫秒）")
@@ -52,8 +55,9 @@ public class SchedulerLeaseEntity {
     @Column(name = "expires_at", comment = "租约到期时刻（epoch 毫秒）；到期即可被他人抢走")
     private Long expiresAt;
 
-    /** 代数：每次易主 +1，用于识别过期持有者。 */
-    @Column(name = "fencing_token", nullable = false, comment = "代数：每次易主 +1，用于识别过期持有者")
+    /** 代数：每次获取 / 接管 +1（续租不动），用于识别过期持有者。 */
+    @Column(name = "fencing_token", nullable = false,
+            comment = "代数：每次获取或接管 +1（续租不动），用于识别过期持有者")
     private long fencingToken;
 
     @Column(name = "updated_at", comment = "最后续约时刻（epoch 毫秒）")

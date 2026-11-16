@@ -49,25 +49,46 @@ public class CatalogEventPublisher {
      */
     public void publish(CatalogEventType type, String catalog, String targetType, String target,
                         Map<String, Object> attributes) {
-        if (listeners.isEmpty()) {
-            return;
-        }
-        CatalogEvent event = new CatalogEvent(UUID.randomUUID().toString(), type,
+        publish(newEvent(type, catalog, targetType, target, attributes));
+    }
+
+    /**
+     * 只构造不投递：outbox 要先把事件落库（同事务），再由消费者投递。
+     *
+     * <p>与 {@link #publish(CatalogEventType, String, String, String, Map)} 共用同一份
+     * 缺省值填充，因此「直接投递的事件」与「经 outbox 投递的事件」字段完全一致——
+     * 两处各拼一次，就是两个版本的事件。
+     */
+    public CatalogEvent newEvent(CatalogEventType type, String catalog, String targetType, String target,
+                                 Map<String, Object> attributes) {
+        return new CatalogEvent(UUID.randomUUID().toString(), type,
                 catalog == null ? "" : catalog,
                 RequestContext.principal(), RequestContext.requestId(), RequestContext.now(),
                 targetType, target == null ? "" : target, attributes);
+    }
+
+    /**
+     * 投递一条已经存在的事件（outbox 重放路径）。
+     *
+     * <p>重放时 {@code eventId} 与 {@code occurredAt} 保持原值：订阅方按 {@code eventId}
+     * 去重，而在投递处重新生成 id 会让「重投不重复」这条承诺失效。
+     */
+    public void publish(CatalogEvent event) {
+        if (listeners.isEmpty()) {
+            return;
+        }
         for (CatalogEventListener listener : listeners) {
             // 订阅过滤在这里而不是在各监听器里：监听器只管「收到事件做什么」，
             // 「该不该收到」是部署配置（types / enabled-event-categories），
             // 放在发布器上，新加的监听器自动获得同样的开关，不用自己实现一遍
-            if (!settings.enabled(listener.name()) || !settings.accepts(listener.name(), type)) {
+            if (!settings.enabled(listener.name()) || !settings.accepts(listener.name(), event.type())) {
                 continue;
             }
             try {
                 listener.onEvent(event);
             } catch (RuntimeException exception) {
                 log.error("event listener {} failed for {} on {}: {}",
-                        listener.name(), type.wire(), target, exception.getMessage(), exception);
+                        listener.name(), event.type().wire(), event.target(), exception.getMessage(), exception);
             }
         }
     }

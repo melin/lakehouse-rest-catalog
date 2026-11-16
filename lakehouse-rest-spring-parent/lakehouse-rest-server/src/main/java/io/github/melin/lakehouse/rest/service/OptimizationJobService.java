@@ -26,6 +26,7 @@ import io.github.melin.lakehouse.rest.support.CatalogFormat;
 import io.github.melin.lakehouse.rest.support.OptimizationOptions;
 import io.github.melin.lakehouse.rest.support.OptimizationOptions.Action;
 import io.github.melin.lakehouse.rest.support.OptimizationStatus.Item;
+import io.github.melin.lakehouse.rest.support.DatabaseClock;
 import io.github.melin.lakehouse.rest.support.OptimizationStatus.Job;
 import io.github.melin.lakehouse.rest.support.Paging;
 import io.github.melin.lakehouse.rest.support.ResourceType;
@@ -111,6 +112,10 @@ public class OptimizationJobService {
     private final CatalogEventPublisher events;
     private final SchedulerLease lease;
     private final Clock clock;
+    /** 提交租约的到期/判断两端都用数据库时间：JVM 时钟漂移会让「提交中」被提前回收。 */
+    private final DatabaseClock dbClock;
+    /** 终态事件的两条投递路径：同步（默认）或同事务写 outbox 再异步投递。 */
+    private final SideEffectOutbox outbox;
 
     /**
      * 入批的一张表：id、展示用的全名、这张表要执行的动作。
@@ -211,7 +216,16 @@ public class OptimizationJobService {
      */
     @Transactional
     public int claimForSubmission(String jobId) {
-        long now = clock.millis();
+        long now;
+        try {
+            // 提交租约的两端（写入的到期时刻与回收时的比较）都取数据库时间：
+            // 一边 JVM 一边 DB 就等于把「多久之后可被接管」交给两台机器的时钟差决定
+            now = dbClock.nowMillis();
+        } catch (RuntimeException exception) {
+            log.warn("cannot read database time, skip claiming batch {} this round: {}",
+                    jobId, exception.getMessage());
+            return 0;
+        }
         int claimed = jobRepository.claimForSubmission(jobId, lease.instanceId(), now,
                 now + lease.submissionLeaseTtl().toMillis());
         if (claimed != 1) {
@@ -287,7 +301,15 @@ public class OptimizationJobService {
      */
     @Transactional
     public int reapStaleSubmissions() {
-        long now = clock.millis();
+        long now;
+        try {
+            now = dbClock.nowMillis();
+        } catch (RuntimeException exception) {
+            // 取不到时间就不回收：宁可让批次多等一拍，也不要因为时钟读不到而误判「已过期」
+            log.warn("cannot read database time, skip reclaiming stale submissions: {}",
+                    exception.getMessage());
+            return 0;
+        }
         int reaped = 0;
         for (OptimizationJobEntity job : jobRepository
                 .findTop50ByStatusAndClaimExpiresAtLessThanOrderByClaimExpiresAtAsc(Job.SUBMITTING.name(), now)) {
@@ -386,6 +408,7 @@ public class OptimizationJobService {
     @Transactional
     public void report(String jobId, String itemId, ItemReportRequest request) {
         requireItem(jobId, itemId);
+        requireCurrentFence(jobId, request.fence());
         Item status = Item.parse(request.status());
         if (status == null || status.active()) {
             throw ApiException.badRequest("status must be one of: SUCCESS, FAILED, SKIPPED");
@@ -413,6 +436,30 @@ public class OptimizationJobService {
         }
     }
 
+
+    /**
+     * 上报的代数校验：{@code fence} 必须等于批次当前的 {@code claim_attempt}。
+     *
+     * <p><b>为什么这算 fencing 的最后一段。</b>前两段（租约 + 库内 CAS）只能管住服务端
+     * 自己的写；执行侧的上报是**外部写入**，如果它被回收后仍在跑（进程假死、k8s 驱逐慢），
+     * 它的「SUCCESS」会把新一代正在跑的表判成已成功——新一代于是跳过这张表，
+     * 而事实上它从没跑过。带上 fence 之后，旧代的上报在这里就被拒掉。
+     *
+     * <p><b>缺省不校验。</b>{@code null} 或 {@code 0} 表示调用方没有代数（旧镜像、
+     * 发布期间的版本错位、探活）。此时按今天的行为继续——严拒会让滚动发布期间
+     * 所有批次失败，而「旧镜像照常工作」正是这一层要保的降级方向。
+     */
+    private void requireCurrentFence(String jobId, Integer fence) {
+        if (fence == null || fence <= 0) {
+            return;
+        }
+        OptimizationJobEntity job = require(jobId);
+        if (job.getClaimAttempt() != fence) {
+            throw ApiException.conflict("stale fence " + fence + ": batch " + jobId
+                    + " is now at generation " + job.getClaimAttempt()
+                    + "，本次执行的上报已被丢弃");
+        }
+    }
 
     // ------------------------------------------------------------------ 重试与取消
 
@@ -605,9 +652,12 @@ public class OptimizationJobService {
             }
             tables.add(new SubmissionTable(item.getId(), item.getTableFullName(), item.getStatus(), wanted));
         }
+        // fence = 本批次的代数（claim_attempt）：执行侧要把它随每次上报带回，
+        // 服务端据此丢弃「旧代」的写。清单与 Job 注解是同一个值的两个出口
         return new Submission(job.getId(), catalogName(job.getCatalogId()), format.wireName(),
                 job.getTriggerType(),
-                OptimizationOptions.fromWire(job.getActions()).stream().map(Action::wire).toList(), tables);
+                OptimizationOptions.fromWire(job.getActions()).stream().map(Action::wire).toList(),
+                tables, (int) job.getClaimAttempt());
     }
 
     /**
@@ -754,10 +804,17 @@ public class OptimizationJobService {
             case CANCELED -> CatalogEventType.OPTIMIZATION_JOB_CANCELED;
             default -> CatalogEventType.OPTIMIZATION_JOB_FAILED;
         };
+        Map<String, Object> attributes = Map.of("jobId", job.getId(), "state", job.getStatus(),
+                "cause", cause, "tables", job.getTableCount(), "trigger", job.getTriggerType());
+        if (properties.getEvent().isOutboxEnabled()) {
+            // 与终态 CAS 同一个事务：状态提交了，意图就在库里；提交失败则两者一起回滚。
+            // 幂等键按「批次 + 终态」定：同一批次同一结论只投一次（重试会建新批次）
+            outbox.enqueueEvent(events.newEvent(type, catalogName(job.getCatalogId()),
+                    CatalogEvent.TARGET_JOB, job.getId(), attributes), job.getId() + ":" + job.getStatus());
+            return;
+        }
         events.publish(type, catalogName(job.getCatalogId()),
-                CatalogEvent.TARGET_JOB, job.getId(),
-                Map.of("jobId", job.getId(), "state", job.getStatus(), "cause", cause,
-                        "tables", job.getTableCount(), "trigger", job.getTriggerType()));
+                CatalogEvent.TARGET_JOB, job.getId(), attributes);
     }
 
     private static String truncate(String value, int limit) {

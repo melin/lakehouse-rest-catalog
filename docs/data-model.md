@@ -1,6 +1,6 @@
 # 数据模型
 
-服务端把 catalog 元数据与授权关系全部放进关系库，共 **36 张表、36 个 JPA 仓储接口**（一对一：一张表一个实体、一个仓储，`MysqlDdlGeneratorTests` 的 `EXPECTED_TABLES` 与 `FlywayBaselineTests` 一起守着这个数）。
+服务端把 catalog 元数据与授权关系全部放进关系库，共 **37 张表、37 个 JPA 仓储接口**（一对一：一张表一个实体、一个仓储，`MysqlDdlGeneratorTests` 的 `EXPECTED_TABLES` 与 `FlywayBaselineTests` 一起守着这个数）。
 本文件说明表的划分，以及三个容易看错或踩坑的设计点：摘要列、审计列、JSON 文档列。
 
 - 实体与仓储按模块分两处（模块划分见 [`maven-module-design.md`](maven-module-design.md) §8，
@@ -251,17 +251,28 @@ STS 令牌、`AKS`→AAD 客户端凭据）。一行一 catalog（`catalog_id` �
 
 ---
 
-## 2.6 调度通道租约（1 张）
+## 2.6 调度租约与外部副作用（2 张）
 
 | 表 | 对应资源 | 说明 |
 | --- | --- | --- |
-| `lakehouse_scheduler_lease` | 调度通道的「谁跑这一拍」 | 一行一个通道（`optimization.scan` / `optimization.dispatch` / `lineage.cleanup` / `sensitivity.scan` / `sensitivity.dispatch`），`lease_owner` + `expires_at` 是租约，`fencing_token` 每次易主 +1 |
+| `lakehouse_scheduler_lease` | 调度通道的「谁跑这一拍」 | 一行一个通道（`optimization.scan` / `optimization.dispatch` / `lineage.cleanup` / `sensitivity.scan` / `sensitivity.dispatch` / `side-effect.dispatch`），`lease_owner` + `expires_at` 是租约，`fencing_token` 每次**获取或接管** +1（续租不动） |
+| `lakehouse_side_effect_outbox` | 必须送达的外部副作用 | 一行一次副作用：`idempotency_key`（业务键，唯一）+ `payload` + `status`（`NEW`/`SENDING`/`SENT`/`CONFIRMED`/`FAILED`）+ `attempt` / `next_retry_at`（退避） |
 
-它**不是业务数据**，是并发控制的落点：行在启动时补齐（不写进 DDL 的种子数据，
+租约表**不是业务数据**，是并发控制的落点：行在启动时补齐（不写进 DDL 的种子数据，
 因为 `sql/schema-mysql.sql` 是生成物）。选租约而不是锁，是因为多副本里最常见的故障是
 进程不告而别——锁会永久留在那里，租约到期即失效，代价只是空窗一个 TTL。
-正确性不依赖它（各处的条件更新才是裁判），所以这张表丢了、过期了、被手工清空了，
-最坏结果都是「多跑几拍」而不是「重复执行」。
+
+自 `docs/lease-fencing-idempotency-design.md` 落地起，它的**语义有三处变化**（列没变）：
+
+- `lease_owner` 从 `hostname/pid` 变为 `hostname/pid#run`，`run` 每次执行新生成——
+  固定 owner 在「线程池允许重叠」时两条续租都成功，互斥形同虚设；
+- 时间两端（`expires_at` 的写入与「是否过期」的判断）都由**数据库**产生，JVM 时钟不参与；
+- 租约按「一次执行」持有：执行结束即让出（`expires_at = 0`），下一次执行重新抢。
+  因此 `fencing_token` 是「第几次执行」而不是「第几次易主」。
+
+outbox 表是「意图先落库」的落点：状态变更与「要发什么」在同一个事务里，
+再由 `side-effect.dispatch` 通道投递。它**默认不启用**（`lakehouse.rest.event.outbox-enabled=false`，
+此时事件照旧同步发），启用之后审计行晚一节拍落地。
 
 ## 2.7 敏感数据识别（7 张）
 

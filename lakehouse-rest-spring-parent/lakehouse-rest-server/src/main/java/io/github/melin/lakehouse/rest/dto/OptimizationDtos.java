@@ -212,7 +212,20 @@ public final class OptimizationDtos {
                              String format,
                              String triggerType,
                              List<String> actions,
-                             List<SubmissionTable> tables) {
+                             List<SubmissionTable> tables,
+                             int fence) {
+
+        /**
+         * 不带 fence 的构造（旧调用方与测试）：执行侧收到 {@code 0} 表示「不校验」。
+         *
+         * <p>这是**协议演进的降级方向**：服务端先升、执行侧镜像还是旧的，旧镜像不认识
+         * {@code fence} 字段也不会因此解析失败（Jackson 忽略未知字段）；反过来，
+         * 新镜像对着旧服务端拿不到 fence（缺省 {@code 0}），同样退化成今天的行为。
+         */
+        public Submission(String jobId, String catalog, String format, String triggerType,
+                          List<String> actions, List<SubmissionTable> tables) {
+            this(jobId, catalog, format, triggerType, actions, tables, 0);
+        }
     }
 
     /**
@@ -231,7 +244,20 @@ public final class OptimizationDtos {
                                   Map<String, Map<String, String>> options) {
     }
 
-    /** 单表结果上报。{@code status} 取 {@code SUCCESS} / {@code FAILED} / {@code SKIPPED}。 */
-    public record ItemReportRequest(String status, Map<String, String> metrics, String errorMessage) {
+    /**
+     * 单表结果上报。{@code status} 取 {@code SUCCESS} / {@code FAILED} / {@code SKIPPED}。
+     *
+     * <p>{@code fence} 是本次执行拿到的代数（来自清单，与 Job 注解同一个值）。
+     * 服务端用它做条件判断：不一致就是「旧代在写」，直接丢弃。
+     * 缺省（旧镜像）为 {@code null}，此时不校验——滚动发布期间两侧版本不一致，
+     * 严拒会让所有批次失败。
+     */
+    public record ItemReportRequest(String status, Map<String, String> metrics, String errorMessage,
+                                    Integer fence) {
+
+        /** 不带 fence 的上报（旧调用方与测试）：等价于「不校验」。 */
+        public ItemReportRequest(String status, Map<String, String> metrics, String errorMessage) {
+            this(status, metrics, errorMessage, null);
+        }
     }
 }

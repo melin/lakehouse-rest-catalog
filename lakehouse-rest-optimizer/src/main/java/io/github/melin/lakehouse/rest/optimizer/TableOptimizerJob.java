@@ -145,7 +145,7 @@ public final class TableOptimizerJob {
         List<Step> steps = steps(plan, within, actions, table.options(), now, format);
         if (steps.isEmpty()) {
             client.report(plan.jobId(), table.itemId(), "SKIPPED",
-                    Map.of("reason", "no enabled action for this table"), null);
+                    Map.of("reason", "no enabled action for this table"), null, plan.fence());
             return;
         }
         Map<String, String> metrics = new LinkedHashMap<>();
@@ -182,7 +182,7 @@ public final class TableOptimizerJob {
         // 「跑过但无事可做」是正常分支，不该记成成功：compress 未达阈值、没有过期快照、
         // 没有孤儿文件都属此类，控制台上要能一眼分出「真的合了文件」和「扫了一遍没动」。
         client.report(plan.jobId(), table.itemId(), changed ? "SUCCESS" : "SKIPPED",
-                metrics, changed ? null : "nothing to do: all steps reported no change");
+                metrics, changed ? null : "nothing to do: all steps reported no change", plan.fence());
     }
 
     /**
@@ -463,7 +463,7 @@ public final class TableOptimizerJob {
 
     private static void reportFailure(OptimizationApiClient client, Plan plan, Table table, RuntimeException cause) {
         try {
-            client.report(plan.jobId(), table.itemId(), "FAILED", Map.of(), describe(cause));
+            client.report(plan.jobId(), table.itemId(), "FAILED", Map.of(), describe(cause), plan.fence());
         } catch (RuntimeException exception) {
             // 上报失败不再抛：本表的结论没记上，服务端在批次收尾时会把未上报的明细按失败处理，
             // 结果是一致的（可能丢了具体原因），比让整个批次因为「上报失败」而中断要好。

@@ -96,6 +96,9 @@ public class RestServerProperties {
     /** {@code lakehouse.rest.sensitivity.*}：敏感数据识别与标签治理（见 {@link Sensitivity}）。 */
     private final Sensitivity sensitivity = new Sensitivity();
 
+    /** {@code lakehouse.rest.event.*}：领域事件的投递方式（见 {@link Event}）。 */
+    private final Event event = new Event();
+
     /**
      * 行过滤 / 列脱敏的写入口开关（{@code docs/row-filter-column-mask-design.md} §5.4）。
      *
@@ -1126,6 +1129,39 @@ public class RestServerProperties {
      * 因此这两个键在注解表达式与这里各出现一次，改的时候两处都要动（都写了同样的默认值，
      * 漂移表现为「配置写了但节拍没变」）。
      */
+    /**
+     * {@code lakehouse.rest.event.*}：领域事件的投递方式。
+     *
+     * <p>默认同步投递（今天的行为）：发布点在业务事务里直接调监听器，DB 监听器写的事件
+     * 与业务变更同一个事务——这是 {@code docs/event-framework.md} §3 规则 1 要的性质。
+     *
+     * <p>打开 {@code outbox-enabled} 之后改为「同事务写 outbox + 异步投递」：
+     * 消掉「状态已终态、副作用没发」这个窗口（提交成功后进程被杀、或监听器抛异常），
+     * 代价是审计行晚一拍落地、多一张表与一个投递节拍。取舍见
+     * {@code docs/lease-fencing-idempotency-design.md} §9 P3。
+     */
+    @Getter
+    @Setter
+    public static class Event {
+
+        /**
+         * 是否用 outbox 异步投递领域事件。<b>默认 false</b>。
+         *
+         * <p>默认关的理由不是「还没做」，而是这条开关会改变<b>投递时机</b>：
+         * 同步投递时审计行与业务变更是同一个事务，回滚一起回滚；outbox 模式下
+         * 意图与业务同事务、投递在下一个节拍。两种语义都正确，但只有一种能是默认。
+         */
+        private boolean outboxEnabled;
+
+        /** outbox 投递节拍（{@code lakehouse.rest.event.outbox-interval}）。 */
+        @NotNull
+        private Duration outboxInterval = Duration.ofSeconds(10);
+
+        /** 已确认的 outbox 行保留天数：之后由投递节拍顺手删掉。 */
+        @Min(1)
+        private int outboxRetentionDays = 7;
+    }
+
     @Getter
     @Setter
     public static class Optimization {

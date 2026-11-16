@@ -62,9 +62,11 @@
   凡是「我接手了」的东西都带**代数（fencing token）**：上一代持有者复活也不能再写。
 - **外部动作必须幂等**。回收必然带来「可能重复提交」，所以提交动作本身要幂等——
   这一点 `Fabric8JobSubmitter` 已经满足（Job 名由批次 id 唯一决定），否则不能做回收。
-- **租约只降噪，CAS 才保正确**。即使租约完全失效（时钟漂移、表被清空），
-  正确性仍由各处的条件更新兜住。这条决定了代码结构：租约是「提前返回」的优化，
-  不是 `if` 里唯一的判断。
+- **租约是第一道闸门，CAS 是第二道**（原措辞「租约只降噪，CAS 才保正确」已被
+  [`lease-fencing-idempotency-design.md`](lease-fencing-idempotency-design.md) 加固）。
+  自那篇 P0–P3 落地起，租约的时间两端由数据库产生、owner 每次执行唯一、执行期有独立
+  心跳续租，续租失败即停；CAS 仍然保留——它挡的是「租约失效之后已经发生的那次写」。
+  代码结构因此没变（仍是「抢不到就提前返回」），变的是**抢到之后不再假定自己一直持有**。
 
 ## 5. 方案
 
@@ -126,6 +128,7 @@ update lakehouse_scheduler_lease
 | `optimization.scan`（TTL 3min） | 3 拍不出批 | 表晚 3 分钟被优化，下一拍自然补上 |
 | `sensitivity.scan`（TTL 3min） | 3 拍没人读调度表 | 调度项的一次触发晚至多 3 分钟；`next_run_at` 的 CAS 保证不补发、也不双发 |
 | `sensitivity.dispatch`（TTL 30s） | 3 拍没人提交下推扫描 | `PENDING` 的扫描晚 30~60 秒提交；回收器照旧把它拉回 `PENDING` |
+| `side-effect.dispatch`（TTL 30s） | 3 拍没人投递 outbox | 事件晚 30~60 秒送达（下游幂等 + `SENDING` 超时回收兜住），不丢 |
 | `lineage.cleanup`（TTL 1h） | 当天 cron 可能整轮空窗 | 幂等 DELETE + 日级节拍，次日重跑等价；嫌长就缩到 2× 预估运行时长，或在批之间续约 |
 
 两种「没跑 `@PreDestroy`」要分开看：
@@ -538,7 +541,7 @@ I4 依赖回收器常开。
 | 回收把正在提交的批次抢走 | `claim-ttl` 配得比 `submit()` 的实际耗时还短（k8s API 慢） | TTL ≥ 3× 节拍且 ≥ 30 秒；`markSubmitted` 带 attempt，抢走后旧写者的回写会被丢弃而不是覆盖 |
 | 租约表被手工清空 | 运维误操作 | 启动时 `existsById` 否则 `save`（并发启动时吞掉主键冲突），并在启动日志里打印通道清单；行缺失期间退化为「全部实例都跑」，正确性仍由 CAS 兜住 |
 | 强杀未让出租约 | `kill -9` / OOMKilled / 节点宕机（`@PreDestroy` 不执行） | 只损失一个 TTL 的调度时延（dispatch 60s、scan 3min、lineage 1h），无重复执行；详见 §5.1「强杀」一段 |
-| 时钟漂移导致双持有 | 未配 NTP | 租约带 3 倍余量；正确性仍由 CAS 兜住（§4 第 4 条） |
+| 时钟漂移导致双持有 | 未配 NTP / VM 冷迁移 | 时间两端由数据库产生（`DatabaseClock`），JVM 时钟不参与判断；余量仍是 3 倍。细节见 `lease-fencing-idempotency-design.md` §5 I1 |
 | DDL 与代码不同步 | 先滚镜像后执行 DDL | 发布顺序写进 §8 第 5 条；`validate` 会直接挡启动，不会带病运行 |
 
 回退：所有改动都是「加列 + 加表 + 收紧 WHERE」，没有删除路径。
@@ -554,10 +557,10 @@ I4 依赖回收器常开。
 - `docs/catalog-execution-cluster-design.md` §12.2 的「回调地址」一项要与本文 §8 第 2 条对齐：
   多副本下它必须是 Service DNS。
 - `docs/metrics-design.md` 的 Gauge 口径与本文 §10 P2 的指标条目一致。
-- `docs/lease-fencing-idempotency-design.md` 是本文的加固与泛化（**设计稿**）：本文的正确性
-  放在各处的 CAS 上、租约只降噪；那篇把租约升为第一道闸门（DB 时间、每次执行唯一 owner、
-  执行期续租、fence 传导到执行侧、外部副作用 outbox）。若那篇落地，本文 §4 第 4 条与
-  §5.1「时钟漂移只损失余量」两处的措辞要跟着改。
+- `docs/lease-fencing-idempotency-design.md` 是本文的加固与泛化（**已实现 P0–P3**）：
+  本文的正确性放在各处的 CAS 上、租约只降噪；那篇把租约升为第一道闸门（DB 时间、
+  每次执行唯一 owner、执行期续租、fence 传导到执行侧、外部副作用 outbox）。
+  落地之后本文 §4 第 4 条与 §5.1「时钟漂移只损失余量」两处的措辞已按上文改过。
 
 ## 13. 落地记录（实现与本文的对应关系）
 

@@ -160,11 +160,17 @@ class MysqlDdlGeneratorTests {
      * 路线一旦拍板为自建，它就是数据模型的一部分；而 {@code next_run_at} 那一列是
      * 抢占的 CAS 条件，没有它「多副本下只触发一次」就无从实现。
      *
+     * <p>外部副作用 outbox 再加一张到 37：{@code lakehouse_side_effect_outbox}
+     * （设计稿 {@code lease-fencing-idempotency-design.md} §6.3）。它不并进
+     * {@code lakehouse_audit_event}——后者是「已经发生过什么」的只读事实、由监听器写，
+     * 而 outbox 是「必须送达、还没送出去」的待办，带状态机、退避与唯一键；
+     * 合并会让「审计查询」与「投递重试」互相拖慢，也会让一张只增不改的表变成会被更新和删除的表。
+     *
      * <p><b>包内可见，另有一处引用。</b>{@code FlywayBaselineTests} 拿它断言「迁移
      * 脚本真的建出了实体所需的全部表」。那是同一个事实（仓库共有多少张实体表），
      * 各写一份就会在每次改结构时被各自手改一遍——正是这个常量想避免的失效方式。
      */
-    static final int EXPECTED_TABLES = 36;
+    static final int EXPECTED_TABLES = 37;
 
     /** MySQL 一张表一行的最大字节数（存储层上限，与列长度上限是两件事）。 */
     private static final long MYSQL_ROW_SIZE_LIMIT = 65535L;

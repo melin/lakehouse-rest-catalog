@@ -1,6 +1,6 @@
 # 调度租约：数据库时间、每次执行唯一 owner、执行期续租与 fencing
 
-> **状态：设计稿，未实现。**
+> **状态：已实现 P0–P3**（代码对应关系与三处落地偏差见 §13）。
 > 本文是 [`optimization-multi-instance-design.md`](optimization-multi-instance-design.md) 的加固与泛化。
 > 那篇（P0 + P1 已落地，代码对应关系见其 §13）回答的是「多副本怎么不各跑一遍」，
 > 承重结构是**各处的条件更新（CAS）**，租约只负责降噪；
@@ -23,17 +23,17 @@
 | **I4** | fence 只在获取 / 接管时 +1 | 续租不动它；动了就必须回写给业务线程，否则正在跑的执行把自己 fence 掉 |
 | **I5** | 外部副作用用业务键幂等 | 幂等键是 `scheduleId + fireTime + action`，不是「执行实例 id」（重试会换 id） |
 
-现状对照（代码事实，逐条见 §2）：
+落地前的代码事实与落地后的落点（逐条审计见 §2，代码对应关系见 §13）：
 
-| 不变量 | 现在的实现 | 判定 |
+| 不变量 | 落地前 | 现在 |
 | --- | --- | --- |
-| I1 时间只在 DB | `SchedulerLease#tryAcquire` 取 `clock.millis()`，把 `now` / `expires` 当参数传进 SQL | ✗ |
-| I2 owner 每次执行唯一 | `instanceId = HOSTNAME/pid`，进程内恒定 | ✗ |
-| I3 续租是 CAS | 只在节拍开始抢 / 续一次，单拍跑得比 TTL 长就没人续 | ✗ |
-| I4 fence | 通道表 `fencing_token`（易主 +1）、批次表 `claim_attempt`（抢占 +1），`markRunning` / `reclaimSubmission` / `finish` 都带它 | ◐ 库内对，下游不认 |
-| I5 副作用幂等 | 提交 k8s Job 用确定性资源名 + 先查同名，天然幂等；事件投递没有 outbox | ◐ |
+| I1 时间只在 DB | `SchedulerLease#tryAcquire` 取 `clock.millis()`，把 `now` / `expires` 当参数传进 SQL | `DatabaseClock#nowMillis()`（独立事务；MySQL/PG 各一条毫秒表达式） |
+| I2 owner 每次执行唯一 | `instanceId = HOSTNAME/pid`，进程内恒定 | `hostname/pid#run`，一次执行一个 `Lease` 句柄 |
+| I3 续租是 CAS | 只在节拍开始抢 / 续一次，单拍跑得比 TTL 长就没人续 | 独立心跳（TTL/3）CAS 续租，返回 0 行 → `Lease#lost()`，业务循环逐项检查 |
+| I4 fence | 通道表 `fencing_token`、批次表 `claim_attempt`，库内对但下游不认 | 写进 Job 注解 + 执行清单 + 每次上报，服务端按 `claim_attempt` 拒收旧代 |
+| I5 副作用幂等 | k8s 资源名确定性命名；事件同步发，无 outbox | `lakehouse_side_effect_outbox`（开关控制，默认仍同步发，见 §13.2） |
 
-一句话：**I4 是本项目已经做对的那一条，I1–I3 是这次要补的，I5 只差 outbox。**
+一句话：**I4 本来就是做得最好的一条，这次把它走通到下游；I1–I3 补上；I5 补上机制但默认不启用。**
 
 还要说清一件事：现在这套**没有写错**。它有意把租约当降噪、把正确性放在每个写点的 CAS 上
 （那篇 §4 第 4 条），所以租约失效也不会写坏数据。本文不是推翻它，而是把
@@ -197,13 +197,14 @@ vs 先取一次再传参（跨库可移植，偏差 ≤ 一次往返，对秒级
 ## 6. 表结构草案
 
 字段级，不含可执行 DDL（可执行 DDL 由实体生成，见 `AGENTS.md` §3「改 JPA 实体 / 加表」）。
-时间列沿用全仓约定 **epoch 毫秒 bigint**（现有 36 张表、80 个时间列无一例外，
+时间列沿用全仓约定 **epoch 毫秒 bigint**（现有 37 张表、83 个时间列无一例外，
 `AuditedEntity` 亦然），不引入 `datetime` —— 见 §7.1 的取舍。
 
 ### 6.1 `lakehouse_scheduler_lease`（触发级，新增语义）
 
 现状是**通道级**：一行一个通道（`optimization.scan` / `optimization.dispatch` /
-`lineage.cleanup` / `sensitivity.scan` / `sensitivity.dispatch`），回答「这一拍谁跑」。
+`lineage.cleanup` / `sensitivity.scan` / `sensitivity.dispatch` / `side-effect.dispatch`），
+回答「这一拍谁跑」。
 用户提的「每次执行唯一 owner」需要**触发级**：一行一次触发，回答「这一次谁跑」。两者都留。
 
 **列沿用现有表，P0 阶段零 DDL**——`expires_at` / `fencing_token` / `updated_at` 都已有，
@@ -357,8 +358,14 @@ update lakehouse_side_effect_outbox
 ### P0 数据库时间 + 唯一 owner（I1 + I2）
 
 改哪里：`SchedulerLease`（`dbNow()` 替代 `clock.millis()`）、`SchedulerLeaseRepository`
-（两条 JPQL 的参数改为调用方传入的 DB 时间，签名不变）、`resolveInstanceId()`（追加 `#run`，
-`run` 每次 `tryAcquire` 生成）。
+（两条 JPQL 的参数改为调用方传入的 DB 时间，签名不变）、`resolveInstanceId()`（追加 `#run`）。
+
+> **落地时的修正**：原文写「`run` 每次 `tryAcquire` 生成」，那条在本项目不成立——
+> `tryAcquire` 是**每拍**调用的，而续租条件是 `lease_owner = :me`；每拍换 run 会让
+> 「续租」永远匹配不到上一拍的 owner，租约退化成「每 TTL 才能跑一拍」。
+> 因此 `run` 按「一次执行」生成，并引入 `Lease` 句柄：`acquire()` 拿凭据、`close()`
+> 让出（`expires_at = 0`），执行期间 owner 不变。这也正好让「同机并发」变成
+> 「第二个执行体抢不到」——固定 owner 时代两条续租都会成功。见 §13.1。
 
 - 收益最大：这两条正是「看起来互斥」的两个来源，且改动只在两个类里。
 - 代价：`Clock` 注入在租约测试里失效（见 §10 最后一条）。
@@ -454,3 +461,49 @@ P0 / P1 回退到旧行为只需把 `dbNow()` 换回 `clock.millis()`、把 `#ru
   按该文的端点契约表补字段，并跑 `verify-console.py`。
 - [`table-optimization.md`](table-optimization.md)：其 §9 开放问题 1 的分工与那篇 §12 一致，
   本文落地后再补一句「租约与 fence 见本文」。
+
+## 13. 落地记录
+
+### 13.1 代码对应关系
+
+| 本文 | 代码 |
+| --- | --- |
+| I1 时间只在 DB（§5 / §7.1） | `support/DatabaseClock`：`@Transactional(REQUIRES_NEW)` 取时，MySQL 用 `unix_timestamp(now(3))*1000`、PostgreSQL 用 `extract(epoch from clock_timestamp())*1000`，其余方言走 `current_timestamp` 的 `Timestamp` 分支 |
+| I2 唯一 owner（§5） | `SchedulerLease#acquire` 生成 `owner = instanceId#run`；`SchedulerLease.Lease` 是凭据（`held()` / `lost()` / `close()`） |
+| I3 续租失败即停（§5 / §7.3） | `Lease#startHeartbeat`（间隔 `TTL/3`，下限 2 秒）+ `Lease#lost`；业务循环检查点：`OptimizationDispatcher#submitPending(scope)`、`OptimizationBatchService#scanAndCreateBatches(BooleanSupplier)`、`SensitivityScanDispatcher#submitPending(scope)`、`SensitivityScheduleDispatcher#tick`、`SideEffectOutboxDispatcher#deliverDue` |
+| 提交租约也走 DB 时间 | `OptimizationJobService#claimForSubmission` / `#reapStaleSubmissions`、`SensitivityScanDispatcher#submitPending` |
+| I4 fence 传导（§5 / §7.4） | `SubmissionRequest#fence` → `OptimizerJob.FENCE_ANNOTATION`（Job 注解，审计用）+ `Submission#fence`（执行清单）→ `OptimizationApiClient#report(..., fence)` → `OptimizationJobService#requireCurrentFence`（不一致 409） |
+| I5 outbox（§6.3 / §7.5 / §8） | `SideEffectOutboxEntity` + `SideEffectOutbox`（同事务 `enqueueEvent`）+ `SideEffectOutboxRepository`（抢 / 确认 / 退避 / 回收 / 清理）+ `SideEffectOutboxDispatcher`（`side-effect.dispatch` 通道）+ `V7__add_side_effect_outbox.sql`（MySQL / PostgreSQL） |
+| 新通道登记 | `SchedulerLease.CHANNEL_OUTBOX = "side-effect.dispatch"`（`channels()` 的 6 个通道之一，启动时补行） |
+
+### 13.2 与设计稿的三处偏差
+
+1. **`run` 的粒度**：按「一次执行」而不是「一次 `tryAcquire`」，理由见 §9 P0 的落地注。
+   附带结果是 `fencing_token` 的含义从「第几次易主」变成「第几次执行」——续租仍然不动它，
+   §5 I4 的核心约束不变。
+2. **fence 不走命令行**：设计稿写「Job 注解 → 执行侧」。执行侧要读注解就得有 k8s API 权限，
+   而它本来只需要访问管理 API。因此 fence 有两个出口：注解（给人看，`kubectl describe`）
+   与**执行清单**（给任务用，`Submission#fence`）。任务把清单里的值随每次上报带回，
+   与注解是同一个数，语义不变而权限面更小。
+3. **outbox 默认关闭**：`lakehouse.rest.event.outbox-enabled=false` 时事件仍同步发。
+   原因不是「没实现」，而是两种投递语义互斥且各有代价——同步发满足
+   `event-framework.md` §3 规则 1（审计行与业务同一事务、一起回滚），outbox 满足
+   「提交成功后进程被杀也不丢事件」，但审计行会晚一节拍落地。默认取前者、
+   需要后者的部署显式打开；两种语义的取舍写在配置项注释里（`application.yml` 的 `event` 段）。
+   另外 `claim_owner` 仍写 `hostname/pid`（不带 `#run`）：它的「是不是同一代」由
+   `claim_attempt` 判定，加 run 反而让同一批的重试看起来像换了机器。
+
+### 13.3 验证
+
+单实例的正常路径测不出这些问题，因此用例按「回归 + 定向」两类落：
+
+- `OptimizationApiTests#schedulerLeaseIsExclusiveAndReleasable`：同一通道的第二个执行体抢不到、
+  `owner` 带 run 段、`fence` 只在获取时 +1、续租不动它、让出后立刻可接手。
+- `OptimizationApiTests#staleReportIsRejectedByFence` / `#reportWithoutFenceIsAccepted`：
+  旧代的上报 409 且明细不变；不带 fence 的旧镜像上报照旧收下（滚动发布降级）。
+- `SideEffectOutboxTests`：业务键幂等、`NEW → CONFIRMED` 且事件真的投给监听器、
+  失败退避到 `MAX_ATTEMPTS` 后转 `FAILED` 并留下原因。
+- `FlywayBaselineTests` 增加 V7：迁移链在 MySQL / PostgreSQL 方言下都能建出第 37 张表。
+
+§10 的三类故障注入（`kill -9` / `SIGSTOP` / 时钟回拨）仍需在双实例真机上做一遍——
+那是本文唯一不能由单测替代的部分。

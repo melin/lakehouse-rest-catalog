@@ -3,14 +3,20 @@ package io.github.melin.lakehouse.rest.service;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.domain.entity.SchedulerLeaseEntity;
 import io.github.melin.lakehouse.rest.domain.repo.SchedulerLeaseRepository;
+import io.github.melin.lakehouse.rest.support.DatabaseClock;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.net.InetAddress;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,18 +26,32 @@ import org.springframework.stereotype.Component;
 /**
  * 调度通道租约：多副本部署下「这一拍该不该由我来跑」的唯一判据。
  *
- * <p><b>做成租约而不是「只让一个副本开调度」。</b>后者（{@code scheduler-enabled=false}
- * 的次副本）在滚动发布期间必然空窗：旧 Pod 停了、新 Pod 还没被点上。
- * 租约是「谁先到谁跑，到期自动换人」，滚动期间新 Pod 立刻能接手。
+ * <p>设计见 {@code docs/lease-fencing-idempotency-design.md}。这里实现它的前两层：
+ * 租约（互斥）与 fencing（代数）；第三层「外部副作用幂等」在 k8s 提交的确定性命名上
+ * 与 {@code SideEffectOutbox} 里。
  *
- * <p><b>它只降噪，不保正确。</b>即使租约完全失效（时钟漂移、表被清空、进程假死），
- * 正确性仍由各处的条件更新兜住：出批的 {@code next_run_at} CAS、提交的
- * {@code claim_attempt}、终态的 {@code status} CAS。因此调用方的写法是
- * 「抢不到就早退」，而不是把业务逻辑放进 {@code if (leased)} 里当唯一判断。
+ * <p><b>它不再是「降噪」而是第一道闸门。</b>上一版的正确性全靠各处条件更新兜底，
+ * 租约只在抢不到时少跑一次；现在租约本身要保证三件事（三条不变量）：
+ *
+ * <ul>
+ *   <li><b>时间只在数据库</b>（I1）：比较的两端都由 {@link DatabaseClock} 产生。
+ *       用 JVM 时钟时，NTP 回拨会让租约永不过期、步进会让它提前过期，而这两种
+ *       都不报错——只在某个晚上表现为「同一张表被合了两遍」。</li>
+ *   <li><b>owner 每次执行唯一</b>（I2）：{@code hostname/pid#run}。固定 owner 在
+ *       「线程池允许重叠」时形同虚设：两个执行体都满足 {@code owner = :me}，
+ *       两条续租都返回 1，互斥等于没有。</li>
+ *   <li><b>续租是 CAS，失败即停</b>（I3）：执行期间独立心跳续租，返回 0 行就是
+ *       「我已经不是持有者」，业务必须协作式停下，不再写结果。</li>
+ * </ul>
+ *
+ * <p><b>一次执行一凭据，而不是一个通道一个常驻持有者。</b>这不是风格选择：
+ * 常驻持有者 + 固定 owner 恰好就是 I2 要修的那个 bug。因此 {@link #acquire} 每次
+ * 生成新的 {@code run}，{@link Lease#close()} 立刻让出（{@code expires_at = 0}），
+ * 下一次执行再抢（{@code fencing_token} +1）。代价是「每拍一次 acquire + 一次 release」
+ * 两条语句，换来的是「同一个通道在同一时刻只有一个执行体在跑」这件事真的成立。
  *
  * <p><b>五个通道而不是一个。</b>优化出批与提交是分钟级 / 十秒级、血缘清理是日级、
- * 敏感识别的调度与提交各是一个阶段（A 路线在调度那一拍就把扫描跑掉，B 路线只落一行
- * {@code PENDING}，由提交通道去下推）。合成一个会让「扫描卡在某个慢 catalog 上」
+ * 敏感识别的调度与提交各是一个阶段。合成一个会让「扫描卡在某个慢 catalog 上」
  * 把提交也堵住，也会让「停掉优化扫描」变成一件说不清影响面的事。
  */
 @Component
@@ -69,11 +89,20 @@ public class SchedulerLease {
     public static final String CHANNEL_SENSITIVITY_DISPATCH = "sensitivity.dispatch";
 
     /**
+     * 外部副作用（outbox）投递通道：{@code SideEffectOutboxDispatcher#tick}。
+     *
+     * <p>它也要单写者：投递是「至少一次」语义（失败会退避重排），两个实例同时投递
+     * 同一条虽然靠下游幂等能兜住，但会白白放大外部调用量。
+     */
+    public static final String CHANNEL_OUTBOX = "side-effect.dispatch";
+
+    /**
      * 通道清单。新增 {@code @Scheduled} 必须在这里登记——没登记就没人给它让路，
      * 多副本下每一台都会跑同一件事（{@code docs/optimization-multi-instance-design.md} §5.6）。
      */
     private static final List<String> CHANNELS = List.of(CHANNEL_SCAN, CHANNEL_DISPATCH,
-            CHANNEL_LINEAGE, CHANNEL_SENSITIVITY_SCAN, CHANNEL_SENSITIVITY_DISPATCH);
+            CHANNEL_LINEAGE, CHANNEL_SENSITIVITY_SCAN, CHANNEL_SENSITIVITY_DISPATCH,
+            CHANNEL_OUTBOX);
 
     /** TTL 下限：节拍调得再快，租约也不该短于 30 秒——否则网络抖动就能造成双持有。 */
     private static final Duration MIN_TTL = Duration.ofSeconds(30);
@@ -86,18 +115,26 @@ public class SchedulerLease {
      */
     private static final Duration LINEAGE_TTL = Duration.ofHours(1);
 
+    /** 心跳下限：TTL 只有 30 秒时，续租间隔不该细到毫秒级（那只是多打数据库）。 */
+    private static final long MIN_HEARTBEAT_MILLIS = 2_000L;
+
     private final SchedulerLeaseRepository repository;
     private final RestServerProperties properties;
-    private final Clock clock;
+    private final DatabaseClock dbClock;
 
     /** 本实例标识：{@code hostname/pid}。同一个 Pod 内重启也会不同（pid 变了）。 */
     private final String instanceId = resolveInstanceId();
 
-    /** 我当前持有的通道，停机时只让出这些——不碰别人的租约。 */
-    private final Set<String> held = ConcurrentHashMap.newKeySet();
+    /** 正在持有的租约：{@code 通道 → owner}。停机时只让出这些——不碰别人的租约。 */
+    private final Map<String, String> held = new ConcurrentHashMap<>();
 
     /** 通道行是否已经补齐。没补齐时每个节拍都会再试一次（建表脚本可能还没来得及执行）。 */
     private volatile boolean rowsEnsured;
+
+    /** 心跳线程池：只跑续租，**绝不碰业务状态**（心跳里出现第二个仓储就是错的）。 */
+    private ScheduledExecutorService heartbeatPool;
+
+    private final AtomicInteger runSequence = new AtomicInteger();
 
     /**
      * 启动时补齐全部通道行，并打印通道清单。
@@ -120,6 +157,7 @@ public class SchedulerLease {
             return;
         }
         try {
+            long now = dbClock.nowMillisOrLocal();
             for (String channel : CHANNELS) {
                 if (repository.existsById(channel)) {
                     continue;
@@ -127,7 +165,7 @@ public class SchedulerLease {
                 SchedulerLeaseEntity row = new SchedulerLeaseEntity();
                 row.setName(channel);
                 row.setFencingToken(0L);
-                row.setUpdatedAt(clock.millis());
+                row.setUpdatedAt(now);
                 try {
                     repository.saveAndFlush(row);
                 } catch (DataIntegrityViolationException race) {
@@ -144,28 +182,49 @@ public class SchedulerLease {
     }
 
     /**
-     * 抢或续这一拍的资格。
+     * 抢一次执行的资格，返回凭据（{@link Lease}）。
      *
-     * <p>顺序是「先抢后续」：抢覆盖「无主 / 别人过期 / 我自己过期」，续只覆盖
-     * 「我持有且未过期」。只续不抢的话，我上一次崩溃留下的过期租约永远续不上。
+     * <p>返回的凭据**不会为 {@code null}**：没抢到时 {@link Lease#held()} 为 {@code false}，
+     * 调用方按「本拍早退」处理。这样调用方可以用 try-with-resources 包住业务体，
+     * 让「让出」不依赖每个分支都记得写 release。
      *
-     * @return {@code true} 表示本拍由我跑；{@code false} 表示别的实例持有，调用方应整拍早退
+     * <p><b>抢不到不是错误。</b>多副本的常态就是「一半的拍次不由我跑」，因此这里只记
+     * debug，不打 WARN。
+     *
+     * <p>取不到数据库时间时也按「抢不到」处理：此时既不能判断是否过期、也不能写到期时刻，
+     * 唯一的正确选择是这一拍不跑（下一拍再试）。
      */
-    public boolean tryAcquire(String channel) {
+    public Lease acquire(String channel) {
         if (!rowsEnsured) {
             ensureRowsQuietly("first tick");
         }
-        long now = clock.millis();
-        long expires = now + ttl(channel).toMillis();
-        if (repository.acquire(channel, instanceId, now, expires) == 1) {
-            held.add(channel);
-            log.debug("acquired scheduler lease {} (until {})", channel, expires);
-            return true;
+        Duration ttl = ttl(channel);
+        long now;
+        try {
+            now = dbClock.nowMillis();
+        } catch (RuntimeException exception) {
+            log.warn("cannot read database time, skip {} this round: {}", channel, exception.getMessage());
+            return new Lease(channel, null, ttl);
         }
-        if (repository.renew(channel, instanceId, now, expires) == 1) {
-            return true;
+        // 每次执行一个 run：这是 I2 的全部内容。同机两个执行体拿到两个不同的 owner，
+        // 于是「owner = :me 且未过期」对其中只有一个成立
+        String owner = instanceId + "#" + ShortRun.next(runSequence);
+        long expires = now + ttl.toMillis();
+        int rows;
+        try {
+            rows = repository.acquire(channel, owner, now, expires);
+        } catch (RuntimeException exception) {
+            log.error("cannot acquire scheduler lease {}: {}", channel, exception.getMessage());
+            return new Lease(channel, null, ttl);
         }
-        return false;
+        if (rows != 1) {
+            return new Lease(channel, null, ttl);
+        }
+        held.put(channel, owner);
+        Lease lease = new Lease(channel, owner, ttl);
+        lease.startHeartbeat();
+        log.debug("acquired scheduler lease {} for {} (until {})", channel, owner, expires);
+        return lease;
     }
 
     /**
@@ -195,7 +254,13 @@ public class SchedulerLease {
         return interval.compareTo(MIN_TTL) < 0 ? MIN_TTL : interval;
     }
 
-    /** 本实例标识，落进批次表的 {@code claim_owner}，排查时能认出是哪台机器卡住的。 */
+    /**
+     * 本实例标识，落进批次表的 {@code claim_owner}，排查时能认出是哪台机器卡住的。
+     *
+     * <p>这里刻意**不带 {@code #run}**：{@code claim_owner} 回答「哪台机器的哪次提交」，
+     * 而「是不是同一代」由 {@code claim_attempt} 判定（fencing）。租约的 owner 才需要
+     * 每次执行唯一，因为它的续租是 `owner = :me` 直接当条件。
+     */
     public String instanceId() {
         return instanceId;
     }
@@ -205,31 +270,27 @@ public class SchedulerLease {
         return CHANNELS;
     }
 
-    /** 停机让出一个通道。抢不到或已易主时什么也不做（{@code release} 的条件自带这条）。 */
-    public void release(String channel) {
-        int rows = repository.release(channel, instanceId, clock.millis());
-        held.remove(channel);
-        if (rows == 1) {
-            log.info("released scheduler lease {}", channel);
-        }
-    }
-
     /**
      * 停机时让出全部租约，让滚动发布不空窗。
      *
      * <p><b>强杀时这里不会执行</b>（{@code kill -9} / OOMKilled / 节点宕机），
-     * 接管就要等一个 TTL：dispatch 60 秒、scan 3 分钟、lineage 1 小时。
-     * 那是时延，不是重复执行——正确性由 CAS 兜住。
+     * 接管就要等一个 TTL：dispatch 30 秒、scan 3 分钟、lineage 1 小时。
+     * 那是时延，不是重复执行——到期之后接管拿到的是 fence + 1 的新一代。
      */
     @PreDestroy
     void releaseAll() {
-        for (String channel : Set.copyOf(held)) {
+        for (Map.Entry<String, String> entry : Map.copyOf(held).entrySet()) {
             try {
-                release(channel);
+                repository.release(entry.getKey(), entry.getValue(), dbClock.nowMillisOrLocal());
+                held.remove(entry.getKey());
             } catch (RuntimeException exception) {
                 // 停机路径里抛异常会被 Spring 记成「bean 销毁失败」，但它不该影响退出
-                log.warn("cannot release scheduler lease {} on shutdown: {}", channel, exception.getMessage());
+                log.warn("cannot release scheduler lease {} on shutdown: {}",
+                        entry.getKey(), exception.getMessage());
             }
+        }
+        if (heartbeatPool != null) {
+            heartbeatPool.shutdownNow();
         }
     }
 
@@ -238,8 +299,9 @@ public class SchedulerLease {
      *
      * <p>按节拍派生而不是单独一个配置键：两个数必须同步，而「改了节拍忘了改 TTL」
      * 的表现是「每拍都换人」——不报错，只是白跑。派生之后没有漂移的余地。
+     * 心跳间隔取 {@code TTL / 3}，因此「一次 GC 停顿 + 一次网络抖动」仍有余量。
      */
-    private Duration ttl(String channel) {
+    Duration ttl(String channel) {
         if (CHANNEL_LINEAGE.equals(channel)) {
             return LINEAGE_TTL;
         }
@@ -250,10 +312,24 @@ public class SchedulerLease {
             case CHANNEL_SENSITIVITY_SCAN -> properties.getSensitivity().getSchedule().getTick();
             case CHANNEL_SENSITIVITY_DISPATCH ->
                     properties.getSensitivity().getSchedule().getDispatchInterval();
+            // outbox 投递与优化提交同一量级：它决定「事件落库后多久被送出去」，
+            // 也是「一条 NEW 记录最晚多久被看见」的上限
+            case CHANNEL_OUTBOX -> properties.getOptimization().getDispatchInterval();
             default -> properties.getOptimization().getDispatchInterval();
         };
         Duration threeTicks = interval.multipliedBy(3);
         return threeTicks.compareTo(MIN_TTL) < 0 ? MIN_TTL : threeTicks;
+    }
+
+    private synchronized ScheduledExecutorService heartbeatPool() {
+        if (heartbeatPool == null) {
+            heartbeatPool = Executors.newScheduledThreadPool(2, runnable -> {
+                Thread thread = new Thread(runnable, "scheduler-lease-heartbeat");
+                thread.setDaemon(true);
+                return thread;
+            });
+        }
+        return heartbeatPool;
     }
 
     /**
@@ -274,5 +350,148 @@ public class SchedulerLease {
             }
         }
         return host + "/" + ProcessHandle.current().pid();
+    }
+
+    /**
+     * 一次执行的租约凭据。
+     *
+     * <p>用凭据而不是「通道 → 布尔」的原因：同一个通道在同一台机器上可能同时有两个
+     * 执行体（线程池重叠、手动触发与定时触发撞车），它们必须拿到**不同的** owner，
+     * 否则两个都续租成功、两个都往下跑。
+     *
+     * <p>正常路径用 try-with-resources：
+     * <pre>{@code
+     * try (SchedulerLease.Lease scope = lease.acquire(SchedulerLease.CHANNEL_SCAN)) {
+     *     if (!scope.held()) {
+     *         return;
+     *     }
+     *     for (X x : due) {
+     *         if (scope.lost()) {
+     *             break;   // 已失去租约：不再写任何结果
+     *         }
+     *         ...
+     *     }
+     * }
+     * }</pre>
+     */
+    public final class Lease implements AutoCloseable {
+
+        private final String channel;
+        /** 本次执行的 owner；{@code null} 表示没抢到。 */
+        private final String owner;
+        private final Duration ttl;
+        private final AtomicBoolean lost = new AtomicBoolean();
+        private ScheduledFuture<?> heartbeat;
+
+        private Lease(String channel, String owner, Duration ttl) {
+            this.channel = channel;
+            this.owner = owner;
+            this.ttl = ttl;
+        }
+
+        public String channel() {
+            return channel;
+        }
+
+        /** 本次执行的 owner（{@code hostname/pid#run}）；没抢到时为 {@code null}。 */
+        public String owner() {
+            return owner;
+        }
+
+        /** 是否拿到了租约。{@code false} 时调用方应整拍早退，并把它当成常态。 */
+        public boolean held() {
+            return owner != null;
+        }
+
+        /**
+         * 是否已经失去租约。
+         *
+         * <p>只有「心跳续租返回 0 行」会把它置真——网络抖动/数据库短暂不可用**不会**，
+         * 那种情况下的正确处置是「再试一次」，而不是把一个还在跑的批次判成失败。
+         *
+         * <p>业务循环要逐项检查它：`lost` 之后再写结果就是「旧代覆盖新代」，
+         * 而那正是 fencing 存在的理由。它挡不住<b>已经发生</b>的外部副作用，
+         * 那由第三层（outbox / 确定性命名）兜。
+         */
+        public boolean lost() {
+            return lost.get();
+        }
+
+        /** 心跳间隔：{@code TTL / 3}，且不低于 2 秒（{@code MIN_HEARTBEAT_MILLIS}）。 */
+        long heartbeatMillis() {
+            return Math.max(MIN_HEARTBEAT_MILLIS, ttl.toMillis() / 3);
+        }
+
+        private void startHeartbeat() {
+            long interval = heartbeatMillis();
+            heartbeat = heartbeatPool().scheduleAtFixedRate(this::beat, interval, interval,
+                    TimeUnit.MILLISECONDS);
+        }
+
+        /**
+         * 续租一次。返回 0 行 = 我已经不是持有者。
+         *
+         * <p><b>不重试</b>：重试只是在确认自己已经出局；真正的恢复路径是下一次执行重新 acquire。
+         */
+        private void beat() {
+            if (lost.get() || owner == null) {
+                return;
+            }
+            try {
+                long now = dbClock.nowMillis();
+                int rows = repository.renew(channel, owner, now, now + ttl.toMillis());
+                if (rows != 1) {
+                    lost.set(true);
+                    cancelHeartbeat();
+                    log.warn("scheduler lease {} was taken over (my owner {}), this round stops writing",
+                            channel, owner);
+                }
+            } catch (RuntimeException exception) {
+                // 数据库抖动不置 lost：真正的判据是「下一次成功的续租返回 0 行」。
+                // 这里若直接放弃，一次网络瞬断就会让一整拍白跑
+                log.warn("cannot renew scheduler lease {} for {}: {}", channel, owner, exception.getMessage());
+            }
+        }
+
+        private void cancelHeartbeat() {
+            ScheduledFuture<?> future = heartbeat;
+            if (future != null) {
+                future.cancel(false);
+            }
+        }
+
+        /**
+         * 让出：{@code expires_at = 0}（等价于「立刻可被抢」），不删行。
+         *
+         * <p><b>删行会让 fence 归零</b>：新一代又从 1 开始，旧代手里的 token 恰好对得上；
+         * 而且删行会和并发的 acquire 抢主键。置 0 就够。
+         */
+        @Override
+        public void close() {
+            cancelHeartbeat();
+            if (owner == null) {
+                return;
+            }
+            held.remove(channel, owner);
+            try {
+                repository.release(channel, owner, dbClock.nowMillisOrLocal());
+            } catch (RuntimeException exception) {
+                // 让不出只是「等一个 TTL」，不影响正确性；但要在日志里留痕，
+                // 否则「为什么这个通道每拍都换人」只能靠猜
+                log.warn("cannot release scheduler lease {} ({}): {}", channel, owner, exception.getMessage());
+            }
+        }
+    }
+
+    /** 每次执行的短 run id：8 位足够（只在同机同进程内区分并发执行体），且撑得住 128 的长度上限。 */
+    private static final class ShortRun {
+
+        private ShortRun() {
+        }
+
+        static String next(AtomicInteger sequence) {
+            return Integer.toHexString(sequence.incrementAndGet() & 0xFFFF)
+                    + Long.toHexString(System.nanoTime() & 0xFFF);
+        }
     }
 }

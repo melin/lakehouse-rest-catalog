@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import io.github.melin.lakehouse.rest.domain.entity.OptimizationJobEntity;
+import io.github.melin.lakehouse.rest.domain.entity.SchedulerLeaseEntity;
 import io.github.melin.lakehouse.rest.domain.entity.TableEntity;
 import io.github.melin.lakehouse.rest.domain.entity.TableOptimizationEntity;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
@@ -38,6 +39,7 @@ import io.github.melin.lakehouse.rest.service.submit.OptimizationJobSubmitter.Jo
 import io.github.melin.lakehouse.rest.service.submit.OptimizationJobSubmitter.SubmissionRequest;
 import io.github.melin.lakehouse.rest.service.submit.OptimizationJobSubmitter.Submitted;
 import io.github.melin.lakehouse.rest.support.OptimizationStatus.Job;
+import io.github.melin.lakehouse.rest.support.DatabaseClock;
 import io.github.melin.lakehouse.rest.support.Paging;
 import java.net.URI;
 import java.util.ArrayList;
@@ -144,6 +146,8 @@ class OptimizationApiTests {
     private SchedulerLease lease;
     @Autowired
     private SchedulerLeaseRepository leaseRepository;
+    @Autowired
+    private DatabaseClock dbClock;
     @Autowired
     private AuditEventRepository auditEventRepository;
 
@@ -823,6 +827,71 @@ class OptimizationApiTests {
         clearActiveJobs();
     }
 
+    /**
+     * fence 传下去了：清单里带着代数，旧代的逐表上报被拒。
+     *
+     * <p>这是 fencing 的最后一段。前两段（通道租约、库内 CAS）只管网关自己的写；
+     * 执行侧的上报是外部写入，如果它被回收后还在跑，它的「SUCCESS」会把新一代
+     * 正在跑的表判成已成功——新一代于是跳过这张表，而事实上它从没跑过。
+     */
+    @Test
+    @Order(15)
+    void staleReportIsRejectedByFence() throws Exception {
+        StubSubmitter.INSTANCE.reset();
+        clearActiveJobs();
+
+        String jobId = json(201, "POST", runPath(DB, TABLE), "{\"actions\":[\"compact\"]}")
+                .get("id").asString();
+        int fence = jobService.claimForSubmission(jobId);
+        assertTrue(fence > 0, "PENDING 批次应当能抢到");
+        String token = job(jobId).get("callbackToken").asString();
+
+        // 清单把代数交给执行侧（与 Job 注解同一个值）
+        assertEquals(fence, json(200, "GET", M + "/jobs/" + jobId + "/submission", null, token)
+                .get("fence").asInt(), "执行清单要带上本次提交的代数");
+
+        // 模拟别的实例接管：代数 +1，于是这一代成了旧代
+        OptimizationJobEntity entity = jobRepository.findById(jobId).orElseThrow();
+        entity.setClaimAttempt(fence + 1);
+        jobRepository.save(entity);
+
+        String itemId = itemsOf(jobId).get(0).get("id").asString();
+        json(409, "POST", M + "/jobs/" + jobId + "/items/" + itemId,
+                "{\"status\":\"SUCCESS\",\"metrics\":{},\"fence\":" + fence + "}", token);
+        assertEquals("PENDING", itemRepository.findById(itemId).orElseThrow().getStatus(),
+                "旧代的上报不能改写明细");
+
+        // 当前这一代照常写入
+        json(204, "POST", M + "/jobs/" + jobId + "/items/" + itemId,
+                "{\"status\":\"SUCCESS\",\"metrics\":{},\"fence\":" + (fence + 1) + "}", token);
+        assertEquals("SUCCESS", itemRepository.findById(itemId).orElseThrow().getStatus());
+        clearActiveJobs();
+    }
+
+    /**
+     * 不带 fence 的上报照旧收下（滚动发布的降级路径）。
+     *
+     * <p>严拒会让「新服务端 + 旧镜像」的整个发布窗口里所有批次失败——而旧镜像的行为
+     * 本来就是对的（它不认 fence，但那时也只有一代在跑）。
+     */
+    @Test
+    @Order(16)
+    void reportWithoutFenceIsAccepted() throws Exception {
+        StubSubmitter.INSTANCE.reset();
+        clearActiveJobs();
+
+        String jobId = json(201, "POST", runPath(DB, TABLE), "{\"actions\":[\"compact\"]}")
+                .get("id").asString();
+        jobService.claimForSubmission(jobId);
+        String token = job(jobId).get("callbackToken").asString();
+        String itemId = itemsOf(jobId).get(0).get("id").asString();
+        // 旧镜像的上报体里没有 fence 字段
+        json(204, "POST", M + "/jobs/" + jobId + "/items/" + itemId,
+                "{\"status\":\"SUCCESS\",\"metrics\":{}}", token);
+        assertEquals("SUCCESS", itemRepository.findById(itemId).orElseThrow().getStatus());
+        clearActiveJobs();
+    }
+
     /** 反复中断的提交不再无限重投：代数封顶之后直接判失败，原因写清楚。 */
     @Test
     @Order(13)
@@ -868,29 +937,63 @@ class OptimizationApiTests {
 
         // 先把这一行逼回「没人持有」。租约是**全局共享行**，而 H2 内存库
         // （`jdbc:h2:mem:paimon;DB_CLOSE_DELAY=-1`）在同一个 JVM 的测试类之间共享：
-        // 另一个上下文里真开着的调度节拍跑过一拍 `optimization.scan` 之后**并不释放**，
-        // 靠 TTL 过期（= scan-interval，默认 1 分钟）。于是下面那条 assertTrue 会按
-        // 「谁先跑、跑了多久」偶发红——单跑这个类是绿的，全量跑二十多分钟才撞得上，
-        // 而且报的是「expected true but was false」，看不出是租约被别人举着。
-        // 本方法 @Transactional，这一改随用例回滚，不会影响别的用例。
+        // 另一个上下文里真开着的调度节拍可能正举着它。本方法 @Transactional，
+        // 这一改随用例回滚，不会影响别的用例。
         leaseRepository.findById(SchedulerLease.CHANNEL_SCAN).ifPresent(row -> {
             row.setExpiresAt(0L);
             row.setLeaseOwner(null);
             leaseRepository.saveAndFlush(row);
         });
+        long fenceBefore = leaseRepository.findById(SchedulerLease.CHANNEL_SCAN)
+                .map(SchedulerLeaseEntity::getFencingToken).orElse(0L);
+        long jvmNow = System.currentTimeMillis();
 
-        assertTrue(lease.tryAcquire(SchedulerLease.CHANNEL_SCAN));
-        long now = System.currentTimeMillis();
-        assertEquals(0, leaseRepository.acquire(SchedulerLease.CHANNEL_SCAN, "other-instance/1",
-                        now, now + 60_000), "别人持有且未过期时抢不到");
+        try (SchedulerLease.Lease first = lease.acquire(SchedulerLease.CHANNEL_SCAN)) {
+            assertTrue(first.held(), "无主租约应当抢得到");
+            // I2：owner 必须带「每次执行唯一」的 run 段，否则同机两个执行体都满足
+            // `owner = :me`，两条续租都成功、互斥形同虚设
+            assertNotNull(first.owner());
+            assertTrue(first.owner().contains("#"), "owner 要带 run 段：" + first.owner());
+            assertEquals(fenceBefore + 1, fencingToken(), "抢到一次应当让 fence 恰好 +1");
 
-        lease.release(SchedulerLease.CHANNEL_SCAN);
+            // I1：时间来自数据库，因此与 JVM 时钟同量级、但不是 JVM 算出来的
+            long dbNow = dbClock.nowMillis();
+            assertTrue(Math.abs(dbNow - jvmNow) < 60_000,
+                    "数据库时间与 JVM 时钟应当同量级（H2 与测试同机）：" + dbNow);
+
+            // 同一通道的第二个执行体（同机并发 / 线程池重叠）必须抢不到：
+            // 它拿到的是另一个 owner，acquire 的条件 `expires_at <= now` 不成立
+            try (SchedulerLease.Lease second = lease.acquire(SchedulerLease.CHANNEL_SCAN)) {
+                assertFalse(second.held(), "同一通道同一时刻只能有一个执行体");
+                assertNull(second.owner());
+            }
+            long now = dbNow;
+            assertEquals(0, leaseRepository.acquire(SchedulerLease.CHANNEL_SCAN, "other-instance/1",
+                    now, now + 60_000), "别人持有且未过期时抢不到");
+        }
+
+        // 让出（expires_at = 0）之后别人立刻能接手，且 fence 再 +1（易主才 +1）
+        long now = dbClock.nowMillis();
         assertEquals(1, leaseRepository.acquire(SchedulerLease.CHANNEL_SCAN, "other-instance/1",
-                        now, now + 60_000), "让出之后别人立刻能接手");
+                now, now + 60_000), "让出之后别人立刻能接手");
+        assertEquals(fenceBefore + 2, fencingToken(), "易主一次也只 +1（续租不动它）");
 
-        // 换回本实例，保持夹具干净
+        // 续租是同 owner 的 CAS：它不该改 fence
+        assertEquals(1, leaseRepository.renew(SchedulerLease.CHANNEL_SCAN, "other-instance/1",
+                now, now + 60_000));
+        assertEquals(fenceBefore + 2, fencingToken(), "续租不能动 fence");
+
         leaseRepository.release(SchedulerLease.CHANNEL_SCAN, "other-instance/1", now);
-        assertTrue(lease.tryAcquire(SchedulerLease.CHANNEL_SCAN));
+        try (SchedulerLease.Lease again = lease.acquire(SchedulerLease.CHANNEL_SCAN)) {
+            assertTrue(again.held(), "别的执行体让出之后本实例能接手");
+        }
+    }
+
+    /** 当前 {@code optimization.scan} 那一行的代数。 */
+    private long fencingToken() {
+        return leaseRepository.findById(SchedulerLease.CHANNEL_SCAN)
+                .map(SchedulerLeaseEntity::getFencingToken)
+                .orElse(-1L);
     }
 
     // ------------------------------------------------------------------ 3. Lance（第三个格式面）

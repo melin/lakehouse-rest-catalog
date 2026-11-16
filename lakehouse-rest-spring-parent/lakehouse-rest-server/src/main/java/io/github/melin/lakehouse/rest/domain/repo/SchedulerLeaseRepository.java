@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 这种依赖求值顺序的写法迟早被人改错。两条语句各自只有一个条件，读起来就是它的语义。
  *
  * <p><b>每条语句自带 {@code @Transactional}，不能省。</b>调用方是 {@code @Scheduled} 节拍
- * （{@code SchedulerLease#tryAcquire}）与 {@code @PreDestroy}（{@code releaseAll}），这两个
+ * （{@code SchedulerLease#acquire}）与 {@code Lease#close} / {@code @PreDestroy}（{@code releaseAll}），这几个
  * 上下文里都没有事务，而 {@code @Modifying} 的 JPQL 必须在活动事务里执行，否则抛
  * {@code "No EntityManager with actual transaction available"}——每拍一条 ERROR 刷日志、
  * 且租约永远抢不到，多副本退化成「每台都跑」。也不该指望在调用方补：{@code releaseAll}
@@ -54,7 +54,11 @@ public interface SchedulerLeaseRepository extends JpaRepository<SchedulerLeaseEn
               @Param("now") long now, @Param("expires") long expires);
 
     /**
-     * 停机让出：把到期时刻置 0，下一个节拍任何人一拍就能抢到。
+     * 让出：把到期时刻置 0，下一次执行（任何实例）一拍就能抢到。
+     *
+     * <p>两条路径共用它：执行结束（{@code Lease#close}）与停机（{@code releaseAll}）。
+     * 执行结束就让出是本项目的一个刻意选择——租约按「一次执行」持有，而不是按通道常驻；
+     * 常驻持有者 + 固定 owner 恰好就是「同机并发也都能续租成功」那个 bug 的形状。
      *
      * <p>只认自己的租约（{@code lease_owner = :me}）——已经易主的话这次调用应当什么也不做，
      * 否则就是「旧持有者把新持有者的租约撕了」。
