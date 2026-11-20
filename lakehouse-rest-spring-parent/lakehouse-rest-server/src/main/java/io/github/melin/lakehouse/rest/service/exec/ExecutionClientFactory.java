@@ -20,13 +20,13 @@ import org.springframework.stereotype.Component;
 /**
  * 按 catalog 取一个 fabric8 客户端：**缓存的、可关闭的、绝不回落到默认配置的**。
  *
- * <p><b>为什么缓存。</b>{@code KubernetesClient} 是重对象：内置 OkHttp 的连接池与 dispatcher
- * 线程、Watch 的线程池。每批新建一个，跑一夜之后线程数与 fd 都会涨上去，
+ * <p><b>为什么缓存。</b>{@code KubernetesClient} 是重对象：内置 HTTP 客户端的连接池与
+ * dispatcher 线程（fabric8 8 起默认是 vert.x 5，7.x 是 OkHttp）、Watch 的线程池。每批新建一个，跑一夜之后线程数与 fd 都会涨上去，
  * 而现象是「服务端越来越慢」，很难联想到提交器。缓存键是 catalogId，
  * 值是「客户端 + 构造它时的 configHash」——配置变了自然换一个（不用等下一个人报 bug）。
  *
  * <p><b>为什么必须 close。</b>淘汰与配置变更时都要关掉旧客户端。不关的泄漏是**安静的**：
- * 每个旧客户端留下几个空闲的 OkHttp 线程，只有在 jstack 里才看得见。
+ * 每个旧客户端留下几个空闲的 HTTP 客户端线程，只有在 jstack 里才看得见。
  * {@link #evictOverflow()} 与 {@link #invalidate(String)} 是唯一两处移除点，都调 close。
  *
  * <p><b>绝不允许「配置不全就回落到默认」。</b>fabric8 的老习惯是

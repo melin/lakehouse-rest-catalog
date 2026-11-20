@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fabric8.kubernetes.api.model.batch.v1.Job;
+import io.fabric8.kubernetes.client.utils.Serialization;
 import io.github.melin.lakehouse.rest.service.exec.ResolvedCluster;
 import io.github.melin.lakehouse.rest.service.submit.OptimizerJob;
 import io.github.melin.lakehouse.rest.support.ClusterType;
@@ -111,6 +112,26 @@ class OptimizerJobTests {
                 "清理延迟必须大于批次超时（3600），否则成功会被记成超时");
         assertEquals("Never", job.getSpec().getTemplate().getSpec().getRestartPolicy());
         assertEquals("paimon-optimize-job-6", job.getMetadata().getName());
+    }
+
+    /**
+     * fabric8 8 起客户端与模型都用 Jackson 3（tools.jackson），但 Boot 4.1.2 的 BOM 把它
+     * 从 fabric8 声明的 3.2.3 管到 3.1.7。这条用例真正走一次 Job 的序列化与反序列化：
+     * 版本被向下管理时若踩到 3.2 才有的 API，这里会得到 NoSuchMethodError，而不是等到
+     * 提交 Job 时才在 k8s 集群上报一个看不懂的 400。
+     */
+    @Test
+    void builtJobSurvivesFabric8Serialization() {
+        Job job = OptimizerJob.build("job-7", cluster(CALLBACK_BASE, "data-plane-token"), "tk");
+
+        String json = Serialization.asJson(job);
+        assertTrue(json.contains("\"kind\""), "Job 报文应当带上 kind，实际：" + json);
+
+        Job restored = Serialization.unmarshal(json, Job.class);
+        assertEquals("Job", restored.getKind());
+        assertEquals("paimon-optimize-job-7", restored.getMetadata().getName());
+        assertEquals("job-7", argValue(args(restored), "job-id"));
+        assertEquals("data-plane-token", argValue(args(restored), "catalog-token"));
     }
 
     /** 超时配得很大（例如一天）时，清理延迟要跟着变大，而不是停在 1 小时。 */

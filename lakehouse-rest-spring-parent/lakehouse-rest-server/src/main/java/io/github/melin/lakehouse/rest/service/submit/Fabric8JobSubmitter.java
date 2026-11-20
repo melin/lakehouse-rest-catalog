@@ -23,7 +23,7 @@ import org.springframework.stereotype.Component;
  * 按 kubeconfig 或令牌回调建客户端、序列化 Job 报文、把 409/404/401 翻成有意义的异常。
  *
  * <p><b>客户端从 {@link ExecutionClientFactory} 拿，绝不自己 new。</b>那里做了三件本类
- * 不该重复的事：按 catalog 缓存（一个客户端 = 一组 OkHttp 线程 + 连接池）、
+ * 不该重复的事：按 catalog 缓存（一个客户端 = 一组 HTTP 客户端线程 + 连接池）、
  * 配置变更时关掉旧的、以及断言客户端真的指向配置的 apiserver（防
  * {@code autoConfigure} 静默回落到服务端自己所在的集群）。**因此本类不 close 客户端**——
  * 它属于缓存，不属于某一次调用。
