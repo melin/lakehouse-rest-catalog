@@ -2430,13 +2430,6 @@ check("血缘的六个端点在服务端都有实现",
           '@GetMapping("/tables")', '@GetMapping("/columns")', '@GetMapping("/column-edges")')),
       "前端加了端点、服务端没实现时，页签里只有一句「加载失败」")
 
-# 图的 ETag 只随边表变化，绝大多数请求该命中 304。控制器处理条件请求（不在服务层）：
-# 要不要短路是 HTTP 语义，与「图怎么算」无关。
-check("图端点处理 If-None-Match：命中回 304，且允许缓存但每次验证",
-      "If-None-Match" in lineage_controller and "NOT_MODIFIED" in lineage_controller
-      and "noCache()" in lineage_controller,
-      "写成 no-store 会让每次切页签都重新序列化整张图")
-
 # 边表是状态、run 是事件：表被删时由事件监听器级联删边，否则图上会留下一堆
 # 打不开的节点，而且永远清不掉（清理任务只清 run）。
 lineage_listener = read(LINEAGE_LISTENER)

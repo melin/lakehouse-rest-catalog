@@ -56,10 +56,12 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -153,14 +155,50 @@ public class LineageService {
             validate(report);
             // 先判权再看幂等：重复上报一条自己都无权声明的 run，回 200 等于确认了它的内容
             requirePermission(report);
-            if (runRepository.existsByRunId(report.runId())) {
+            LineageRunEntity existing = runRepository.findByRunId(report.runId()).orElse(null);
+            if (existing != null) {
+                // 同 runId 内容不同 = UUID 撞车（客户端 bug），必须是 409 而不是静默 200。
+                // 判据是 run 的确定性字段；时间由服务端在缺省时补 now、principal 由令牌解析，
+                // 两者在合法重试里都可能变，故刻意不纳入（设计稿 §6.3）。
+                if (!sameContent(existing, report)) {
+                    throw ApiException.conflict("runId " + report.runId()
+                            + " was already reported with different content (UUID collision?)");
+                }
                 deduplicated++;
                 continue;
             }
-            truncated += store(report);
+            try {
+                truncated += store(report);
+            } catch (DataIntegrityViolationException race) {
+                // 并发：另一请求刚插入同一 runId。IDENTITY 生成下 save 即 INSERT，违反唯一键
+                // 会把当前事务标记 rollback-only，同一事务内重读并不安全；转成 409 让上报器
+                // 重发整批——重发走上面的 findByRunId 幂等路径即可（§6.4 的上报器本就重试）。
+                throw ApiException.conflict("runId " + report.runId()
+                        + " was ingested concurrently; resend the batch");
+            }
             accepted++;
         }
         return new IngestResult(accepted, deduplicated, truncated);
+    }
+
+    /**
+     * 同 runId 的两份上报是否是同一条 run（§6.3 的 409 判据）。
+     *
+     * <p>只比 run 实体承载的确定性字段：目标表串、SQL 摘要、引擎与语句类型。
+     * {@code startedAt}/{@code finishedAt} 在报文缺省时由服务端用 now 补，{@code principal}
+     * 由令牌解析——合法重试里都可能不同，纳入会把重试误判成 UUID 撞车。
+     */
+    private boolean sameContent(LineageRunEntity existing, RunReport report) {
+        return Objects.equals(existing.getTargetRefs(), targetRefs(report))
+                && Objects.equals(existing.getSqlHash(), blankToNull(report.sqlHash()))
+                && Objects.equals(existing.getEngine(), report.engine())
+                && Objects.equals(existing.getEngineVersion(), report.engineVersion())
+                && Objects.equals(existing.getStatementType(), report.statementType())
+                && Objects.equals(existing.getWriteMode(), report.writeMode() == null
+                        ? defaultWriteMode(report.statementType()) : report.writeMode())
+                && Objects.equals(existing.getMode(), report.mode() == null ? "BATCH" : report.mode())
+                && Objects.equals(existing.getAttributes(),
+                        report.attributes() == null ? Map.of() : Map.copyOf(report.attributes()));
     }
 
     private void validate(RunReport report) {
@@ -236,6 +274,24 @@ public class LineageService {
         }
         for (TargetReport target : report.targets()) {
             requireTable(target.table(), Access.UPDATE, "claim to write a table in lineage");
+            // 列级源也落在图上（storeColumnEdges 用的就是这里的 table），必须与顶层
+            // sources[] 同样判 DESCRIBE。只查顶层就能绕过：sources:[] + 列级源填无权表，
+            // 服务端照样把那条列边写进图（§6.5）。
+            if (target.columns() != null) {
+                for (ColumnReport column : target.columns()) {
+                    if (column.sources() == null) {
+                        continue;
+                    }
+                    for (ColumnSource source : column.sources()) {
+                        String ref = source.table();
+                        if (ref == null || ref.isEmpty()) {
+                            continue; // 常量列的空 source 占位
+                        }
+                        requireTable(ref, Access.DESCRIBE,
+                                "claim to read a table in a column-level lineage mapping");
+                    }
+                }
+            }
         }
         if (report.sources() != null) {
             for (SourceReport source : report.sources()) {
@@ -515,8 +571,10 @@ public class LineageService {
         }
     }
 
-    /** 一次图查询的结果：默认形状、紧凑形状与 ETag（控制器按 {@code compact} 选一个）。 */
-    public record GraphPayload(TableGraph full, CompactGraph compact, String etag) {
+    /**
+     * 一次图查询的结果：默认形状与紧凑形状（控制器按 {@code compact} 选一个）。
+     */
+    public record GraphPayload(TableGraph full, CompactGraph compact) {
     }
 
     /**
@@ -602,23 +660,17 @@ public class LineageService {
         }
 
         List<TableNode> nodes = new ArrayList<>(visited.size());
-        long maxLastSeen = 0;
         for (String nodeRef : visited) {
             NodeMeta info = meta.getOrDefault(nodeRef, NodeMeta.external());
             boolean more = !nodeRef.equals(root)
                     && (moreUpstream.contains(nodeRef) || moreDownstream.contains(nodeRef));
             nodes.add(new TableNode(nodeRef, info.objectType(), info.format(), info.stale(), more));
         }
-        for (LineageTableEdgeEntity edge : ordered) {
-            maxLastSeen = Math.max(maxLastSeen, nullToZero(edge.getLastSeen()));
-        }
 
         Budget budget = new Budget(budgetCounts[0], budgetCounts[1], visited.size(), truncated);
         TableGraph full = new TableGraph(root, nodes, tableEdges, budget, truncated);
         CompactGraph compact = compact(full);
-        String etag = "\"" + Digests.sha256Hex(Long.toString(maxLastSeen), Integer.toString(nodes.size()),
-                Integer.toString(tableEdges.size())).substring(0, 16) + "\"";
-        return new GraphPayload(full, compact, etag);
+        return new GraphPayload(full, compact);
     }
 
     private String requireRoot(String ref) {
@@ -970,12 +1022,15 @@ public class LineageService {
      * 运行历史（§8.3）。按 {@code finished_at} 倒序，游标是 {@code (finishedAt, id)} 的复合值。
      *
      * <p>{@code ref} 用 {@code like '%|ref|%'} 过滤：{@code target_refs} 存成竖线包夹的形式，
-     * 因此不会出现 {@code t1} 命中 {@code t10} 的子串误配。
+     * 因此不会出现 {@code t1} 命中 {@code t10} 的子串误配。{@code ref} 本身按 LIKE 字面值
+     * 转义（{@code _} / {@code %} / {@code \}）：表名里的下划线是普通字符，不加转义会把
+     * {@code order_daily} 当通配符，命中 {@code orderXdaily}。
      */
     @Transactional(readOnly = true)
     public RunList runs(String ref, String engine, Long since, Integer limit, String cursor) {
         int size = limit == null || limit <= 0 ? 50 : Math.min(limit, MAX_RUN_PAGE);
-        String needle = ref == null || ref.isBlank() ? null : REF_SEPARATOR + ref.trim() + REF_SEPARATOR;
+        String needle = ref == null || ref.isBlank() ? null
+                : REF_SEPARATOR + escapeLike(ref.trim()) + REF_SEPARATOR;
         Cursor parsed = Cursor.parse(cursor);
 
         Specification<LineageRunEntity> spec = (root, query, cb) -> {
@@ -984,7 +1039,7 @@ public class LineageService {
                 predicates.add(cb.equal(root.get("engine"), engine.trim()));
             }
             if (needle != null) {
-                predicates.add(cb.like(root.get("targetRefs"), "%" + needle + "%"));
+                predicates.add(cb.like(root.get("targetRefs"), "%" + needle + "%", '\\'));
             }
             if (since != null) {
                 predicates.add(cb.greaterThanOrEqualTo(root.get("finishedAt"), since));
@@ -1011,6 +1066,14 @@ public class LineageService {
             summaries.add(summary(run));
         }
         return new RunList(summaries, next);
+    }
+
+    /**
+     * 把 {@code ref} 里的 LIKE 元字符转义成字面值（配合 {@code cb.like(..., '\\')}）。
+     * 顺序要紧：先转义反斜杠自身，再处理 {@code _} / {@code %}。
+     */
+    private static String escapeLike(String value) {
+        return value.replace("\\", "\\\\").replace("_", "\\_").replace("%", "\\%");
     }
 
     /** 一条 run 的明细：{@code sqlText} 只在详情里出现（§8.3）。 */

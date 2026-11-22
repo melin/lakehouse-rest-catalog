@@ -187,7 +187,7 @@ class LineageApiTests {
 
     @Test
     @Order(8)
-    void compactShapeAndEtag() throws Exception {
+    void compactShape() throws Exception {
         MvcResult first = mockMvc.perform(get(M + "/tables")
                 .param("ref", "paimon.dw.t3")
                 .param("direction", "both")
@@ -203,20 +203,6 @@ class LineageApiTests {
         JsonNode edge = body.get("e").get(0);
         assertEquals("SPARK", edge.get(4).asString());
         assertEquals(2, edge.get(7).asInt(), "columnCount 在最后一位");
-
-        String etag = first.getResponse().getHeader("ETag");
-        assertNotNull(etag);
-        // 条件请求：同一份图的 ETag 命中就回 304，省掉整份序列化。
-        // 参数必须与第一次**逐字相同**——ETag 是对这一份图的摘要，
-        // 换了 direction 就是另一张图（边数不同），命中不了是正确行为
-        MvcResult second = mockMvc.perform(get(M + "/tables")
-                .param("ref", "paimon.dw.t3")
-                .param("direction", "both")
-                .param("compact", "1")
-                .param("columnCount", "1")
-                .header("If-None-Match", etag)).andReturn();
-        assertEquals(304, second.getResponse().getStatus());
-        assertEquals(etag, second.getResponse().getHeader("ETag"));
     }
 
     @Test
@@ -317,6 +303,39 @@ class LineageApiTests {
             tooMany.append("paimon.dw.t").append(i);
         }
         json(400, "GET", M + "/column-edges?refs=" + tooMany, null);
+    }
+
+    @Test
+    @Order(13)
+    void sameRunIdWithDifferentContentIsConflictNotSilentDedup() throws Exception {
+        ingest(run("run-conflict", "paimon.dw.t9", "paimon.dw.t1", 1));
+        // UUID 撞车：同 runId 指向另一张目标表。不能静默 dedup（那会让上报方以为写成功了）。
+        json(409, "POST", M + "/runs",
+                run("run-conflict", "paimon.dw.t10", "paimon.dw.t1", 1));
+        // 原来那条没被覆盖
+        assertEquals("paimon.dw.t9",
+                lineageService.run("run-conflict").summary().targets().get(0));
+    }
+
+    @Test
+    @Order(14)
+    void runHistoryLikeDoesNotTreatUnderscoreAsWildcard() throws Exception {
+        // 表名里的下划线是字面字符：order_daily 不该命中 orderXdaily。
+        // 若 cb.like 不转义，_ 是单字符通配符，这条会失败。
+        ingest(run("run-underline", "paimon.dw.order_daily", "paimon.dw.t1", 1));
+        ingest(run("run-wildcard", "paimon.dw.orderXdaily", "paimon.dw.t1", 1));
+
+        List<io.github.melin.lakehouse.rest.dto.LineageDtos.RunSummary> matches =
+                lineageService.runs("paimon.dw.order_daily", null, null, 10, null).runs();
+        assertEquals(1, matches.size(),
+                "下划线是字面字符，不该把 orderXdaily 也 matched 进来：" + matches);
+        assertEquals("run-underline", matches.get(0).runId());
+
+        // 反过来也是：按 orderXdaily 过滤只命中那一条
+        List<io.github.melin.lakehouse.rest.dto.LineageDtos.RunSummary> other =
+                lineageService.runs("paimon.dw.orderXdaily", null, null, 10, null).runs();
+        assertEquals(1, other.size());
+        assertEquals("run-wildcard", other.get(0).runId());
     }
 
     // ------------------------------------------------------------------ 辅助

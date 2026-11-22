@@ -1,9 +1,8 @@
 # Spark SQL 血缘设计：从「执行过的 INSERT」里抽出表级与列级依赖
 
-> 状态：**服务端与控制台已实现**（三张表、五个端点、表详情页「血缘」页签；落地清单与
-> 与本文不一致的几处见 §13）。**§5 的 Spark 侧抽取器还没写**——它属于客户端埋点
-> （`spark.lakehouse.rest.lineage.*`，见 §10.2），放在引擎仓库而不是本仓；因此现在
-> 「上报方」这一环是空的，接收、归一、存储、查询与展现都已跑通并有测试。
+> 状态：**全链路已实现并测试**（Spark 抽取与上报 + 服务端三张表、五个端点 +
+> 表详情页「血缘」页签；落地清单与本文不一致的几处见 §13）。Spark 侧抽取器在本仓
+> `lakehouse-rest-spark/shared` 下（3.5 / 4.1 两个版本共用一份源码），不是空环。
 > 参考实现：[`apache/kyuubi` 的 `kyuubi-spark-lineage`](https://github.com/apache/kyuubi/tree/master/extensions/spark/kyuubi-spark-lineage)
 > ——§3 把它逐节点拆了一遍（算法骨架、16 行节点规则、三个占位属性、表名归一化），
 > §5.8 列出「抄了什么、改了什么、为什么改」。
@@ -1089,17 +1088,16 @@ GET /api/management/v1/lineage/runs?ref=paimon.dws.order_daily&engine=SPARK&sinc
   加「按 catalog 过滤」，而不是给边表加 ACL。
 - 写：见 §6.5 的判权（能写目标表 + 能读源表），逐条 run 判，不满足整条拒绝。
 
-### 8.6 图客户端需要的额外契约（预算 / 紧凑编码 / `more` 标志 / ETag）
+### 8.6 图客户端需要的额外契约（预算 / 紧凑编码 / `more` 标志）
 
 §8.1 的响应是**为表格设计的**：节点是对象、边是对象、表名在每条边上重复一遍。图的需求不同——
-它要「一次拿够、别再请求」，而表格要「分页、按需」。追加四个参数，都不改变默认行为：
+它要「一次拿够、别再请求」，而表格要「分页、按需」。追加三个参数，都不改变默认行为：
 
 | 参数 | 默认 | 作用 |
 | --- | --- | --- |
 | `maxNodes` | 300 | 一次最多返回多少节点（先按跳数、再按 `runCount` 取）。硬上限 2000，超了 400 而不是静默截断 |
 | `compact` | `0` | `1` 时节点/边改用「数组 + 整数下标」编码（见下），省掉重复的表名与键名 |
 | `columnCount` | `0` | `1` 时边的 `columnCount` 由服务端聚合返回（`lineage_column_edge` 按表边 `GROUP BY`），图用它算线宽 |
-| `If-None-Match` | — | 标准条件请求；`ETag = hash(max(lastSeen), nodeCount, edgeCount)`，命中回 304 |
 
 响应追加一个 `budget` 块。**没有它，前端画不出「还有 812 张表没画」**——这是 9.4 折叠节点的数据来源：
 
@@ -1521,7 +1519,7 @@ function frame() {
 | 阶段 | 内容 | 为什么这么切 |
 | --- | --- | --- |
 | P0 | 表级图（1 跳、无折叠、LOD 只做前两档）+ 列映射表（虚拟滚动）+ 三视图切换 | 1 跳图就能回答 80% 的问题；折叠与第三档 LOD 只在 > 100 节点时才有意义，而 P0 阶段大多数图是 3–20 个节点 |
-| P1 | 按需展开、层内折叠、第三档 LOD、迷你图、列边捆绑、`compact` + `ETag`、列级聚焦上色 | 折叠阈值 8 要拿真实数据校准——先上线再调参，别在文档里空想 |
+| P1 | 按需展开、层内折叠、第三档 LOD、迷你图、列边捆绑、列级聚焦上色 | 折叠阈值 8 要拿真实数据校准——先上线再调参，别在文档里空想 |
 | P2 | 独立血缘页（全局搜索 + 多根对比）、时间轴回放（用 `lineage_run` 重建历史图）、导出 PNG/SVG、影响面传播高亮 | 都要求「图已经稳定」作为前提 |
 
 ### 9.10 明确不做
@@ -1669,7 +1667,7 @@ LineageGraph                → view / hover                  唯一的可变态
    节点类型）**改变布局**——过滤是探索动作，重排比留白可读；「淡化」类（30 天未更新、
    hover 降不透明度）**不改布局**。两者的分界就是 9.4 里那句话：隐藏改布局，淡化不改。
 5. **请求编排收敛在面板**。§8.1 一次 + 每次 expand 一次；§8.2 只在「列映射」首次切入时发；
-   §8.3 运行历史只在抽屉里按需点开。ETag / `compact` 的 P1 项（9.9）不提前。
+   §8.3 运行历史只在抽屉里按需点开。`compact` 的 P1 项（9.9）不提前。
 6. **主题与格式色的唯一来源**。`lineageRender` 启动时 `getComputedStyle` 读一次缓存，
    store 的 theme 变化时重读并置 `dirty`（9.3）。格式色来自三个 CSS 变量
    `--fmt-paimon` / `--fmt-iceberg` / `--fmt-external`（随本功能进 `index.css`）——将来目录页
@@ -1697,7 +1695,7 @@ ResourceState 的用法不变，差别在动作条放不放。
 图里的数据是编的，但**渲染是真的 Canvas**——布局、贝塞尔边、LOD、徽标都按 9.2 / 9.3 的规则
 绘制，所以它不只是视觉稿，还是渲染规则的图形化说明（实现时对着它核对第一帧）。
 
-**verify-console 第 21 组**（17 条，已落地；下面五条都在里面，另有异步组件、格式色变量、布局纯函数、LOD 单点实现、`Path2D` 批量描边、只经 `lineageApi` 取数、列映射按需加载、500 阈值、画布让位、五个端点、`If-None-Match`/304）：
+**verify-console 第 21 组**（16 条，已落地；下面五条都在里面，另有异步组件、格式色变量、布局纯函数、LOD 单点实现、`Path2D` 批量描边、只经 `lineageApi` 取数、列映射按需加载、500 阈值、画布让位、五个端点）：
 
 1. 两个表详情页都以 `defineAsyncComponent` 挂 `LineagePanel`，页签名「血缘」、name=`lineage`；
 2. `SELF_CONTAINED_TABS`（Paimon）/ `loadedTabs`（Iceberg）包含 `lineage`；
@@ -1958,11 +1956,11 @@ Paimon 2.1.0 提供了原生 `paimon-spark-4.1_2.13`，4.1 模块已切过去、
 | `lakehouse-rest-core/**/domain/repo/Lineage*Repository.java` | 三个仓储（边表按 ref 摘要查、run 按 `(finishedAt, id)` 倒序翻页） |
 | `lakehouse-rest-core/**/support/LineageRefs.java` | `catalog.namespace.table` 的解析与归一化、`~` 保留前缀、`of`/`parse` 往返 |
 | `lakehouse-rest-core/**/dto/LineageDtos.java` | 上报报文、`GraphPayload`、`CompactNode` / `CompactEdge`。两者都标了 `@JsonFormat(shape = ARRAY)`——**record 默认序列化成对象**，前端按数组下标解码会全崩 |
-| `lakehouse-rest-core/**/service/LineageService.java` | 幂等入库、边 upsert、宽表降级、判权、图遍历、预算与 `more`、ETag 摘要 |
+| `lakehouse-rest-core/**/service/LineageService.java` | 幂等入库、边 upsert、宽表降级、判权、图遍历、预算与 `more` |
 | `lakehouse-rest-core/**/event/LineageEdgeCleanupListener.java` | 订阅目录事件，删表/删库时按前缀清边（这就是三表放 core 的原因） |
-| `lakehouse-rest-server/**/web/LineageController.java` | 五个端点 + `If-None-Match` 短路（`Cache-Control: no-cache`，304 不带 body） |
+| `lakehouse-rest-server/**/web/LineageController.java` | 五个端点（图端点按 `compact` 选完整/紧凑形状） |
 | `lakehouse-rest-server/**/service/LineageRetentionJob.java` | 按 `cleanup-cron` 删过期 run，只删 run 不动边 |
-| `lakehouse-rest-console/src/api/lineage.js`、`api/endpoints.js` | 只有两个读方法；不发 `If-None-Match`（见文件头注释：`client.js` 把 304 当成功，`decode({})` 会得到一张空图） |
+| `lakehouse-rest-console/src/api/lineage.js`、`api/endpoints.js` | 只有两个读方法（图端点、列映射按需加载） |
 | `lakehouse-rest-console/src/utils/lineageGraph.js` / `lineageLayout.js` / `lineageRender.js` | 解码、布局、绘制三层，全是纯函数（不读 DOM、无随机数、无时钟） |
 | `lakehouse-rest-console/src/components/lineage/*` | `LineagePanel` + `LineageGraph` / `LineageAdjacency` / `LineageColumnTable` / `LineageFilterBar` / `LineageLegend` / `LineageNodeDrawer`，**0 个新增 npm 依赖** |
 | `lakehouse-rest-console/src/views/TableView.vue` / `IcebergTableView.vue` | 「血缘」页签，面板用 `defineAsyncComponent` 挂（两种格式都有这个页签，因为它不跟表格式伸缩） |
@@ -1971,14 +1969,14 @@ Paimon 2.1.0 提供了原生 `paimon-spark-4.1_2.13`，4.1 模块已切过去、
 
 | 层 | 用例 | 钉住什么 |
 | --- | --- | --- |
-| 仓储/服务（`LineageApiTests`，11 例） | 入库拆表/列边、重复上报幂等、第二次上报累加同一行、宽表降级为表级、未知引擎与语句类型 400、列图按目标列归组、`budget` 报真实邻居数且 `depth` 被上限截断、紧凑形状与 ETag 304、运行历史按表过滤与翻页、清理只删 run、删边不留悬空节点 | 语义，不是形状 |
+| 仓储/服务（`LineageApiTests`，11 例） | 入库拆表/列边、重复上报幂等、第二次上报累加同一行、宽表降级为表级、未知引擎与语句类型 400、列图按目标列归组、`budget` 报真实邻居数且 `depth` 被上限截断、紧凑形状、运行历史按表过滤与翻页、清理只删 run、删边不留悬空节点 | 语义，不是形状 |
 | 开关（`LineageDisabledTests`） | `enabled=false` 时 `POST /runs` → 403，`GET /tables` → 200 空图 | 「没打开」与「没采集到」在界面上可区分 |
 | 归一化（`LineageRefsTests`，8 例） | 多级 namespace、两段名、空段、外部节点、大小写、`~` 保留前缀、`of`/`parse` 往返 | 名称归一化是全部边的前提 |
 | 抽取器（`LineageExtractorTests` 24 + `PlanFieldsTests` 4 例） | 24 张表驱动的计划 → 模型（§11.2）、`kind` 五种口径、`CAST`/`Alias` 不算变换、子查询只出表级边、V1/V2/CTAS/多路插入、常量的「最内层表达式」判据；反射访问器 4 例钉版本差异 | 计划 → 模型这一步，两个 Spark 版本各跑一遍 |
 | 上报器（`LineageReporterTests`，4 例） | 攒批、队列满就丢、失败重试两次后计数、关机前 flush | 队列语义；不依赖网络 |
 | 端到端（`LineageLiveServerTests`，4 例，需真服务端） | 列级 `kind` 一路报到服务端、`count(*)` 的 `AGGREGATE`、SQL 文本旁路、**一条语句一条 run**、**不接 `collect()` 也有 run** | 三段拼起来还对不对（见 §13.7 第 10/11 条） |
 | 前端纯函数（`npm run test:lineage`，29 例） | 两种编码形状、索引、隐藏与淡化两类过滤、跳数即层号、多路径取 `min abs`、打乱输入坐标不变、环进 `ring`、折叠 `37 → 8 + "+29"`、坐标锁定、LOD 三档与滞回、边宽对数、`ellipsizeMiddle` | 布局与绘制可以脱离浏览器测 |
-| 机械一致性（`scripts/verify-console.py` 第 21 组，17 条） | 异步组件、页签名与正文条件一致、不 import element-plus、格式色只读 CSS 变量、布局纯函数、LOD 只有一处实现、`Path2D` 批量描边、只经 `lineageApi` 读、不声明写入口、列映射按需加载、500 阈值、画布让位、五个端点、`If-None-Match`/304 | 这些错法都不会报错 |
+| 机械一致性（`scripts/verify-console.py` 第 21 组，16 条） | 异步组件、页签名与正文条件一致、不 import element-plus、格式色只读 CSS 变量、布局纯函数、LOD 只有一处实现、`Path2D` 批量描边、只经 `lineageApi` 读、不声明写入口、列映射按需加载、500 阈值、画布让位、五个端点 | 这些错法都不会报错 |
 
 `MysqlDdlGeneratorTests` 的表数从 20 改为 23，`sql/schema-mysql.sql` 重新生成
 （26 张表 / 24 条唯一约束 / 31 条索引）。
@@ -2173,3 +2171,56 @@ V1 的 CTAS 是 `CreateDataSourceTableAsSelectCommand`（不是 `CreateTableAsSe
 `df.writeTo(t).append()` 同样成立）不变，变的只是对命中它的回调的处理。e2e 里
 `sqlTextSurvivesTheParserSideChannel` 钉住「一条语句一条 run」，
 `insertWithoutCollectIsStillReported` 钉住「不接 `collect()` 也有 run」。
+
+### 13.8 P0 缺陷修复（2026-11-20）
+
+一次针对本文与实现的逐条核查发现六处会写错数据或让去重/缓存失效的 P0 缺陷，已全部处理
+（五处修复、一处——ETag——因无消费者而整条移除，见第 3 项）。
+它们不是「文档与实现不一致」，而是实现本身的问题；本节记下触发机制与处理法，便于回归。
+
+1. **`runs?ref=` 的 LIKE 通配符**（`LineageService#runs`）。`target_refs` 存成
+   `|ref|` 是为了避免 `t1` 命中 `t10`，但 `cb.like("%|ref|%")` 里 ref 自带的 `_` 仍是
+   SQL 单字符通配符：查 `paimon.dws.order_daily` 会命中 `orderXdaily`。修法：先按
+   `\` → `_` → `%` 的顺序转义 ref，再用 `cb.like(expr, pattern, '\\')`。回归用例
+   `runHistoryLikeDoesNotTreatUnderscoreAsWildcard`。
+2. **runId 幂等的 check-then-act 与 409**（`LineageService#ingest`）。原实现
+   `existsByRunId` → `save`，并发上报时后者撞唯一键冒 500；且本文 §6.3 承诺的
+   「同 runId 内容不同 → 409」根本没实现——UUID 撞了会被静默 200 丢弃。修法：
+   改用 `findByRunId` 取既有行，按 run 的确定性字段（目标表串 / SQL 摘要 / 引擎 /
+   语句类型 / 写模式 / 属性）比对，不同即 409；`startedAt`/`finishedAt` 与 `principal`
+   刻意不纳入（合法重试里会变）。并发撞键（`DataIntegrityViolationException`）转 409
+   让上报器重发——IDENTITY 主键下 `save` 即 INSERT，违反唯一键会把事务标记
+   rollback-only，同事务内重读并不安全。回归用例
+   `sameRunIdWithDifferentContentIsConflictNotSilentDedup`。
+3. **ETag 已移除**（原 `LineageService#etag` / `LineageController#tables`）。这轮核查曾修好
+   图查询的条件请求：哈希无分隔拼接导致摘要碰撞、漏算 `runCount`/`more`/`budget`、
+   full 与 compact 共用一枚 ETag 会回 304 空 body——三处都已修对并有回归用例。但事后
+   复查发现这套机制在**当前架构里没有消费者**：服务端在整张图算完后才追加算摘要，
+   不省 DB 查询与图遍历（真正的成本），只省一次序列化；而 `client.js` 不认识 304，
+   前端 `api/lineage.js` 从不发 `If-None-Match`，`LineagePanel` 挂载只拉一次图，
+   命中率实际为零。为一条没接通的优化承担"回错数据"的正确性风险不划算，因此把
+   ETag / 304 / `Cache-Control` 整条链路移除，`GraphPayload` 只保留 full / compact
+   两种形状，测试 `compactShapeAndEtag` 缩回 `compactShape`（只钉紧凑编码本身）。
+   `Digests.sha256Hex` 未改动——它被多处 DB hash 列依赖。
+4. **列级源判权绕过**（`LineageService#requirePermission`）。只查顶层 `sources[]`，
+   但列边写的是 `targets[].columns[].sources[].table`；构造 `sources:[]` + 列级源填
+   无权表即可把它的列血缘写进图。修法：遍历每个目标的每列的每个源，同样按
+   `Access.DESCRIBE` 判权。回归用例 `LineageAuthorizationTests`（独立 H2 库 + 授权开启）：
+   `columnLevelSourceWithoutDescribeIsRejected` 与 `topLevelSourceWithoutDescribeIsStillRejected`。
+5. **shutdown hook 的双回调计数污染**（`LakehouseLineageListener`）。解析写语句
+   `expectedWrites+1`，但就地回调与语句级回调各 `noteResolved()+1`，一次 INSERT
+   多记一次——先前语句多计的 resolved 抹平在途语句的差值，hook 提前 `close()`，
+   短命作业尾批丢 run。修法：`noteResolved` 改为每条写语句恰好一次——语句级回调
+   上报后记、就地兜底 `pendings.remove` 成功的那条记、血缘未启用时明确放弃也记；
+   `onSuccess` 里不再无条件记。
+6. **监听器 object 全局单例**（同文件）。`initialized` / `registered` / `reporter` /
+   `extractor` 曾是 object 级 Atomic，同一 JVM 第二个 SparkSession 要么因
+   `registered=true` 挂不上监听器（血缘全丢），要么因 `initialized=true` 复用第一个
+   会话的 catalog / 令牌 / appId。修法：`extractor` / `reporter` / 初始化标记改为
+   监听器实例字段（每个会话一份）；`registered` 改为按会话的 `registeredSessions` 集合；
+   新增 `activeListeners` 集合，shutdown hook flush **所有**实例的待定 run 并逐个 close
+   reporter（原来只 flush 挂 hook 的那个实例，其余会话尾批会丢）。
+
+本节两处采集端修复（5、6）由 Spark 3.5 / 4.1 两个版本的编译与各自 37 例单测覆盖，
+但「一次 INSERT 只产一条 run」「双会话不串味」的端到端行为仍需跑
+`scripts/e2e-lineage.sh` 对真实服务端验证——单测替不了回调总线的时序。

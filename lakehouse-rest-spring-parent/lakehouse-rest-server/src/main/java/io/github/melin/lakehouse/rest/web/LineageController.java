@@ -10,14 +10,11 @@ import io.github.melin.lakehouse.rest.service.LineageService;
 import io.github.melin.lakehouse.rest.service.LineageService.GraphPayload;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.CacheControl;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -37,10 +34,6 @@ import org.springframework.web.bind.annotation.RestController;
  * 与事件页、{@code /meta} 一致：能看见目录的人能看见这张表的上游。写必须逐条 run 判
  * 「能写目标表 + 能读源表」（{@code LineageService#requirePermission}），
  * 因为上报的是「我改了这张表」这句话——不能让人替别人声明。
- *
- * <p><b>{@code If-None-Match} 与 304 由这里处理，不在服务层。</b>服务层给出 ETag
- * （{@code max(lastSeen) + 节点数 + 边数} 的摘要），要不要短路是 HTTP 语义，
- * 与「图怎么算」无关。
  */
 @RestController
 @RequestMapping("/api/management/v1/lineage")
@@ -92,7 +85,6 @@ public class LineageController {
      * @param maxNodes    一次最多返回多少节点（默认 {@code max-nodes}，硬上限 2000）
      * @param compact     {@code 1} 时用「数组 + 整数下标」编码（§8.6）
      * @param columnCount {@code 1} 时边的 {@code columnCount} 由服务端聚合（图用它算线宽）
-     * @param ifNoneMatch 标准条件请求；命中回 304
      */
     @GetMapping("/tables")
     public ResponseEntity<Object> tables(
@@ -102,22 +94,12 @@ public class LineageController {
             @RequestParam(value = "engine", required = false) String engine,
             @RequestParam(value = "maxNodes", required = false) Integer maxNodes,
             @RequestParam(value = "compact", required = false, defaultValue = "0") String compact,
-            @RequestParam(value = "columnCount", required = false, defaultValue = "0") String columnCount,
-            @RequestHeader(value = "If-None-Match", required = false) String ifNoneMatch) {
+            @RequestParam(value = "columnCount", required = false, defaultValue = "0") String columnCount) {
 
         GraphPayload payload = lineageService.tables(ref, direction, depth, engine, maxNodes,
                 isTrue(columnCount));
-        // no-cache（而不是 no-store）：允许浏览器存一份、每次带 If-None-Match 来问。
-        // 图的 ETag 只随边表变化，绝大多数请求会命中 304，省下一次完整序列化。
-        CacheControl cache = CacheControl.noCache();
-        if (payload.etag().equals(ifNoneMatch)) {
-            return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
-                    .eTag(payload.etag())
-                    .cacheControl(cache)
-                    .build();
-        }
-        Object body = isTrue(compact) ? payload.compact() : payload.full();
-        return ResponseEntity.ok().eTag(payload.etag()).cacheControl(cache).body(body);
+        boolean compactShape = isTrue(compact);
+        return ResponseEntity.ok(compactShape ? payload.compact() : payload.full());
     }
 
     /**

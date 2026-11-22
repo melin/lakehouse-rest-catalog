@@ -4,7 +4,7 @@ import { get } from './client.js'
  * 血缘的**读**端点（`/api/management/v1/lineage/**`，设计见 `docs/lineage-design.md` §8）。
  *
  * <p>为什么单独一个模块而不是塞进 `management.js`：这几条是控制台里唯一「一次请求
- * 回答一整张图」的端点（响应里同时有节点、边、预算与 ETag），形状与其余管理端点的
+ * 回答一整张图」的端点（响应里同时有节点、边与预算），形状与其余管理端点的
  * 「一页列表」完全不同；放在一起读者会以为它们也是分页列表，从而去找 `page`/`pageSize`。
  *
  * <p><b>只有读。</b>上报端点 `POST /lineage/runs` 是给引擎侧（Spark 抽取器）用的，
@@ -23,10 +23,6 @@ import { get } from './client.js'
  * `upstream` / `downstream` / `both`（服务端默认 `downstream`），`depth` 是跳数，
  * `maxNodes` 是节点预算，`compact=1` 要紧凑形状，`columnCount=1` 让服务端把边的
  * 列数一起聚合出来（图用它算线宽）。
- *
- * <p><b>不发 `If-None-Match`。</b>服务端会回 ETag 并在命中时回 304，但 `client.js`
- * 把 304 当成功、响应体为空，`decode({})` 会得到一张空图——那比多传一次 JSON 更糟。
- * 要接上条件请求得先让客户端认识 304，等真有重复拉同一张图的压力再说。
  *
  * @param {object} query 见上
  */
