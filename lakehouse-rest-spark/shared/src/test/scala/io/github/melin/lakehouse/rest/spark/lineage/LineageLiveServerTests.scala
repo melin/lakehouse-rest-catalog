@@ -309,6 +309,29 @@ class LineageLiveServerTests {
     val first = client.report(id, report, key)
     assertEquals("FAIL", first.path("qualityVerdict").asText())
     assertEquals(first, client.report(id, report, key))
+    val readId = UUID.randomUUID().toString
+    val readKey = UUID.randomUUID().toString
+    val readRun = client.request(readId, tableId, "fixture:quality_target", readKey)
+    val readResult = io.github.melin.lakehouse.rest.spark.QualityBatch.profile(session.table(target), readRun)
+    assertEquals("NOT_APPLICABLE", readResult.path("commit").asText())
+    assertFalse(readResult.has("commitRef"))
+    val readStats = readResult.path("rules").elements().asScala
+      .map(rule => rule.path("ruleId").asText() -> rule.path("counts")).toMap
+    assertEquals(2, readStats(completeness).path("passed").asInt())
+    assertEquals(1, readStats(validity).path("failed").asInt())
+    val readDetail = client.report(readId, readResult, readKey)
+    assertEquals("FAIL", readDetail.path("qualityVerdict").asText())
+    assertEquals(readDetail, client.report(readId, readResult, readKey))
+
+    val emptyId = UUID.randomUUID().toString
+    val emptyKey = UUID.randomUUID().toString
+    val emptyRun = client.request(emptyId, tableId, "fixture:empty", emptyKey)
+    val emptyResult = io.github.melin.lakehouse.rest.spark.QualityBatch.profile(
+      session.table(target).limit(0), emptyRun)
+    val emptyDetail = client.report(emptyId, emptyResult, emptyKey)
+    assertEquals("NO_DATA", emptyDetail.path("qualityVerdict").asText())
+    assertEquals("NOT_APPLICABLE", emptyDetail.path("result").path("commit").asText())
+
     assertEquals(Seq(1 -> 7, 2 -> -2), session.sql(s"SELECT id, amount FROM $target ORDER BY id").collect()
       .map(row => row.getInt(0) -> row.getInt(1)).toSeq)
   }

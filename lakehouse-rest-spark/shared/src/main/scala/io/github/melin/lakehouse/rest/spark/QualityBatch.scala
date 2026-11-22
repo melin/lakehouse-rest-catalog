@@ -41,15 +41,24 @@ object QualityBatch {
   }
 
   def evaluate(input: DataFrame, run: JsonNode)(append: DataFrame => String): JsonNode = {
-    require(run.path("status").asText() == "QUEUED", "Only an unexecuted run can write data")
+    assess(input, run, Some(append))
+  }
+
+  /** 只读巡检报告规则命中，保留目标表与输入数据。 */
+  def profile(input: DataFrame, run: JsonNode): JsonNode =
+    assess(input, run, None)
+
+  private def assess(input: DataFrame, run: JsonNode, append: Option[DataFrame => String]): JsonNode = {
+    require(run.path("status").asText() == "QUEUED", "Only an unexecuted run can be assessed")
     val schemaNames = input.columns.toSeq
     val rules = run.path("rules").elements().asScala.toVector
     // 临时列名与用户列无关，投影回原 schema 后才交给表格式 writer。
     val suffix = java.util.UUID.randomUUID().toString.replace("-", "")
     val names = rules.indices.map(i => s"__dq_${suffix}_$i")
-    val marked = input.select((schemaNames.map(attribute) ++ rules.zip(names).map { case (rule, name) =>
+    val projected = input.select((schemaNames.map(attribute) ++ rules.zip(names).map { case (rule, name) =>
       predicate(rule.path("definition").path("predicate"), schemaNames.toSet).as(name)
-    }): _*).persist(StorageLevel.MEMORY_AND_DISK)
+    }): _*)
+    val marked = if (append.isDefined) projected.persist(StorageLevel.MEMORY_AND_DISK) else projected
     val result = json.createObjectNode()
     val rows = result.putArray("rules")
     try {
@@ -65,22 +74,26 @@ object QualityBatch {
           .put("failed", counts.getLong(3 * index + 2))
           .put("unknown", counts.getLong(3 * index + 3)).put("notApplicable", 0)
       }
-      val allowed = rules.zip(flags).collect {
-        case (rule, value) if rule.path("definition").path("action").asText() == "DROP" =>
-          coalesce(value, lit(false))
-      }.foldLeft(lit(true))(_ && _)
-      val output = marked.filter(allowed).select(schemaNames.map(attribute): _*)
       result.put("execution", "SUCCEEDED")
-      try {
-        val commit = append(output)
-        require(commit != null && commit.nonEmpty, "Target must return a commit reference")
-        result.put("commit", "COMMITTED").put("commitRef", commit)
-      } catch {
-        // Writer 异常时可能已经提交，调用方可对账并补报，不能盲目重写。
-        case NonFatal(_) => result.put("commit", "UNKNOWN")
+      append match {
+        case None => result.put("commit", "NOT_APPLICABLE")
+        case Some(write) =>
+          val allowed = rules.zip(flags).collect {
+            case (rule, value) if rule.path("definition").path("action").asText() == "DROP" =>
+              coalesce(value, lit(false))
+          }.foldLeft(lit(true))(_ && _)
+          val output = marked.filter(allowed).select(schemaNames.map(attribute): _*)
+          try {
+            val commit = write(output)
+            require(commit != null && commit.nonEmpty, "Target must return a commit reference")
+            result.put("commit", "COMMITTED").put("commitRef", commit)
+          } catch {
+            // Writer 异常时可能已经提交，调用方可对账并补报，不能盲目重写。
+            case NonFatal(_) => result.put("commit", "UNKNOWN")
+          }
       }
     } finally {
-      marked.unpersist()
+      if (append.isDefined) marked.unpersist()
     }
     result
   }
