@@ -1,5 +1,6 @@
 package io.github.melin.lakehouse.rest.support;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -39,6 +40,39 @@ public final class QualityRuleContract {
         } else if (value instanceof List<?> items) {
             items.forEach(QualityRuleContract::requireDeterministicNodes);
         }
+    }
+
+    public enum Outcome { PASS, FAIL, UNKNOWN }
+
+    public record Rule(String id, Action action, Map<String, Object> predicate) {
+        public Rule {
+            if (id == null || id.isBlank() || action == null || predicate == null) {
+                throw ApiException.badRequest("A quality rule requires an ID, action and validated predicate");
+            }
+        }
+    }
+
+    public record Finding(String ruleId, Outcome outcome) {
+    }
+
+    public record RowDecision(boolean drop, List<Finding> findings) {
+    }
+
+    /** 执行已经按表 schema 校验的规则，保留逐规则证据，再决定该行是否丢弃。 */
+    public static RowDecision evaluateRow(List<Rule> rules, Map<String, Object> row) {
+        List<Finding> findings = new ArrayList<>(rules.size());
+        boolean drop = false;
+        for (Rule rule : rules) {
+            Object value = PolicyExpressionEvaluator.eval(rule.predicate(), row);
+            if (value != null && !(value instanceof Boolean)) {
+                throw ApiException.badRequest("Quality predicate did not produce a boolean result");
+            }
+            Outcome outcome = value == null ? Outcome.UNKNOWN
+                    : Boolean.TRUE.equals(value) ? Outcome.PASS : Outcome.FAIL;
+            findings.add(new Finding(rule.id(), outcome));
+            drop |= rule.action() == Action.DROP && outcome != Outcome.PASS;
+        }
+        return new RowDecision(drop, List.copyOf(findings));
     }
 
     public record RuleCounts(long passed, long failed, long unknown, long notApplicable) {

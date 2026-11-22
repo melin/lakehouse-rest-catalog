@@ -260,6 +260,59 @@ class LineageLiveServerTests {
     assertTrue(restricted.path("sqlText").asText("").isEmpty)
   }
 
+  @Test
+  def qualityBatchWritesPaimonAndReportsIdempotently(): Unit = {
+    prepare()
+    val target = s"$catalog.$database.quality_target"
+    session.sql(s"CREATE TABLE $target (id INT, amount INT) USING paimon").collect()
+    val catalogBase = url.replace("/api/management/v1", "")
+    val tableRequest = HttpRequest.newBuilder(URI.create(
+      s"$catalogBase/v1/$catalog/databases/$database/tables/quality_target"))
+      .header("Authorization", "Bearer " + token).GET().build()
+    val table = HttpClient.newHttpClient().send(tableRequest, HttpResponse.BodyHandlers.ofString())
+    assertEquals(200, table.statusCode())
+    val tableId = MAPPER.readTree(table.body()).path("id").asText()
+    assertFalse(tableId.isEmpty)
+    val base = s"$url/catalogs/$catalog/quality"
+    def publish(body: String): String = {
+      val request = HttpRequest.newBuilder(URI.create(base + "/rules"))
+        .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
+        .POST(HttpRequest.BodyPublishers.ofString(body)).build()
+      val response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString())
+      assertEquals(201, response.statusCode(), () => response.body())
+      MAPPER.readTree(response.body()).path("ruleId").asText()
+    }
+    val completeness = publish(
+      s"""{"tableId":"$tableId","name":"amount-present","dimension":"COMPLETENESS",
+         |"column":"amount","severity":"ERROR","action":"DROP"}""".stripMargin)
+    val validity = publish(
+      s"""{"tableId":"$tableId","name":"amount-positive","dimension":"VALIDITY","severity":"WARN","action":"FLAG",
+         |"expression":{"op":"gt","left":{"col":"amount"},"right":{"lit":0}}}""".stripMargin)
+    val id = UUID.randomUUID().toString
+    val key = UUID.randomUUID().toString
+    val client = new io.github.melin.lakehouse.rest.spark.QualityBatch.Client(URI.create(base + "/runs"), token)
+    val run = client.request(id, tableId, "fixture:1", key)
+    val input = session.sql("SELECT * FROM VALUES (1, 7), (2, -2), (3, CAST(NULL AS INT)) AS v(id, amount)")
+    val report = io.github.melin.lakehouse.rest.spark.QualityBatch.evaluate(input, run) { data =>
+      data.writeTo(target).append()
+      val snapshots = s"$catalog.$database.`quality_target$$snapshots`"
+      val snapshot = session.sql(s"SELECT max(snapshot_id) FROM $snapshots").head().getLong(0)
+      s"snapshot:$snapshot"
+    }
+    assertEquals("COMMITTED", report.path("commit").asText())
+    val stats = report.path("rules").elements().asScala.map(r => r.path("ruleId").asText() -> r.path("counts")).toMap
+    assertEquals(2, stats(completeness).path("passed").asInt())
+    assertEquals(1, stats(completeness).path("failed").asInt())
+    assertEquals(1, stats(validity).path("passed").asInt())
+    assertEquals(1, stats(validity).path("failed").asInt())
+    assertEquals(1, stats(validity).path("unknown").asInt())
+    val first = client.report(id, report, key)
+    assertEquals("FAIL", first.path("qualityVerdict").asText())
+    assertEquals(first, client.report(id, report, key))
+    assertEquals(Seq(1 -> 7, 2 -> -2), session.sql(s"SELECT id, amount FROM $target ORDER BY id").collect()
+      .map(row => row.getInt(0) -> row.getInt(1)).toSeq)
+  }
+
   /** 建一个一次性的库与三张表，并灌一行源数据。 */
   private def prepare(): Unit = {
     database = "lineage_e2e_" + UUID.randomUUID().toString.replace("-", "").substring(0, 10)
