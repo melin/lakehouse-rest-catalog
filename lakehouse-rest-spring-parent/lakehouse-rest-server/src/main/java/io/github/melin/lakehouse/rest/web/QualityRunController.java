@@ -3,6 +3,9 @@ package io.github.melin.lakehouse.rest.web;
 import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.domain.entity.QualityRunEntity;
 import io.github.melin.lakehouse.rest.domain.repo.CatalogRepository;
+import io.github.melin.lakehouse.rest.domain.repo.DatabaseRepository;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import io.github.melin.lakehouse.rest.domain.repo.QualityRuleVersionRepository;
 import io.github.melin.lakehouse.rest.domain.repo.QualityRunRepository;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos.Access;
@@ -37,8 +40,10 @@ public class QualityRunController {
     private final CatalogRepository catalogs;
     private final AuthorizationService authorization;
     private final Clock clock;
+    private final DatabaseRepository databases;
+    private final QualityProfileDispatch dispatcher;
 
-    public record Request(String runId, String tableId, String inputRef) {
+    public record Request(String runId, String tableId, String inputRef, Boolean profile) {
     }
 
     public enum Execution { SUCCEEDED, ERROR }
@@ -76,6 +81,16 @@ public class QualityRunController {
                 || secret.length() < 32 || secret.length() > 256) {
             throw ApiException.badRequest("A fixed input reference and a run token of 32 to 256 characters are required");
         }
+        boolean profile = Boolean.TRUE.equals(request.profile());
+        if (profile) {
+            if (!request.inputRef().matches("snapshot:[1-9][0-9]{0,18}")) {
+                throw ApiException.badRequest("Automatic profiling requires a fixed Paimon snapshot ID");
+            }
+            dispatcher.requireConfigured();
+            if (!"PAIMON".equals(catalogs.findById(table.getCatalogId()).orElseThrow().getCatalogFormat())) {
+                throw ApiException.badRequest("Automatic profiling supports Paimon tables");
+            }
+        }
         String digest = Digests.sha256Hex(Json.write(request));
         String principal = RequestContext.auditPrincipal();
         var existing = runs.findById(request.runId()).orElse(null);
@@ -84,6 +99,9 @@ public class QualityRunController {
             if (!existing.getPrincipal().equals(principal) || !existing.getRequestDigest().equals(digest)
                     || !tokenMatches(existing, secret)) {
                 throw ApiException.conflict("Quality run ID is already in use");
+            }
+            if (profile && existing.getResultJson() == null) {
+                dispatchAfterCommit(catalog, table, view(existing), secret);
             }
             return view(existing);
         }
@@ -101,10 +119,26 @@ public class QualityRunController {
         run.setInputRef(request.inputRef());
         run.setSnapshotJson(Json.write(snapshot));
         try {
-            return view(runs.saveAndFlush(run));
+            Detail detail = view(runs.saveAndFlush(run));
+            if (profile) {
+                dispatchAfterCommit(catalog, table, detail, secret);
+            }
+            return detail;
         } catch (DataIntegrityViolationException concurrent) {
             throw ApiException.conflict("Quality run was submitted concurrently; retry the request");
         }
+    }
+
+    private void dispatchAfterCommit(String catalog, io.github.melin.lakehouse.rest.domain.entity.TableEntity table,
+                                     Detail run, String token) {
+        String database = databases.findById(table.getDatabaseId()).orElseThrow().getName();
+        var submission = new QualityProfileDispatch.Submission(catalog, database, table.getName(), run);
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                dispatcher.submit(submission, token);
+            }
+        });
     }
 
     public record Summary(String runId, String inputRef, long evaluatedAt, String status, String qualityVerdict) {

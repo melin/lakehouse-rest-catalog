@@ -28,6 +28,8 @@ set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PORT=${PORT:-18081}
 BASE=http://127.0.0.1:$PORT
+QUALITY_PORT=${QUALITY_PORT:-$((PORT + 1))}
+QUALITY_TOKEN=local-dq-e2e-worker-token-with-32-chars
 JAR=$ROOT/lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.0.0.jar
 LOG=$(mktemp -t paimon-rest-lineage-e2e.XXXXXX.log)
 export JAVA_HOME=${JAVA_HOME:-/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home}
@@ -48,6 +50,8 @@ echo "== 启动服务端（端口 ${PORT}，日志 ${LOG}） =="
   --lakehouse.rest.auth.enabled=true \
   --lakehouse.rest.auth.tokens[0]=root \
   --lakehouse.rest.auth.tokens[1]=lineage-reader \
+  --lakehouse.rest.quality.dispatch-url="http://127.0.0.1:$QUALITY_PORT/profile" \
+  --lakehouse.rest.quality.dispatch-token="$QUALITY_TOKEN" \
   --lakehouse.rest.lineage.enabled=true \
   >"$LOG" 2>&1 &
 SERVER_PID=$!
@@ -128,6 +132,8 @@ for V in $VERSIONS; do
     -De2e.management.url="$BASE/api/management/v1" \
     -De2e.management.token=root \
     -De2e.lineage.read-token=lineage-reader \
+    -De2e.quality.port="$QUALITY_PORT" \
+    -De2e.quality.token="$QUALITY_TOKEN" \
     -De2e.lineage.enabled=true
   rc=$?
   if [ "$rc" != "0" ]; then

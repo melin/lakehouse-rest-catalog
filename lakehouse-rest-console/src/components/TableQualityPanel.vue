@@ -10,10 +10,8 @@
       </el-button>
       <el-button @click="load">刷新</el-button>
     </el-form>
-    <el-alert v-if="handoff" title="运行已申请，等待 Spark 执行器" type="info" :closable="false">
+    <el-alert v-if="handoff" title="Spark 执行器已接受巡检" type="info" :closable="false">
       <p>运行 ID {{ handoff.runId }}</p>
-      <p>将运行 ID、输入版本与回写令牌交给受信任的 Spark 执行器。令牌仅在此处显示。</p>
-      <code>{{ handoff.token }}</code>
     </el-alert>
 
     <el-table :data="history.items" empty-text="暂无巡检运行">
@@ -113,10 +111,10 @@ async function queue() {
     const { runId, inputRef: fixedInput, token } = pending.value
     await post('requestQualityRun', {
       params: { catalog: props.catalog },
-      body: { runId, inputRef: fixedInput, tableId: props.tableId },
+      body: { runId, inputRef: fixedInput, tableId: props.tableId, profile: true },
       runToken: token,
     })
-    handoff.value = pending.value
+    handoff.value = { runId }
     pending.value = null
     inputRef.value = ''
     await go(0)

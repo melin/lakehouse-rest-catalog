@@ -162,6 +162,22 @@ schema 版本、输入版本或批次标识、范围、引擎版本、`evaluated
    相同结果重报返回原响应，内容冲突返回 409。超时重试先根据持久作业记录和目标提交标识对账。
    已提交则补报，已确认未提交才重试写入，未知则挂起人工或自动对账。
 
+### 手动巡检派发
+
+控制台提交固定 Paimon 快照 `snapshot:<id>`。服务端提交运行快照后，向
+`lakehouse.rest.quality.dispatch-url` 发起派发，并使用
+`lakehouse.rest.quality.dispatch-token` 认证。未配置执行器或未收到接收确认时显示 503。
+请求重试保留原运行 ID 和回写令牌。
+
+执行器通过 `spark-submit --class io.github.melin.lakehouse.rest.spark.QualityProfileWorker`
+启动，使用与受管 Spark 作业相同的 Paimon catalog 配置与依赖。进程读取
+`LAKEHOUSE_QUALITY_MANAGEMENT_URL`（以 `/api/management/v1` 结尾）、
+`LAKEHOUSE_QUALITY_API_TOKEN`（仅授予所巡检表的读取权限）、
+`LAKEHOUSE_QUALITY_DISPATCH_TOKEN`（与服务端配置一致）及
+`LAKEHOUSE_QUALITY_PORT`（缺省 18082）。执行器只监听本机回环地址。跨主机时由部署方提供
+受信任的 HTTPS 代理。执行器按运行 ID 合并正在处理的重复请求，已完成运行从目录服务确认后直接跳过。
+若执行器退出前未完成回写，重试会重新读取固定快照，因为巡检没有目标表提交。
+
 ### 6.2 覆盖与成本
 
 写前校验使用全量批次。只读巡检可按快照、分区与列裁剪，画像采样必须报告覆盖范围和样本量。

@@ -358,9 +358,33 @@ class LineageLiveServerTests {
       session.table(target).limit(0), emptyRun)
     val emptyDetail = client.report(emptyId, emptyResult, emptyKey)
     assertEquals("NO_DATA", emptyDetail.path("qualityVerdict").asText())
+    val workerPort = System.getProperty("e2e.quality.port", "")
+    if (workerPort.nonEmpty) {
+      val snapshotRef = report.path("commitRef").asText()
+      session.sql(s"INSERT INTO $target VALUES (4, 100)").collect()
+      val worker = new io.github.melin.lakehouse.rest.spark.QualityProfileWorker.Worker(
+        session, URI.create(url), token, System.getProperty("e2e.quality.token"), workerPort.toInt)
+      try {
+        val dispatched = UUID.randomUUID().toString
+        val dispatchKey = UUID.randomUUID().toString
+        client.request(dispatched, tableId, snapshotRef, dispatchKey, profile = true)
+        client.request(dispatched, tableId, snapshotRef, dispatchKey, profile = true)
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(30)
+        var result = client.load(dispatched)
+        while (result.path("status").asText() == "QUEUED" && System.nanoTime() < deadline) {
+          Thread.sleep(100L)
+          result = client.load(dispatched)
+        }
+        assertEquals("SUCCEEDED", result.path("status").asText(), () => result.toString)
+        assertEquals("NOT_APPLICABLE", result.path("result").path("commit").asText())
+        assertEquals(2, result.path("result").path("batch").path("inputRows").asInt(),
+          "调度应读取请求锁定的两行快照")
+      } finally worker.close()
+    }
+
     assertEquals("NOT_APPLICABLE", emptyDetail.path("result").path("commit").asText())
 
-    assertEquals(Seq(1 -> 7, 2 -> -2), session.sql(s"SELECT id, amount FROM $target ORDER BY id").collect()
+    assertEquals(if (workerPort.nonEmpty) Seq(1 -> 7, 2 -> -2, 4 -> 100) else Seq(1 -> 7, 2 -> -2), session.sql(s"SELECT id, amount FROM $target ORDER BY id").collect()
       .map(row => row.getInt(0) -> row.getInt(1)).toSeq)
   }
 

@@ -18,9 +18,18 @@ object QualityBatch {
   final class Client(base: URI, catalogToken: String) {
     private val http = HttpClient.newHttpClient()
 
-    def request(runId: String, tableId: String, inputRef: String, runToken: String): JsonNode = {
+    def request(runId: String, tableId: String, inputRef: String, runToken: String, profile: Boolean = false): JsonNode = {
       val body = json.createObjectNode().put("runId", runId).put("tableId", tableId).put("inputRef", inputRef)
+      if (profile) body.put("profile", true)
       send("", "POST", body, runToken, 202)
+    }
+
+    def load(runId: String): JsonNode = {
+      val request = HttpRequest.newBuilder(URI.create(base.toString.stripSuffix("/") + "/" + runId))
+        .timeout(Duration.ofSeconds(30)).header("Authorization", s"Bearer $catalogToken").GET().build()
+      val response = http.send(request, HttpResponse.BodyHandlers.ofString())
+      require(response.statusCode() == 200, s"Quality run read failed with HTTP ${response.statusCode()}")
+      json.readTree(response.body())
     }
 
     // 重试只调用本方法，保留原先的结果与提交引用。
