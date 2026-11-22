@@ -678,6 +678,27 @@ class DataPolicyApiTests {
                 .orElseThrow();
     }
 
+    @Test
+    void qualityRulePublicationUsesImmutableVersions() throws Exception {
+        createPaimonTable(DB, TABLE2);
+        String endpoint = "/api/management/v1/catalogs/" + PREFIX + "/quality/rules";
+        String body = """
+                {"tableId":"%s","name":"name-present","dimension":"COMPLETENESS",
+                 "column":"name","severity":"WARN","action":"FLAG"}
+                """.formatted(table(DB, TABLE2).getId());
+        JsonNode created = json(201, "POST", endpoint, body);
+        String rule = endpoint + "/" + created.path("ruleId").asString();
+        assertEquals(1, created.path("version").asInt());
+        assertEquals(1, json(200, "GET", rule, null).path("version").asInt());
+        String update = """
+                {"baseVersion":1,"dimension":"COMPLETENESS","column":"name","severity":"WARN","action":"DROP"}
+                """;
+        assertEquals(2, json(200, "PUT", rule, update).path("version").asInt());
+        json(409, "PUT", rule, update);
+        assertFalse(json(200, "DELETE", rule + "?baseVersion=2", null)
+                .path("definition").path("enabled").asBoolean());
+    }
+
     private static String policyPath(String database, String table) {
         return M + "/tables/" + PREFIX + "/" + database + "/" + table;
     }

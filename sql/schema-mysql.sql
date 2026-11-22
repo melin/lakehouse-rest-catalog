@@ -444,6 +444,18 @@ USE `lakehouse_catalog`;
         primary key (id)
     ) comment='主体与主体角色的成员关系（多对多）' engine=InnoDB;
 
+    create table lakehouse_quality_rule_version (
+        rule_version integer not null comment '发布版本',
+        id bigint not null auto_increment comment '版本行主键',
+        published_at bigint not null comment '发布时间戳',
+        rule_id varchar(36) not null comment '逻辑规则标识',
+        table_id varchar(64) not null comment '受检表稳定标识',
+        rule_name varchar(128) not null comment '规则名称',
+        definition_json text not null comment '不可变规则定义',
+        principal varchar(255) not null comment '发布主体',
+        primary key (id)
+    ) comment='数据质量规则发布历史' engine=InnoDB;
+
     create table lakehouse_scheduler_lease (
         acquired_at bigint comment '本轮租约开始时刻（epoch 毫秒）',
         expires_at bigint comment '租约到期时刻（epoch 毫秒）；到期即可被他人抢走',
@@ -872,6 +884,12 @@ USE `lakehouse_catalog`;
 
     alter table lakehouse_principal_role_grant 
        add constraint uk_principal_role_grant unique (principal_id, principal_role_id);
+
+    alter table lakehouse_quality_rule_version
+       add constraint uk_dq_rule_version unique (rule_id, rule_version);
+
+    alter table lakehouse_quality_rule_version
+       add constraint uk_dq_rule_name_version unique (table_id, rule_name, rule_version);
 
     create index ix_semantic_view_database 
        on lakehouse_semantic_view (database_id);
