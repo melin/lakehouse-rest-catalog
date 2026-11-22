@@ -84,6 +84,7 @@
                而 Lance 的读取路径不经过那一层（见 docs/lance-rest-catalog-design.md §7），
                给一个存得下、永远不生效的策略编辑器比不给更糟。 -->
           <el-tab-pane v-if="!isLanceTable" label="数据策略" name="policy" />
+          <el-tab-pane v-if="!isLanceTable" label="数据质量" name="quality" />
           <!-- 敏感数据与「数据策略」成对，排除范围也一致（含 Lance 表）：本页的判据之一
                「机密列是否已被脱敏」读的就是这张表的策略，Lance 表读不到，而给一张
                读不到策略的表画一句「未知」不如不画。
@@ -635,6 +636,9 @@
           <!------------------------------- 数据策略 -------------------------------->
           <!-- 与存储优化同构：内容在独立组件里（可写表单，约 500 行），父组件只给 ref
                与一声「该加载了」。列选项复用 previewColumns 的来源（全量 schema） -->
+          <template v-else-if="tab === 'quality' && table0">
+            <TableQualityPanel :key="table0.id" :catalog="prefix" :table-id="table0.id" />
+          </template>
           <template v-else-if="tab === 'policy'">
             <TablePolicyPanel
               ref="policyPanel"
@@ -802,6 +806,7 @@ import PanelCard from '@/components/PanelCard.vue'
 import ResourceState from '@/components/ResourceState.vue'
 import TableOptimizationPanel from '@/components/TableOptimizationPanel.vue'
 import TablePolicyPanel from '@/components/TablePolicyPanel.vue'
+import TableQualityPanel from '@/components/TableQualityPanel.vue'
 import TablePreviewPanel from '@/components/TablePreviewPanel.vue'
 import TableSensitivityPanel from '@/components/TableSensitivityPanel.vue'
 import TablePager from '@/components/TablePager.vue'
@@ -1396,7 +1401,7 @@ watch([prefix, database, table], () => {
   // 不认识的参数静默忽略——它是便利入口，不是协议
   const requested = String(route.query.tab || '')
   if (['details', 'lineage', 'preview', 'snapshots', 'tags', 'branches', 'files',
-    'access', 'policy', 'sensitivity', 'optimization', 'indexes'].includes(requested)) {
+    'access', 'policy', 'quality', 'sensitivity', 'optimization', 'indexes'].includes(requested)) {
     tab.value = requested
   }
   overview.load()

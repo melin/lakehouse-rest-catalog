@@ -1,0 +1,146 @@
+<template>
+  <section v-loading="loading" class="quality-panel">
+    <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
+    <el-form inline @submit.prevent="queue">
+      <el-form-item label="输入版本">
+        <el-input v-model="inputRef" placeholder="例如 snapshot:12" maxlength="255" />
+      </el-form-item>
+      <el-button native-type="submit" type="primary" :disabled="!inputRef.trim()" :loading="submitting">
+        申请巡检
+      </el-button>
+      <el-button @click="load">刷新</el-button>
+    </el-form>
+    <el-alert v-if="handoff" title="运行已申请，等待 Spark 执行器" type="info" :closable="false">
+      <p>运行 ID {{ handoff.runId }}</p>
+      <p>将运行 ID、输入版本与回写令牌交给受信任的 Spark 执行器。令牌仅在此处显示。</p>
+      <code>{{ handoff.token }}</code>
+    </el-alert>
+
+    <el-table :data="history.items" empty-text="暂无巡检运行">
+      <el-table-column prop="inputRef" label="输入版本" />
+      <el-table-column label="执行状态"><template #default="{ row }">{{ status(row.status) }}</template></el-table-column>
+      <el-table-column label="质量结论"><template #default="{ row }">{{ verdict(row.qualityVerdict) }}</template></el-table-column>
+      <el-table-column label="评估时间"><template #default="{ row }">{{ formatDate(row.evaluatedAt) }}</template></el-table-column>
+      <el-table-column label="操作" width="100"><template #default="{ row }">
+        <el-button link type="primary" @click="open(row.runId)">详情</el-button>
+      </template></el-table-column>
+    </el-table>
+    <el-button :disabled="page === 0" @click="go(page - 1)">上一页</el-button>
+    <el-button :disabled="!history.hasMore" @click="go(page + 1)">下一页</el-button>
+
+    <el-drawer v-model="showDetail" title="数据质量运行详情" size="min(840px, 100vw)">
+      <template v-if="detail">
+        <p>{{ status(detail.status) }} · {{ verdict(detail.qualityVerdict) }} · {{ detail.inputRef }}</p>
+        <p v-if="detail.result?.batch">
+          输入 {{ detail.result.batch.inputRows }} 行 · 违规 {{ detail.result.batch.violatedRows }} 行
+          · 丢弃 {{ detail.result.batch.droppedRows }} 行
+        </p>
+        <p v-if="detail.result?.commit === 'UNKNOWN'">提交状态未知，等待确认。</p>
+        <el-table :data="ruleRows" empty-text="没有适用的规则">
+          <el-table-column prop="name" label="规则" />
+          <el-table-column prop="version" label="版本" width="75" />
+          <el-table-column prop="passed" label="通过" width="85" />
+          <el-table-column prop="failed" label="失败" width="85" />
+          <el-table-column prop="unknown" label="未知" width="85" />
+          <el-table-column prop="passRate" label="通过率" width="100" />
+        </el-table>
+      </template>
+    </el-drawer>
+  </section>
+</template>
+
+<script setup>
+import { computed, onMounted, ref } from 'vue'
+import { describeError, get, post } from '@/api/client.js'
+
+const props = defineProps({ catalog: { type: String, required: true }, tableId: { type: String, required: true } })
+const history = ref({ items: [], hasMore: false })
+const page = ref(0)
+const inputRef = ref('')
+const loading = ref(false)
+const submitting = ref(false)
+const error = ref('')
+const handoff = ref(null)
+const pending = ref(null)
+const detail = ref(null)
+const showDetail = ref(false)
+
+const status = value => ({ QUEUED: '等待执行', SUCCEEDED: '执行完成', ERROR: '执行错误' })[value] ?? value
+const verdict = value => ({ PASS: '通过', FAIL: '未达标', NO_DATA: '无数据', INDETERMINATE: '待判定' })[value] ?? value
+const formatDate = value => new Date(value).toLocaleString()
+
+const ruleRows = computed(() => {
+  const results = new Map((detail.value?.result?.rules ?? []).map(row => [row.ruleId, row.counts]))
+  return (detail.value?.rules ?? []).map(rule => {
+    const counts = results.get(rule.ruleId)
+    const evaluated = counts ? counts.passed + counts.failed + counts.unknown : 0
+    return {
+      name: rule.name, version: rule.version,
+      passed: counts?.passed ?? '—', failed: counts?.failed ?? '—', unknown: counts?.unknown ?? '—',
+      passRate: evaluated ? `${(100 * counts.passed / evaluated).toFixed(1)}%` : '—',
+    }
+  })
+})
+
+async function load() {
+  loading.value = true
+  error.value = ''
+  try {
+    history.value = await get('listQualityRuns', {
+      params: { catalog: props.catalog, query: { tableId: props.tableId, page: page.value } },
+    })
+  } catch (cause) {
+    error.value = describeError(cause)
+  } finally {
+    loading.value = false
+  }
+}
+
+function go(next) {
+  page.value = next
+  return load()
+}
+
+async function queue() {
+  if (submitting.value || !inputRef.value.trim()) return
+  submitting.value = true
+  error.value = ''
+  try {
+    const input = inputRef.value.trim()
+    if (pending.value?.inputRef !== input) {
+      pending.value = { runId: crypto.randomUUID(), inputRef: input, token: crypto.randomUUID() }
+    }
+    const { runId, inputRef: fixedInput, token } = pending.value
+    await post('requestQualityRun', {
+      params: { catalog: props.catalog },
+      body: { runId, inputRef: fixedInput, tableId: props.tableId },
+      runToken: token,
+    })
+    handoff.value = pending.value
+    pending.value = null
+    inputRef.value = ''
+    await go(0)
+  } catch (cause) {
+    error.value = describeError(cause)
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function open(runId) {
+  error.value = ''
+  try {
+    detail.value = await get('getQualityRun', { params: { catalog: props.catalog, runId } })
+    showDetail.value = true
+  } catch (cause) {
+    error.value = describeError(cause)
+  }
+}
+
+onMounted(load)
+</script>
+
+<style scoped>
+.quality-panel { display: grid; gap: 12px; }
+.quality-panel > .el-button { justify-self: start; margin-left: 0; }
+</style>

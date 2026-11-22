@@ -348,6 +348,9 @@ export const ENDPOINTS = {
   // **PUT 是整份替换**：行过滤、mask 列表、豁免名单、主体白名单以提交为准——
   // 「这次少了一列 mask」= 删掉那条 mask，不是「不动它」。新建（表上还没有策略）时
   // 不能带 baseVersion；更新必须带当前版本，不匹配回 409（乐观并发，不自动重试）。
+  listQualityRuns: { method: 'GET', path: '/api/management/v1/catalogs/{catalog}/quality/runs' },
+  requestQualityRun: { method: 'POST', path: '/api/management/v1/catalogs/{catalog}/quality/runs' },
+  getQualityRun: { method: 'GET', path: '/api/management/v1/catalogs/{catalog}/quality/runs/{runId}' },
   getTablePolicy: { method: 'GET', path: '/api/management/v1/policies/tables/{catalogName}/{databaseName}/{tableName}' },
   updateTablePolicy: { method: 'PUT', path: '/api/management/v1/policies/tables/{catalogName}/{databaseName}/{tableName}' },
   deleteTablePolicy: { method: 'DELETE', path: '/api/management/v1/policies/tables/{catalogName}/{databaseName}/{tableName}' },

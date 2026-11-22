@@ -708,6 +708,9 @@ class DataPolicyApiTests {
         json(409, "PUT", rule, update);
         String detailPath = runPath + "/" + runId;
         assertEquals(1, json(200, "GET", detailPath, null).path("rules").get(0).path("version").asInt());
+        String history = runPath + "?tableId=" + table(DB, TABLE2).getId();
+        assertEquals(runId, json(200, "GET", history, null).path("items").get(0).path("runId").asString());
+        json(404, "GET", detailPath.replace("/catalogs/" + PREFIX + "/", "/catalogs/other-catalog/"), null);
         String result = """
                 {"execution":"SUCCEEDED","commit":"UNKNOWN","rules":[
                   {"ruleId":"%s","ruleVersion":1,"counts":{"passed":1,"failed":0,"unknown":0,"notApplicable":0}}]}
@@ -729,6 +732,20 @@ class DataPolicyApiTests {
                 .andReturn().getResponse().getStatus());
         assertFalse(json(200, "DELETE", rule + "?baseVersion=2", null)
                 .path("definition").path("enabled").asBoolean());
+
+        String originalId = table(DB, TABLE2).getId();
+        String renamed = TABLE2 + "_quality_renamed";
+        tableService.rename(PREFIX, new TableDtos.RenameTableRequest(
+                new CommonDtos.Identifier(DB, TABLE2), new CommonDtos.Identifier(DB, renamed)));
+        assertEquals(originalId, table(DB, renamed).getId());
+        assertEquals(1, json(200, "GET", endpoint + "?tableId=" + originalId, null).size());
+        assertEquals(1, json(200, "GET", detailPath, null).path("rules").get(0).path("version").asInt());
+        tableService.drop(PREFIX, DB, renamed);
+        createPaimonTable(DB, TABLE2);
+        String replacementId = table(DB, TABLE2).getId();
+        assertFalse(originalId.equals(replacementId));
+        assertEquals(0, json(200, "GET", endpoint + "?tableId=" + replacementId, null).size());
+        assertEquals(0, json(200, "GET", runPath + "?tableId=" + replacementId, null).path("items").size());
     }
 
     private static String policyPath(String database, String table) {

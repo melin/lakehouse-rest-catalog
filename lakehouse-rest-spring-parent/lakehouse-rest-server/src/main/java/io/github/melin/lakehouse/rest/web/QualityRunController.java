@@ -47,7 +47,17 @@ public class QualityRunController {
     public record RuleResult(String ruleId, int ruleVersion, RuleCounts counts) {
     }
 
-    public record Result(Execution execution, Commit commit, String commitRef, List<RuleResult> rules) {
+    public record BatchCounts(long inputRows, long violatedRows, long droppedRows) {
+        public BatchCounts {
+            if (inputRows < 0 || violatedRows < 0 || droppedRows < 0
+                    || violatedRows > inputRows || droppedRows > violatedRows) {
+                throw ApiException.badRequest("Invalid quality batch counts");
+            }
+        }
+    }
+
+    public record Result(Execution execution, Commit commit, String commitRef, List<RuleResult> rules,
+                         BatchCounts batch) {
     }
 
     public record Detail(String runId, String tableId, String inputRef, long evaluatedAt,
@@ -97,6 +107,29 @@ public class QualityRunController {
         }
     }
 
+    public record Summary(String runId, String inputRef, long evaluatedAt, String status, String qualityVerdict) {
+    }
+
+    public record History(List<Summary> items, boolean hasMore) {
+    }
+
+    @GetMapping
+    @Transactional(readOnly = true)
+    public History list(@PathVariable String catalog, @RequestParam String tableId,
+                        @RequestParam(defaultValue = "0") int page) {
+        var table = rules.requireTable(catalog, tableId, Access.SELECT);
+        if (page < 0 || page > 10000) {
+            throw ApiException.badRequest("Invalid quality run page");
+        }
+        var slice = runs.findByCatalogIdAndTableIdOrderByEvaluatedAtDescIdDesc(table.getCatalogId(), tableId,
+                org.springframework.data.domain.PageRequest.of(page, 20));
+        return new History(slice.stream().map(run -> {
+            Result result = run.getResultJson() == null ? null : Json.read(run.getResultJson(), Result.class);
+            return new Summary(run.getId(), run.getInputRef(), run.getEvaluatedAt(),
+                    result == null ? "QUEUED" : result.execution().name(), verdict(result));
+        }).toList(), slice.hasNext());
+    }
+
     @GetMapping("/{id}")
     @Transactional(readOnly = true)
     public Detail get(@PathVariable String catalog, @PathVariable String id) {
@@ -136,12 +169,19 @@ public class QualityRunController {
         if (ordered.stream().map(rule -> rule.counts().inputRows()).distinct().count() > 1) {
             throw ApiException.badRequest("All rule results must cover the same input row count");
         }
-        String normalized = Json.write(new Result(result.execution(), result.commit(), result.commitRef(), ordered));
+        if (result.batch() != null &&
+                (ordered.stream().anyMatch(rule -> rule.counts().inputRows() != result.batch().inputRows()
+                        || rule.counts().failed() + rule.counts().unknown() > result.batch().violatedRows())
+                        || (result.commit() == Commit.NOT_APPLICABLE && result.batch().droppedRows() != 0))) {
+            throw ApiException.badRequest("Batch counts do not match the rule results or the run mode");
+        }
+        String normalized = Json.write(new Result(result.execution(), result.commit(), result.commitRef(), ordered, result.batch()));
         if (run.getResultJson() != null && !run.getResultJson().equals(normalized)) {
             Result previous = Json.read(run.getResultJson(), Result.class);
             if (previous.commit() != Commit.UNKNOWN
                     || (result.commit() != Commit.COMMITTED && result.commit() != Commit.NOT_STARTED)
-                    || previous.execution() != result.execution() || !previous.rules().equals(ordered)) {
+                    || previous.execution() != result.execution() || !previous.rules().equals(ordered)
+                    || !java.util.Objects.equals(previous.batch(), result.batch())) {
                 throw ApiException.conflict("Quality run already has a different final result");
             }
         }

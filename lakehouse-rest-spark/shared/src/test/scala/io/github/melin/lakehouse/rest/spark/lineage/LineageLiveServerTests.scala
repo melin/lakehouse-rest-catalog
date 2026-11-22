@@ -300,13 +300,40 @@ class LineageLiveServerTests {
       s"snapshot:$snapshot"
     }
     assertEquals("COMMITTED", report.path("commit").asText())
+    assertEquals(3, report.path("batch").path("inputRows").asInt())
+    assertEquals(2, report.path("batch").path("violatedRows").asInt(),
+      "空值行同时命中两个规则，但整批只计一次")
+    assertEquals(1, report.path("batch").path("droppedRows").asInt())
     val stats = report.path("rules").elements().asScala.map(r => r.path("ruleId").asText() -> r.path("counts")).toMap
     assertEquals(2, stats(completeness).path("passed").asInt())
     assertEquals(1, stats(completeness).path("failed").asInt())
     assertEquals(1, stats(validity).path("passed").asInt())
     assertEquals(1, stats(validity).path("failed").asInt())
     assertEquals(1, stats(validity).path("unknown").asInt())
+    // 代理先交付回写，再模拟网关超时。重试必须使用同一结果和提交标识。
+    val proxy = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0)
+    val accepted = new java.util.concurrent.atomic.AtomicReference[JsonNode]()
+    proxy.createContext("/", exchange => {
+      try {
+        val forwarded = MAPPER.readTree(exchange.getRequestBody)
+        accepted.set(client.report(id, forwarded, key))
+        exchange.sendResponseHeaders(504, -1)
+      } finally {
+        exchange.close()
+      }
+    })
+    proxy.start()
+    try {
+      val timedOut = new io.github.melin.lakehouse.rest.spark.QualityBatch.Client(
+        URI.create(s"http://127.0.0.1:${proxy.getAddress.getPort}"), token)
+      val error = assertThrows(classOf[IllegalArgumentException], () => timedOut.report(id, report, key))
+      assertTrue(error.getMessage.contains("HTTP 504"))
+      assertNotNull(accepted.get(), "服务端已保存第一次回写")
+    } finally {
+      proxy.stop(0)
+    }
     val first = client.report(id, report, key)
+    assertEquals(accepted.get(), first)
     assertEquals("FAIL", first.path("qualityVerdict").asText())
     assertEquals(first, client.report(id, report, key))
     val readId = UUID.randomUUID().toString
@@ -314,6 +341,7 @@ class LineageLiveServerTests {
     val readRun = client.request(readId, tableId, "fixture:quality_target", readKey)
     val readResult = io.github.melin.lakehouse.rest.spark.QualityBatch.profile(session.table(target), readRun)
     assertEquals("NOT_APPLICABLE", readResult.path("commit").asText())
+    assertEquals(0, readResult.path("batch").path("droppedRows").asInt())
     assertFalse(readResult.has("commitRef"))
     val readStats = readResult.path("rules").elements().asScala
       .map(rule => rule.path("ruleId").asText() -> rule.path("counts")).toMap

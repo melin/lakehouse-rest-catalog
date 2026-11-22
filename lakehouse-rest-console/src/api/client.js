@@ -131,6 +131,9 @@ export async function request(name, { params = {}, body, form, ...rest } = {}) {
   }
   const url = `${getBaseUrl()}${buildPath(name, params)}`
   const headers = { Accept: 'application/json' }
+  if (name === 'requestQualityRun' && rest.runToken) {
+    headers['X-Quality-Run-Token'] = rest.runToken
+  }
   const token = getToken()
   if (token) {
     headers.Authorization = `Bearer ${token}`

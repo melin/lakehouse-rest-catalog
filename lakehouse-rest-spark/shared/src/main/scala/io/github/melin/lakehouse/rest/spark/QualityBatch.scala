@@ -63,26 +63,30 @@ object QualityBatch {
     val rows = result.putArray("rules")
     try {
       val flags = names.map(attribute)
-      val aggregates = Seq(count(lit(1))) ++ flags.flatMap { value =>
+      val violations = flags.map(value => !coalesce(value, lit(false)))
+      val anyViolation = violations.foldLeft(lit(false))(_ || _)
+      val dropViolation = rules.zip(violations).collect {
+        case (rule, violation) if rule.path("definition").path("action").asText() == "DROP" => violation
+      }.foldLeft(lit(false))(_ || _)
+      val aggregates = Seq(count(lit(1)), count(when(anyViolation, 1)),
+        count(when(if (append.isDefined) dropViolation else lit(false), 1))) ++ flags.flatMap { value =>
         Seq(count(when(value, 1)), count(when(!value, 1)), count(when(value.isNull, 1)))
       }
       val counts = marked.agg(aggregates.head, aggregates.tail: _*).head()
+      result.putObject("batch").put("inputRows", counts.getLong(0))
+        .put("violatedRows", counts.getLong(1)).put("droppedRows", counts.getLong(2))
       rules.zipWithIndex.foreach { case (rule, index) =>
         val entry = rows.addObject().put("ruleId", rule.path("ruleId").asText())
           .put("ruleVersion", rule.path("version").asInt())
-        entry.putObject("counts").put("passed", counts.getLong(3 * index + 1))
-          .put("failed", counts.getLong(3 * index + 2))
-          .put("unknown", counts.getLong(3 * index + 3)).put("notApplicable", 0)
+        entry.putObject("counts").put("passed", counts.getLong(3 * index + 3))
+          .put("failed", counts.getLong(3 * index + 4))
+          .put("unknown", counts.getLong(3 * index + 5)).put("notApplicable", 0)
       }
       result.put("execution", "SUCCEEDED")
       append match {
         case None => result.put("commit", "NOT_APPLICABLE")
         case Some(write) =>
-          val allowed = rules.zip(flags).collect {
-            case (rule, value) if rule.path("definition").path("action").asText() == "DROP" =>
-              coalesce(value, lit(false))
-          }.foldLeft(lit(true))(_ && _)
-          val output = marked.filter(allowed).select(schemaNames.map(attribute): _*)
+          val output = marked.filter(!dropViolation).select(schemaNames.map(attribute): _*)
           try {
             val commit = write(output)
             require(commit != null && commit.nonEmpty, "Target must return a commit reference")
