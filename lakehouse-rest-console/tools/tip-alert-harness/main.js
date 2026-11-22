@@ -48,9 +48,9 @@ const App = {
       block('TipAlert（warning，title 属性而非插槽）',
         h(TipAlert, {
           type: 'warning',
-          title: '控制台一期不提供 Iceberg catalog 的表管理与数据浏览',
+          title: '控制台不提供 Lance catalog 的库表浏览',
         }, {
-          default: () => '创建后可以在 catalog 详情查看协议与能力，表数据请通过 Spark 等 Iceberg REST 客户端访问。',
+          default: () => 'Lance 数据集由客户端写进仓库，服务端只做登记（declare / register）。库与表请用 Lance 客户端访问。',
         })),
       block('TipAlert（只有标题、没有正文：不出现空问号）',
         h(TipAlert, { type: 'info', title: '这条提示没有补充说明' })),

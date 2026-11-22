@@ -570,7 +570,7 @@ Iceberg 的 `delete namespace` 级联删表（规格要求 namespace 非空时�
 
 | 页面 | 改动 | 落地 |
 | --- | --- | --- |
-| 新建 Catalog 弹窗 | 在「名称」与「类型」之间插入**「表格式」**选择（Paimon / Iceberg），选项下方带一行影响面说明：选 Iceberg 后客户端只能走 Iceberg REST 路径、表详情页签会不同；**创建后不可改** | ✅ 用选项卡片（不是下拉）：每个选项要能读出「客户端走哪段路径」与一句话影响面。选中 Iceberg 时额外弹一条说明，把「控制台一期不浏览 Iceberg 表」说在提交之前 |
+| 新建 Catalog 弹窗 | 在「名称」与「类型」之间插入**「表格式」**选择（Paimon / Iceberg），选项下方带一行影响面说明：选 Iceberg 后客户端只能走 Iceberg REST 路径、表详情页签会不同；**创建后不可改** | ✅ 用选项卡片（不是下拉）：每个选项要能读出「客户端走哪段路径」与一句话影响面。初期选中 Iceberg 曾弹「一期不浏览 Iceberg 表」的提示，目录浏览 / 建表 / 表详情 / 数据预览落地后该提示已**移除**（功能在，提示是错的）；只有 Lance 那条「不提供库表浏览」仍保留——它的限制是真的 |
 | Catalog 列表 | 新增「格式」列（`Paimon` / `Iceberg` 徽标）+ 顶部格式筛选；「类型」列保持 INTERNAL/EXTERNAL | ✅ 列序按效果图放在「名称」之后；筛选用**空串**表示「全部」而不是隐藏筛选器；筛选与徽标共用同一个归属函数（否则会出现「筛 Paimon 时那一行不出现、但它写着 Paimon」） |
 | Catalog 详情 | 新增「协议与能力」卡片：本 catalog 的基址（`/v1/{prefix}`）、协议版本、**已声明端点清单**与**不支持的能力**（把 §6 的边界摆到页面上，排障时不用去读文档） | ✅ 清单读的是 `GET /v1/config?warehouse=` **下发原文**（前端不抄），另加 namespace 分隔符、凭据下发两行；「协议版本」没做——服务端不校验 `format-version`（客户端给几就存几），写「v1/v2 支持、v3 透传」是一句无法从代码核实的断言 |
 | 表详情 | 页签随格式伸缩：Iceberg 表 = 详细信息 / 快照 / 标签 / 分支 / 文件列表 / 存储优化（**没有**分区、消费者、语义视图、数据访问的 Paimon 语义）；「详细信息」多两行：`metadata-location`、`format-version`，并在「metadata 版本」处给一个看原始 JSON 的入口（复用现有 `JsonBlock`） | ✅ **独立页 `IcebergTableView`**（路由 `/iceberg-tables/...`），与 Paimon 版平行而不是同一页加 `v-if`——数据几乎全部来自一次 `loadTable` 的整份 metadata，按需加载的单位与 Paimon 版完全不同。实际页签四块：**详细信息**（当前快照 summary 统计卡 + 元数据 KV + 字段表 + 分区 spec）、**快照**（`metadata.snapshots[]`；标签与分支在 Iceberg 里合成一张 `refs` map，不再拆两个页签）、**文件列表**（catalog 级文件端点，根 = warehouse，初始路径 = `metadata.location` 减 warehouse；location 在仓库外时给出去处）、**存储优化**（挂共用面板 `format="ICEBERG"`，见下一行）。快照回滚 / 过期不做：要走协议面的更新提交，控制台拼不出一轮合法的 `updates` / `requirements`。页头另有「权限」按钮跳「权限管理」页并带 `?catalog=` |

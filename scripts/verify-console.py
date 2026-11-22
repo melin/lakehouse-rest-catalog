@@ -1125,16 +1125,17 @@ check("新建表单从 meta 取候选与默认值、提交时带上 catalogForma
 # 「Paimon 走 /v1/{prefix}/databases/**」这类协议细节搬到第 1 节，而同一件事在
 # 「引擎接入配置」里已经按面写清了。页头那句「名称与表格式创建后不可更改……
 # 它有三档」也一并删掉（v3 起是五档，那句话早就过期）。
-# 但这两句删掉之后，**影响面必须还有地方说**：选 Iceberg / Lance 之前要能看见
-# 「控制台这一期跟到哪」——它们的范围不同（Iceberg 缺表管理与数据浏览，
-# Lance 缺库表浏览但文件列表还在），因此仍是分开的两条 TipAlert。
-check("新建表单不再渲染格式说明与页头三档说明，影响面只由下方两条 TipAlert 承担",
+# 但这两句删掉之后，**仍然准确的限制必须还有地方说**：Lance 缺库表浏览但文件列表
+# 还在，因此它的 TipAlert 必须留着。Iceberg 那条「一期不提供表管理与数据浏览」已经
+# 过时——表管理 / 数据浏览 / 存储优化均已落地，再提示等于让用户去用别的客户端。
+# 这里反向钉住它不回来，否则哪天有人照着旧设计文档又加回去，校验不会再拦。
+check("新建表单不渲染过期格式说明，也不再提示 Iceberg 限制；Lance TipAlert 保留",
       "catalogFormatNote(" not in catalog_form_view
       and ":subtitle=" not in catalog_form_view
-      and "isIcebergCatalog(form.catalogFormat)" in catalog_form_view
+      and "控制台一期不提供 Iceberg" not in catalog_form_view
       and "isLanceCatalog(form.catalogFormat)" in catalog_form_view,
       "CatalogFormView 不该再渲染 catalogFormatNote 或页头 subtitle；"
-      "但 Iceberg / Lance 两条分开的 TipAlert 必须留着")
+      "Iceberg 的过时限制提示不该回来；Lance 的 TipAlert 必须留着")
 
 # 存储类型改成按钮组之后，两件事会**安静地**回退：
 #  ① 界面显示裸枚举值（`S3` / `AZURE` / `FILE`）——不认识 ADLS 的人看不出那是 Azure，

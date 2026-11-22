@@ -74,8 +74,8 @@
               </template>
               <!--
                 按钮组而不是三张卡：卡片占的高度会让下面「存储类型」被推到首屏之外。
-                选完**不再在下面补一句格式说明**——三种格式各自要提醒的事（控制台这一期
-                跟到哪、服务端本来就不做什么）已经由本卡片底部的两条 TipAlert 承担，
+                选完**不再在下面补一句格式说明**——三种格式里只有 Lance 还有要提醒的事
+                （服务端本来就不做库表浏览），由本卡片底部的 TipAlert 承担；
                 而「Paimon 走 /v1/{prefix}/databases/**」这类协议细节属于引擎接入那一节，
                 放在这里只是把同一件事说第二遍。
               -->
@@ -125,16 +125,8 @@
             -->
           </el-form>
 
-          <!-- 格式的「控制台这一期跟到哪」与「服务端本来就不做什么」分开说：
-               合并之后，用户会把「界面没做」读成「不支持」。 -->
-          <TipAlert
-            v-if="isCreate && isIcebergCatalog(form.catalogFormat)"
-            class="pc-form-alert"
-            type="warning"
-            title="控制台一期不提供 Iceberg catalog 的表管理与数据浏览"
-          >
-            创建后可以在 catalog 详情查看协议与能力，表数据请通过 Spark 等 Iceberg REST 客户端访问。
-          </TipAlert>
+          <!-- Iceberg 的表管理 / 数据浏览 / 存储优化均已落地，不需要在这里提示限制。
+               只有 Lance 仍不支持库表浏览（服务端只做登记），要把它说在提交之前。 -->
           <TipAlert
             v-if="isCreate && isLanceCatalog(form.catalogFormat)"
             class="pc-form-alert"
@@ -420,7 +412,6 @@ import {
   CATALOG_FORMATS,
   catalogFormatLabel,
   catalogFormatTagType,
-  isIcebergCatalog,
   isLanceCatalog,
   PAIMON,
 } from '@/utils/catalogFormat.js'
