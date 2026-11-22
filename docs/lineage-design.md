@@ -1083,6 +1083,19 @@ GET /api/management/v1/lineage/runs?ref=paimon.dws.order_daily&engine=SPARK&sinc
 `columns` 为空值。新运行返回 `AVAILABLE`，即使该次采集只有表级数据。
 累计图仍读取独立的边表，后续运行不会改写历史快照。
 
+V8 存量库验收（2026-11-22，构建基于 `c9c8e67`）使用本机隔离容器中的 MySQL 8.4.13 和
+PostgreSQL 16.15。两库均先迁移到 V7 并用 SQL 插入旧运行，再启动服务迁移到 V8。
+旧记录返回 `LEGACY_UNAVAILABLE`。通过 API 写入的两次新运行分别保存独立快照；
+第二次写入不改变第一次详情，启用隐藏列策略后，普通读取身份在两次详情中均看不到该列。
+
+- MySQL 显示 `Waiting for table metadata lock`，首次观测至释放读锁为 3.23 秒，
+  Flyway 报告 V8 耗时 3.369 秒。
+- PostgreSQL 显示 `Lock/relation` 并识别到阻塞会话，首次观测至释放读锁为 3.28 秒，
+  Flyway 报告 V8 耗时 3.441 秒。
+
+两次迁移均在释放人为持有的测试读锁后成功完成。该耗时包含约 3 秒的故意等待，
+样本为小规模测试库。
+
 ### 8.4 遍历口径
 
 | 情况 | 处理 |
