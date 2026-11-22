@@ -1,13 +1,12 @@
 # 数据质量治理设计（Data Quality / DQ）
 
-> **设计稿，未实现。** 本文只做设计，不写实现代码。
+> **设计稿，尚未实现。** §3–§8 与 §11 定义一期实现和验收契约。后续能力按 §11 分期。
 >
 > 外部参照：[Databricks Data Quality Management](https://www.databricks.com/discover/pages/data-quality-management)
-> 的六维质量模型、Constraints / Expectations 两类约束、Fail / Drop / Quarantine / Retain(Flag)
-> 四类处置，以及 Lakehouse Monitoring 的 Metric Tables。
+> 的质量维度、Constraints、Expectations 与监控。Expectations 内建 warn、drop、fail，隔离属于组合模式。
 >
 > 本文回答五个问题：**规则存在哪、怎么表达（§4–§5）、Spark 侧怎么执行（§6）、
-> 怎么让 paimon / iceberg / lance 三种格式零改动共用一套规则（§6.3）、这条规则到底拦得住谁（§7）**。
+> 怎样跨表格式复用规则判定并分别验收写入（§6.2）、这条规则到底拦得住谁（§7）**。
 > §8 是 API，§9 是控制台，§10 是与现有模块的边界，§11 是分期与验收。
 >
 > 配套产品原型：[`data-quality-mockup.html`](data-quality-mockup.html)——五个画面
@@ -29,7 +28,7 @@ Iceberg 的回填 Spark 脚本里写一遍、Lance 的导入任务里再写一�
 ### 1.2 一句话结论
 
 **把质量规则变成 catalog 的一等元数据（集中登记、带版本与审计），由 Spark 在执行侧统一消费；
-规则作用于 DataFrame 层，因此同一套规则对 paimon / iceberg / lance 零改动生效。**
+规则作用于 DataFrame 层，因此同一套规则可以由 Paimon、Iceberg 和 Lance 的 DataFrame 读取路径复用，写入动作需要逐连接器验收。**
 
 > 注意「零改动」说的是**同一套规则、同一段 enforcer 代码可复用**，不是「不可绕过」。
 > 本方案的强制点只落在「经过 enforcer 的写路径」上，覆盖面有明确边界——展开见 §7。
@@ -42,7 +41,7 @@ Iceberg 的回填 Spark 脚本里写一遍、Lance 的导入任务里再写一�
 | 做 | 不做 |
 | --- | --- |
 | 质量规则作为 catalog 实体：CRUD + 启停 + 版本/etag + 审计 | 替代调度系统的「任务依赖」——那是调度器的事 |
-| 六维模型 + 四类处置动作（Fail / Drop / Quarantine / Flag） | 自动发现/推断规则（profile 后自动建规则，P2 再议） |
+| 六维模型与四类处置的演进方向，一期使用 §11 的子集 | 自动发现/推断规则（profile 后自动建规则，P2 再议） |
 | Spark 侧格式无关执行（ON_WRITE 写前校验、ON_READ 读后画像） | 在服务端重算数据（服务端不读数据文件，只存元数据与结果） |
 | 运行结果、违规采样、指标快照落 catalog，控制台出趋势 | AI/模型层审计、SQL 执行限制——那些在 AI 应用层 |
 | 敏感数据「识别后可挂脱敏规则」的挂钩点 | 敏感数据自动分类识别（独立能力，见 §12） |
@@ -78,267 +77,99 @@ Iceberg 的回填 Spark 脚本里写一遍、Lance 的导入任务里再写一�
 
 ## 3. 总体设计
 
-```
-         ┌──────────────────────── catalog（服务端，只存元数据）────────────────────────┐
-         │  QualityRuleEntity   QualityRunEntity   QualityViolationEntity   QualityMetric │
-         └───────────────▲───────────────────────────────────────────▲──────────────────┘
-                         │ ① 拉规则 GET /quality-rules                │ ④ 回写结果 POST /quality-runs
-                         │                                           │
-   ┌─────────────────────┴───────────────────────────────────────────┴──────────────────┐
-   │                        Spark 侧 QualityEnforcer（引擎无关 / 格式无关）              │
-   │   df = spark.read.table("lakehouse.db.tbl")   ← paimon / iceberg / lance 皆同一入口  │
-   │   rules = QualityRuleClient.load(...)                                               │
-   │   (valid, invalid) = QualityEnforcer.partition(df, rules)                           │
-   │   QualityEnforcer.write(valid, invalid, rules, target)  ← 按 action 路由             │
-   └────────────────────────────────────────────────────────────────────────────────────┘
-                         │ ② 读数据（DataFrame）              │ ③ 处置（写目标 / 隔离 / 失败）
-                         ▼                                   ▼
-              paimon / iceberg / lance 表          {table}__dq_quarantine（坏行隔离表）
-```
+一期使用受管 Spark 批作业和 Paimon 单目标表写入。目录服务管理规则、执行授权和运行记录。
+执行器在申请运行后取得不可变的规则清单，锁定输入，再计算每行命中和每条规则统计。它根据规则
+判定是否允许目标写入，并异步补报已确认的提交结果。控制台展示运行摘要和逐规则结果。
 
-**角色分工**
-- **catalog**：规则的唯一真相源 + 运行结果与指标的存档。不读数据文件。
-- **Spark enforcer**：规则的执行者。读 DataFrame、算违规、按 action 处置、回写结果。
-- **控制台**：规则的编辑入口与结果的可视化，不参与执行。
-
-**三条不变量**
-1. 规则只在 catalog 改，引擎不持有规则副本（每次运行现拉，可加短 TTL 缓存）。
-2. 处置动作由规则定义，不由作业代码临时决定。
-3. 单条规则的运行结果必落一条 run；违规明细按采样存，不存全量。
+**一期覆盖范围**是经过 `QualityEnforcer` 的批量写入，以及使用同一执行器的手动只读巡检。
+覆盖面、实际输入范围和采样口径随运行保存。作业未通过执行器的写入不计为已校验。
 
 ---
 
 ## 4. 数据模型
 
-四个新实体，均继承 `AuditedEntity`（`owner` / `createdBy` / `updatedBy` / `createdAt` / `updatedAt`），
-并带 `version` 乐观锁（与 `DataPolicyEntity` 同构，后提交者 409）。仓储放 `core` 的
-`domain/repo`，与既有实体一致；DDL 由 `gen-mysql-ddl.sh` / `gen-postgres-ddl.sh` 生成。
+### 4.1 规则及版本
 
-### 4.1 `QualityRuleEntity`（`lakehouse_quality_rule`）
+规则以稳定的 `ruleId` 为主键，使用 catalog 内稳定的表 ID 定位目标，逻辑表名仅供展示。
+每次发布生成新的 `ruleVersion`，保存结构化 AST、作用域、列引用、严重程度、动作、阈值和启用状态。
+更新以 `baseVersion` 作比较并返回 409 冲突。重命名由稳定表 ID 跟随，删表后停止新运行并保留历史，
+同名新表有独立身份。一期同一表内按规则名约束唯一，允许同一列或维度挂多条规则。
+表达式在发布与执行前均绑定 schema，缺列或类型漂移报 `SCHEMA_MISMATCH`。
 
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `id` | uuid PK | 规则 ID |
-| `catalog_name` / `db_name` / `table_name` | varchar(255) | 作用目标；与 `lakehouse_table` 的逻辑引用一致 |
-| `column_name` | varchar(255), nullable | 列级规则填列名；**表级规则为 null** |
-| `dimension` | varchar(32) | 六维之一（见 §5.1） |
-| `expression` | text | Spark SQL 布尔式（VALIDITY / CONSISTENCY / ACCURACY 用） |
-| `column_set_json` | text, nullable | UNIQUENESS 用的列集，如 `["id"]` 或 `["tenant","order_no"]` |
-| `time_column` | varchar(255), nullable | TIMELINESS 用的时间列 |
-| `max_lag_ms` | bigint, nullable | TIMELINESS 的最大允许延迟（毫秒） |
-| `severity` | varchar(16) | `ERROR` / `WARN` / `INFO` |
-| `action` | varchar(16) | `FAIL` / `DROP` / `QUARANTINE` / `FLAG` |
-| `pass_rate_threshold` | double, nullable | 批量作业用；通过率低于此值即按 FAIL 处理 |
-| `enabled` | boolean | **默认 true**（与 `policy.enabled` 缺省一致；写 `false` 才停用） |
-| `trigger` | varchar(16) | `ON_WRITE` / `ON_READ` / `SCHEDULED` / `AD_HOC` |
-| `schedule_cron` | varchar(64), nullable | `SCHEDULED` 用 |
-| `version` | int | 乐观锁 / etag |
+### 4.2 作业运行与快照
 
-> 唯一约束建议：`(catalog_name, db_name, table_name, column_name, dimension, expression 摘要)` 防重；
-> 但同一列允许多条不同维度的规则（如 email 既有「非空」又有「格式合法」）。
+一次作业对应一条 `QualityRun`，按 `runId` 查明细。每条结果由 `runId + ruleId + ruleVersion`
+唯一标识，保存已发布规则的快照和最终统计，后续编辑或删除规则不会改写历史。运行另存表 ID、
+schema 版本、输入版本或批次标识、范围、引擎版本、`evaluatedAt`、触发者和触发类型。
+固定输入由快照、可重放批次或受控物化提供。只读巡检如果无法锁定输入，应记录一致性和覆盖限制。
 
-### 4.2 `QualityRunEntity`（`lakehouse_quality_run`）
+分别记录以下状态：
 
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `run_id` | uuid PK | 一次执行 |
-| `rule_id` | uuid, nullable | 单规则执行为规则 ID；整表批量可为 null |
-| `catalog_name` / `db_name` / `table_name` | varchar | 目标 |
-| `triggered_by` | varchar(16) | `WRITE` / `READ` / `SCHEDULED` / `AD_HOC` |
-| `engine` | varchar(16) | 本期恒 `SPARK` |
-| `started_at` / `finished_at` | bigint | epoch 毫秒 |
-| `status` | varchar(16) | `RUNNING` / `SUCCESS` / `FAILED` |
-| `total_rows` / `violated_rows` | bigint | 统计口径见 §6.5 |
-| `pass_rate` | double | `1 - violated_rows/total_rows`（多规则时按「任一不通过」计行） |
-| `note` | varchar(1024) | 失败原因 / 引擎侧摘要 |
+- 执行状态为 `QUEUED`、`RUNNING`、`SUCCEEDED`、`ERROR`，发起和结束时间单独记录。
+- 质量结论为 `PASS`、`FAIL`、`NO_DATA` 或 `INDETERMINATE`，数据不达标和执行故障可单独查询。
+- 目标提交状态为 `NOT_APPLICABLE`、`NOT_STARTED`、`COMMITTED` 或 `UNKNOWN`。确认提交须带目标提交标识。
+  `UNKNOWN` 只能经查询目标提交记录后继续处理。上报暂未确认由执行器的持久记录跟踪，服务端不会把沉默当作写入失败。
 
-### 4.3 `QualityViolationEntity`（`lakehouse_quality_violation`）
+### 4.3 统计、采样和保留
 
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `id` | uuid PK | |
-| `run_id` / `rule_id` | uuid | 归属 |
-| `ref` | varchar | `catalog.db.table` |
-| `row_locator` | varchar(512) | 行定位：分区 + 主键 / 文件 + offset（实现相关） |
-| `violated_expression` | varchar(2048) | 命中的表达式或列集 |
-| `severity` | varchar(16) | |
-| `detected_at` | bigint | |
-
-> **采样入库**：默认每规则最多存 N 条（如 100），并记 `violated_rows` 总数。全量坏行落在
-> quarantine 表里，catalog 只存样本与计数，避免大表把元数据库撑爆。
-
-### 4.4 `QualityMetricSnapshotEntity`（`lakehouse_quality_metric`）
-
-对标 Databricks 的 Metric Table，用于趋势与 drift。
-
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `id` | uuid PK | |
-| `ref` | varchar | `catalog.db.table` |
-| `run_id` | uuid | 归属 run |
-| `metric_name` | varchar(64) | `null_ratio` / `distinct_ratio` / `row_count` / `freshness_ms` …… |
-| `metric_value` | double | |
-| `captured_at` | bigint | |
-
-### 4.5 DDL 示意（生成物，勿手改）
-
-```sql
-create table lakehouse_quality_rule (
-  id varchar(64) not null,
-  catalog_name varchar(255) not null,
-  db_name varchar(255) not null,
-  table_name varchar(255) not null,
-  column_name varchar(255),
-  dimension varchar(32) not null,
-  expression text,
-  column_set_json text,
-  time_column varchar(255),
-  max_lag_ms bigint,
-  severity varchar(16) not null,
-  action varchar(16) not null,
-  pass_rate_threshold double,
-  enabled boolean not null default true,
-  trigger varchar(16) not null,
-  schedule_cron varchar(64),
-  version int not null default 0,
-  -- AuditedEntity 列：owner / created_by / updated_by / created_at / updated_at
-  primary key (id)
-);
-```
-
-> 与既有约定一致：**新增 `not null` 列必须带 `default`**，否则存量行的 `ADD COLUMN` 跑不通；
-> 加完实体先 `install core` 再跑 `gen-mysql-ddl.sh`，别手改生成物。
+逐规则结果保存 `inputRows`、`evaluatedRows`、`passedRows`、`failedRows`、`unknownRows`、
+`notApplicableRows`、实际阻断或丢弃计数及通过率。作业汇总按行去重并分别呈现违规、保留与丢弃数量。
+指标同时记录扫描范围、全量或采样、采样率和统计方法，趋势只比较相同口径。
+一期不保存原始坏行、主键或文件偏移。后续采样、隔离数据、运行及指标分别定义保留期和访问权限。
+表实体和迁移由仓库现行 Flyway 和 DDL 生成流程管理，运行快照随运行记录清理。
 
 ---
 
 ## 5. 规则语义
 
-### 5.1 六维怎么表达
+### 5.1 判定与统计
 
-| 维度 | 适用层级 | 表达方式 | Spark 判定 |
-| --- | --- | --- | --- |
-| COMPLETENESS 完整性 | 列级 | `column_name` | `col IS NOT NULL`（可扩展为「非空且非空串」） |
-| UNIQUENESS 唯一性 | 表级 / 列集 | `column_set_json` | `count(*) over (partition by cols) = 1` |
-| VALIDITY 有效性 | 列级 | `expression` | 逐行布尔式为 false 即违规 |
-| CONSISTENCY 一致性 | 表级（跨列） | `expression` | 如 `total = qty * price` |
-| ACCURACY 准确性 | 表级 / 列级 | `expression` | 如「金额与对账源差额在阈值内」 |
-| TIMELINESS 时效性 | 列级 | `time_column` + `max_lag_ms` | `current_timestamp() - to_timestamp(col) > lag` |
+一期支持 `COMPLETENESS` 的 `IS NOT NULL` 和 `VALIDITY` 的确定性布尔谓词。
+复用行列策略的 AST 校验基础，DQ 只开放布尔谓词所需的子集，拒绝任意 SQL、UDF、子查询、
+聚合及非确定性函数。规则先判适用性，再将布尔真、假、NULL 分别记为 `PASS`、`FAIL`、`UNKNOWN`。
+一期未配置适用条件时所有输入行均适用；`UNKNOWN` 单列计数，并与 `FAIL` 一起计为违规。
+`NOT_APPLICABLE` 不进入分母。通过率为 `passedRows / evaluatedRows`，
+其中 `evaluatedRows = passedRows + failedRows + unknownRows`。分母为零时通过率为 null，
+以 `NO_DATA` 展示。发布规则时校验类型以及阈值必须有限且位于 [0, 1]。
 
-> `expression` 走与行过滤/脱敏同一套 **SQL 表达式白名单**（`parseExpression` + 白名单 AST），
-> 不注册 UDF，不执行任意代码。这是复用 `row-filter-column-mask-design.md` §13 的现成能力。
->
-> 六维里只有 `COMPLETENESS` 在部分格式上能下推成**格式级约束**；`UNIQUENESS` / `VALIDITY`
-> 在三种格式上一律按**软规则**执行（enforcer 判定 + 处置动作）。控制台不要承诺「硬约束」，
-> 原因见 §7.5。
+### 5.2 动作和冲突
 
-### 5.2 四类处置动作
+`severity` 决定告警级别，`action` 决定行和批次处置。一期 `FLAG` 仅上报，保留输入 schema；
+`DROP` 只丢弃命中该规则的失败或未知行。一行只命中 `FLAG` 时保留，同一行命中多条 DROP 时只丢一次。
+先汇总全部规则并计算质量结论，再规划一次写入。只读巡检只报告判定，所有写动作均标记未执行。
 
-| action | 作业结果 | 数据动作 | 适用 |
-| --- | --- | --- | --- |
-| `FAIL` | 失败 | 不写入（提交前 abort） | 关键规则：主键唯一、关键非空（软规则判定，非格式级约束） |
-| `DROP` | 继续 | 丢弃违规行，只写合法行 | 可容忍少量脏行的导入 |
-| `QUARANTINE` | 继续 | 合法行写目标表，违规行写 `{table}__dq_quarantine` | 需保留坏行后续修复重跑 |
-| `FLAG` | 继续 | 全量写入，附加 `dq_violations` 数组列；或只上报不写 | 观察期 / 只监控 |
+一期不开放阻断阈值。后续 `FAIL` 可配置最小通过率，缺省为 1.0，仅在评估行数大于零且通过率小于
+阈值时阻断整批。引入 `QUARANTINE` 后，先判整批阻断；未阻断时逐行按
+`QUARANTINE > DROP > FLAG` 路由，并保留全部命中规则 ID。
 
-> `QUARANTINE` 是**本方案独有的动作**：Databricks 没有 `ON VIOLATION QUARANTINE`，它的做法是
-> 「drop 一份 + 反向条件再写一张表」这种**模式**，两张表之间没有事务保证。我们把它做成一等动作
-> 省掉用户写两遍逻辑，代价是**得自己保证好行与坏行的落盘原子性**——见 §7.6。
+### 5.3 后续维度
 
-### 5.3 阈值
-
-- `pass_rate_threshold` 为空：`severity=ERROR` 时「有任一违规即 FAIL」，`WARN/INFO` 只记录。
-- 非空：`pass_rate < threshold` 才按 FAIL 处理（对「脏行比例极低」的大批量导入友好）。
-- 多规则命中同一行时，`FAIL` 的判定取「最严」——任一 `ERROR` 规则超阈即整体失败。
-
-### 5.4 触发方式
-
-| trigger | 含义 | 挂载点 |
-| --- | --- | --- |
-| `ON_WRITE` | 写前校验 | `QualityEnforcer.write(...)` 在写入前跑 |
-| `ON_READ` | 读后画像 | `QualityEnforcer.profile(...)` 只统计 + 落 metric，不改数据 |
-| `SCHEDULED` | 定时巡检 | 由 optimizer / 外部调度按 `schedule_cron` 触发 `POST /run` |
-| `AD_HOC` | 手动 | 控制台「立即运行」 |
+批内重复、与存量键冲突、全表唯一巡检是三种不同作用域，分别记录空键和重复组计数口径。
+与存量比对需固定参考快照，不能代替并发写入下的唯一性约束。时效性以运行的 `evaluatedAt`
+和 UTC 计算，另行定义空值、非法时间、未来值与迟到窗口。一致性先覆盖同一行内跨列关系；
+跨表准确性须显式声明参考表、快照、比对键、容差和授权。
 
 ---
 
 ## 6. Spark 实现
 
-### 6.1 为什么格式无关成立
+### 6.1 执行顺序
 
-三种表在 Spark 里都是 `lakehouse.<db>.<table>`，经本仓的 catalog REST connector 解析为
-`DataFrame`。DQ 的全部逻辑都在 **DataFrame 层**，规则是 **catalog 元数据**——
-所以：
+1. 使用调度调用 ID 为手动巡检去重，写任务使用稳定的作业和批次标识申请运行。目录原子保存运行与规则版本。
+2. 绑定同一份输入和 schema，在同一投影产生各规则命中，合并汇总和去重行数。后续处置使用逐规则标记。
+3. 写前锁定要写的输入。需要计数与写入两次消费时，按预算物化并复用同一结果，结束后释放资源。
+4. 一期最多写一个目标表；记录目标提交标识，按 `runId` 幂等回写执行和逐规则统计。
+   相同结果重报返回原响应，内容冲突返回 409。超时重试先根据持久作业记录和目标提交标识对账。
+   已提交则补报，已确认未提交才重试写入，未知则挂起人工或自动对账。
 
-```
-paimon  → spark.read.table("lakehouse.db.t1") → DataFrame ─┐
-iceberg → spark.read.table("lakehouse.db.t2") → DataFrame ─┼→ 同一段 QualityEnforcer
-lance   → spark.read.table("lakehouse.db.t3") → DataFrame ─┘
-```
+### 6.2 覆盖与成本
 
-**唯一格式相关的是 quarantine 写回**：坏行要写回同 catalog 的 `{table}__dq_quarantine`，
-由各格式的 connector 自己落盘（Paimon / Iceberg / Lance 的 writer 各自处理），enforcer 只负责
-「把 DataFrame 交给对应 catalog 表的写接口」。
+写前校验使用全量批次。只读巡检可按快照、分区与列裁剪，画像采样必须报告覆盖范围和样本量。
+先执行轻量规则，再独立测量全局唯一性带来的 shuffle。记录扫描行数、扫描和 shuffle 字节、执行、
+写入及上报耗时。统一 DataFrame 层负责判定，连接器的快照固定、提交识别和可重试写入须分别验证。
 
-### 6.2 组件与 API
-
-```text
-QualityRuleClient
-  .load(spark, catalog, db, table)  -> Seq[QualityRule]
-      GET /api/catalogs/{c}/quality-rules?db=&table=&enabled=true
-      （进程内短 TTL 缓存，默认 60s，与策略下发同口径）
-
-QualityEnforcer
-  .partition(df, rules)             -> (validDF, invalidDF)
-  .write(validDF, invalidDF, rules, target)   // 按 action 路由
-  .profile(df, rules)               // ON_READ：只统计 + 落 metric
-  .report(run)                      // POST 结果回 catalog
-```
-
-### 6.3 执行伪代码（示意，非交付）
-
-```scala
-val rules = QualityRuleClient.load(spark, "lakehouse", "ods", "orders")
-val df    = spark.read.table("lakehouse.ods.orders")
-
-val (valid, invalid) = QualityEnforcer.partition(df, rules)
-//  对每条规则生成一个违规掩码列，OR 起来得到「该行是否违规」；
-//  invalid 额外带 dq_rule_ids: array<string>，用于隔离表溯源。
-
-rules.foreach { r =>
-  r.action match {
-    case FAIL       => QualityEnforcer.assertPass(valid, invalid, r)  // 超阈则 abort
-    case DROP       => // valid 才进入下游
-    case QUARANTINE => QualityEnforcer.quarantine(invalid, target)    // 写 __dq_quarantine
-    case FLAG       => // 全量写，附 dq_violations 列
-  }
-}
-QualityEnforcer.report(run)   // 落 run / violation 采样 / metric
-```
-
-> 实际落地建议做一个 `QualityEnforcer.write(df, target)` 门面：内部先 `partition`、按 action
-> 决定写哪些行、再调用各格式 writer。这样业务代码只改一行 `df.write` → `QualityEnforcer.write`。
-
-### 6.4 FAIL 与 ACID
-
-- enforcer **在发起写入前**完成校验；未过阈值就直接抛 `QualityCheckFailedException`，
-  不产生任何提交——这比「写进去再回滚」更省，也不依赖各格式的回滚能力。
-- 若采用「边写边校验」（流式 `foreachBatch`），则利用 Paimon / Iceberg 的事务提交语义，
-  在 commit 前判定并放弃本次提交；Lance 同理由其 writer 处理。
-
-### 6.5 统计口径
-
-- `total_rows`：本次校验作用到的行数（不是整表行数；ON_WRITE 是这一批，ON_READ 是扫描范围）。
-- `violated_rows`：命中**任一**启用规则的行数（去重），不是各规则违规数之和。
-- `pass_rate = 1 - violated_rows / total_rows`，`total_rows=0` 时记 1.0 并在 note 标注。
-
-### 6.6 成本控制
-
-| 手段 | 说明 |
-| --- | --- |
-| 分区裁剪 | ON_READ 只扫最近分区（默认最新，可配 N 个） |
-| 采样 | `profile` 支持 `sampleRatio`，大表默认 0.1；ON_WRITE 不采样（要准） |
-| 列裁剪 | 只读规则涉及的列，避免全表宽行 |
-| 规则合并 | 同一 DataFrame 一次扫描算完所有规则，不逐规则重扫 |
+规则取不到、AST 不支持或 schema 漂移时，受管写入中止并记录执行错误；只读巡检记录错误及扫描范围。
+Spark 3.5 和 4.1 用同一组判定、目标数据和回写断言验证一期。
 
 ---
 
@@ -453,58 +284,43 @@ Output record: '{"sensor_id":"TEMP_001","temperature":-500,...}'
 不承诺格式级硬约束；只有 `COMPLETENESS` 在支持 `NOT NULL` 的表上可以「顺带」落成格式约束，
 但要在控制台显式标出「已下推」，别让两种强度混在一个绿灯里。
 
-### 7.6 Quarantine 是「模式」，不是动作
+### 7.6 隔离和流式写入
 
-Databricks 没有 `ON VIOLATION QUARANTINE`。官方口径是「自己实现」：`drop` 一份 + 反向条件再写
-一张表——**两张表之间没有事务保证**。
+隔离采用两个独立提交。为每个目标记录同一批次标识、提交状态及提交引用，可按照既定顺序写隔离表和
+主表。写入顺序只减少特定失败窗口。失败后查询两端状态，只重试缺失的提交；无法确认的一端进入对账。
+隔离表接入独立 ACL 和保留期。若某格式具有跨表事务，需要单独验收后才能声明跨表原子性。
 
-我们把它做成一等动作（§5.2），省掉用户写两遍逻辑；代价是**得自己保证好行与坏行的落盘原子性**，
-这个负担他们没有。
-
-> 落地要求：`QUARANTINE` 必须先写隔离表、再写目标表（或两者同属一个可提交单元）。
-> 反序会在中途失败时留下「坏行进了隔离表、好行没进主表」；顺序反了则是「好行已提交、坏行丢了」。
-> 这一条进 §11.1 的 P2 交付内容与验收。
-
-### 7.7 本次同步落地的三处修正
-
-1. **措辞**：描述本方案时避免「不可绕过 / 强约束」，统一说「覆盖本写路径」（§7.3 的「不可绕过」
-   说的是 Databricks 表约束，保留）；§1.2 的「零改动生效」也保留（那是事实），但补了边界说明。
-2. **边界表**（§10）在「凭据下发」那一行补上：凭据一旦到调用方手上，直连文件写入不受 DQ 约束。
-3. **风险表**（§12）新增三条：格式约束能力不对等、quarantine 写入不原子、规则被绕过。
+Spark `foreachBatch` 默认至少一次。流式按稳定查询身份、checkpoint 世代及 batchId 派生运行与
+目标写入幂等键，在目标确认幂等能力前不提供流式写门禁。覆盖半成功、重复微批、checkpoint 重建和
+提交成功后上报中断。
 
 ---
 
 ## 8. API 契约
 
-沿用 Management API 风格（`/api/catalogs/{catalog}` 已在授权拦截器覆盖范围内）。
+统一使用 `/api/management/v1/catalogs/{catalog}/quality`。现有 Bearer 拦截器覆盖该基址；
+表级和操作级授权由控制器或服务显式判定。请求中的规则 ID、运行 ID 和表 ID 均须与路径
+catalog 一致。管理接口、执行申请和结果回调分别验证相应授权。
 
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| GET | `/api/catalogs/{c}/quality-rules` | 列表；支持 `db` / `table` / `dimension` / `enabled` 过滤 |
-| POST | `/api/catalogs/{c}/quality-rules` | 新建 |
-| PUT | `/api/catalogs/{c}/quality-rules/{id}` | 更新（带 `version`，冲突 409） |
-| DELETE | `/api/catalogs/{c}/quality-rules/{id}` | 删除 |
-| POST | `/api/catalogs/{c}/quality-rules/{id}/run` | 立即运行（异步，返回 runId） |
-| GET | `/api/catalogs/{c}/quality-runs` | 运行历史；`table` / `from` / `to` |
-| GET | `/api/catalogs/{c}/quality-runs/{runId}` | 单次详情 |
-| GET | `/api/catalogs/{c}/quality-runs/{runId}/violations` | 违规采样 |
-| GET | `/api/catalogs/{c}/quality-metrics` | 指标序列；`table` / `metric` / `from` / `to` |
+- `GET/POST /rules` 列出和创建规则。用表 ID、维度、启用状态及游标分页。
+- `GET/PUT/DELETE /rules/{ruleId}` 读、发布新版本或停用归档。更新携带 `baseVersion`。
+- `POST /runs` 幂等申请运行。手动只读巡检返回 202 和 runId；受管执行另行领取规则快照与执行授权。
+- `PUT /runs/{runId}/result` 由同一运行授权的执行身份提交结果。验证规则版本、状态转换和幂等载荷。
+- `GET /runs` 和 `GET /runs/{runId}` 查询摘要和逐规则结果，返回范围、统计和提交状态。
+- 后续增加 `GET /runs/{runId}/violations` 和 `GET /metrics`。样本不随普通运行详情返回。
 
-> **授权要点**：catalog 端点只加控制器判权不够——`AuthorizationInterceptor` 先执行，
-> `resolve()` 返 null 即 403。新端点必须登记进运行时端点表，守它的是「运行时端点数 == 登记数」。
-
-**权限点建议**：读规则用 `SELECT`（与表可见性一致）；写规则需要表级 `UPDATE` 或管理角色；
-`/run` 需要 `SELECT`（只读校验）。写规则、删除规则、运行均记审计。
-
-**事件**：接入现有 [`event-framework.md`](event-framework.md)，发
-`quality.rule.created` / `quality.rule.updated` / `quality.run.completed`（带 pass_rate、violated_rows），
-供告警与后续 AIOps 消费。
+规则管理、触发巡检、查询指标、查看违规采样和上报结果分别授权。可修改数据的主体无需因此取得规则
+管理权限。具备表查询权限的主体仍需取得巡检权限，且受扫描预算、限流与表级策略限制。
+结果回调凭据限定单 run，禁止替其他表或运行回写。审计创建、编辑、触发、回调及敏感样本读取。
+事件在运行结论持久化后发布；需要可靠重投的事件复用现有 outbox，发布按事件 ID 去重。
 
 ---
 
 ## 9. 控制台
 
 ### 9.1 页面清单
+
+下表涵盖全部阶段。P1 启用规则管理和运行摘要及逐规则结果，采样与趋势按后续阶段交付。
 
 | 页面 | 路由（建议） | 内容 |
 | --- | --- | --- |
@@ -538,8 +354,8 @@ Databricks 没有 `ON VIOLATION QUARANTINE`。官方口径是「自己实现」�
 | 血缘（`Lineage*`） | 正向协同：DQ 失败可沿血缘定位下游影响面；metric 变化可与血缘 run 关联（AIOps 的输入） |
 | 审计（`AuditedEntity`） | 规则与 run 都带审计列；写规则/运行记审计事件 |
 | 事件框架（`event-framework.md`） | 发 `quality.run.completed` 等事件，供告警与 AIOps |
-| 凭据下发 | 无直接关系；enforcer 用调用者令牌读表，走既有认证。**但凭据一旦到调用方手上，直连文件写入就不受 DQ 约束**——强制点只在「经过 enforcer 的写路径」上（§7.4），这与行过滤那条硬边界同源 |
-| 表元数据（`lakehouse_table`） | 规则按 `catalog.db.table` 逻辑引用，不建外键；表删除时规则置为 orphan（`ON_READ` 报告 `TABLE_NOT_FOUND`） |
+| 凭据下发 | 无直接关系；执行器用受管身份和运行授权访问数据，巡检遵循查询主体的表策略。**但凭据一旦到调用方手上，直连文件写入就不受 DQ 约束**——强制点只在「经过 enforcer 的写路径」上（§7.4），这与行过滤那条硬边界同源 |
+| 表元数据（`lakehouse_table`） | 规则绑定稳定表 ID，逻辑名称用于展示；删表后归档规则，已申请但未启动的运行记 `TABLE_NOT_FOUND` |
 
 **明确不做的边界**（与所引文章一致）：
 - 任务依赖 → 调度器；
@@ -552,38 +368,28 @@ Databricks 没有 `ON VIOLATION QUARANTINE`。官方口径是「自己实现」�
 
 ### 11.1 分期
 
-| 阶段 | 内容 | 交付 |
-| --- | --- | --- |
-| P0 | 四实体 + DDL + management DTO/端点 + 控制台规则 CRUD | 规则可登记、可查、可启停 |
-| P1 | Spark `QualityEnforcer`（`FLAG` / `DROP` 先行）+ run/violation 回写 + 控制台运行历史 | 规则可执行、结果可见 |
-| P2 | `QUARANTINE`（隔离表 + TTL + 好行/坏行落盘原子性）+ `FAIL`（阈值/ACID）+ ON_READ 指标 + 趋势图 | 完整四动作 + 监控 |
-| P3 | SCHEDULED + 事件告警 + 与血缘/AIOps 联动 | 自动巡检闭环 |
+- **P0 契约与管理面**。固化规则版本、运行状态、授权、幂等协议和逐规则统计，之后落实体、迁移与 API。
+- **P1 最小闭环**。受管 Spark 批处理与手动只读巡检，先接 Paimon 完整性、有效性、FLAG、DROP。
+  展示规则管理、运行摘要与逐规则计数。
+- **P2 扩展**。按连接器验收 Iceberg 和 Lance，再增加明确作用域的唯一性和时效、读画像、FAIL 与采样权限。
+- **P3 恢复与调度**。交付具备对账能力的隔离、流式批次幂等、调度和告警。定时运行复用现有租约机制并按触发时间去重。
 
-### 11.2 验收清单（P1 最小闭环）
+### 11.2 P1 验收
 
-1. 在 catalog 建一条 `COMPLETENESS` 规则，Spark 通过 `lakehouse.ods.orders` 写入含 null 的批次：
-   - `QUARANTINE` 时合法行进目标表、坏行进 `orders__dq_quarantine`、run 记 `violated_rows`。
-2. 同一规则分别对 paimon / iceberg / lance 三张表执行，**不改一行 enforcer 代码**。
-3. 规则改 `version` 后并发保存，后提交者得到 409。
-4. `POST /run` 返回 runId，`GET /quality-runs` 能看到 `pass_rate` 与 `status`。
-5. 控制台「数据质量」页签显示该表规则与最近通过率。
-6. 删除表后，`ON_READ` 的 run 记 `TABLE_NOT_FOUND` 且不抛 500。
-
----
+1. 同一批对完整性和有效性分别记录真、假、NULL 与空批次；空批次返回 `NO_DATA` 和 null 通过率。
+2. 一行仅命中 FLAG 时保留，命中 DROP 时只丢一次。多规则命中的总违规数按行去重，目标 schema 稳定。
+3. 作业固定输入和规则版本。运行中发布规则或重命名表，不改变历史结果；缺列在提交前拒绝，删后同名重建不继承规则。
+4. 模拟已提交、回写超时及重复回调。相同结果重报只补记录，冲突内容返回 409，目标只提交一次。未知提交不得盲重试。
+5. 验证并发改规则 409、跨目录访问拒绝、普通指标读取不返回样本、执行凭据不能跨 run 上报。
+6. Spark 3.5 和 4.1 使用真实 Paimon 表跑同一组用例，核对入库数据、逐规则统计和最终提交状态。
+7. 手动巡检只读，报告范围与覆盖限制。无数据、未达标、超时和权限错误在控制台可区分。
 
 ## 12. 风险与未决
 
-| 风险 | 说明 | 对策 |
-| --- | --- | --- |
-| 大表全量校验太贵 | ON_WRITE 不能采样，宽表扫描昂贵 | 规则只覆盖关键列；分区裁剪；`LIMIT` 预检 + 全量复核两段 |
-| quarantine 表膨胀 | 坏行长期累积 | 隔离表按 `detected_at` 分区 + TTL（复用 optimize 的 expire 能力） |
-| 规则冲突 | 同一列多条规则、动作不一致 | 同一列同维度唯一；跨维度按「最严动作」合并，控制台提示 |
-| 表达式安全 | 用户写任意表达式 | 复用行过滤/脱敏的 SQL 白名单 AST，不注册 UDF |
-| 格式差异 | quarantine 写入各格式路径不同 | enforcer 只产 DataFrame，写回交给各 connector |
-| 格式约束能力不对等 | 只有「非空」勉强三家对齐；值域 / 唯一性语义各不相同（§7.5） | 统一 DQ 只承诺软规则；硬约束按格式单独实现，控制台按格式灰掉不可用选项 |
-| quarantine 写入不原子 | 好行与坏行分两次写，中途失败会出现「一成一败」 | 先写隔离表再写目标表；两者同属一个可提交单元；P2 验收显式覆盖（§7.6） |
-| 规则被绕过 | 强制点只在 enforcer 写路径上，作业直写或凭据直连都不生效（§7.4） | 文档与控制台明确标注覆盖范围；如需升级，做 Spark 侧写路径注入（L0） |
-| 敏感数据识别 | 本设计不含自动分类 | 预留「分类结果 → 推荐脱敏规则」的挂钩点，独立能力后续补 |
+- 全量批次和全局规则在大表上的扫描、shuffle 与物化预算需单独压测。
+- 若连接器无法根据提交标识确认写入结果，先保留只读巡检和 FLAG 观测能力，写入故障进入对账。
+- 裸存储访问和未接入执行器的写入没有质量结果。覆盖率应以可观测的受管作业和目标提交为口径。
+- 静态原型包含后续阶段界面。实现时按 §11 收敛一期动作、规则维度和样本可见性。
 
 ---
 
