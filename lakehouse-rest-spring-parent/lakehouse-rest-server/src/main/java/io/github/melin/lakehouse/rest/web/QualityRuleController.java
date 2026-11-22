@@ -132,7 +132,7 @@ public class QualityRuleController {
                 .orElseThrow(() -> new ApiException(404, null, id, "Quality rule does not exist"));
     }
 
-    private TableEntity requireTable(String catalog, String id, Access access) {
+    TableEntity requireTable(String catalog, String id, Access access) {
         if (id == null || id.isBlank()) {
             throw ApiException.badRequest("tableId is required");
         }
@@ -148,7 +148,7 @@ public class QualityRuleController {
         return table;
     }
 
-    private static Rule view(QualityRuleVersionEntity row) {
+    static Rule view(QualityRuleVersionEntity row) {
         return new Rule(row.getRuleId(), row.getTableId(), row.getRuleName(), row.getRuleVersion(),
                 Json.read(row.getDefinitionJson(), Definition.class), row.getPrincipal(), row.getPublishedAt());
     }

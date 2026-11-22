@@ -1550,6 +1550,53 @@
     comment on column lakehouse_quality_rule_version.principal is
         '发布主体';
 
+    create table lakehouse_quality_run (
+        evaluated_at bigint not null,
+        id varchar(36) not null,
+        callback_digest varchar(64) not null,
+        catalog_id varchar(64) not null,
+        request_digest varchar(64) not null,
+        table_id varchar(64) not null,
+        input_ref varchar(255) not null,
+        principal varchar(255) not null,
+        result_json text,
+        snapshot_json text not null,
+        primary key (id)
+    );
+
+    comment on table lakehouse_quality_run is
+        '数据质量运行与结果';
+
+    comment on column lakehouse_quality_run.evaluated_at is
+        '固定评估时间戳';
+
+    comment on column lakehouse_quality_run.id is
+        '运行标识';
+
+    comment on column lakehouse_quality_run.callback_digest is
+        '单次回写密钥摘要';
+
+    comment on column lakehouse_quality_run.catalog_id is
+        '目录稳定标识';
+
+    comment on column lakehouse_quality_run.request_digest is
+        '申请内容摘要';
+
+    comment on column lakehouse_quality_run.table_id is
+        '目标表稳定标识';
+
+    comment on column lakehouse_quality_run.input_ref is
+        '固定输入版本或批次';
+
+    comment on column lakehouse_quality_run.principal is
+        '申请主体';
+
+    comment on column lakehouse_quality_run.result_json is
+        '最终执行与提交结果';
+
+    comment on column lakehouse_quality_run.snapshot_json is
+        '规则快照';
+
     create table lakehouse_scheduler_lease (
         acquired_at bigint,
         expires_at bigint,

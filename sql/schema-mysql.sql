@@ -456,6 +456,20 @@ USE `lakehouse_catalog`;
         primary key (id)
     ) comment='数据质量规则发布历史' engine=InnoDB;
 
+    create table lakehouse_quality_run (
+        evaluated_at bigint not null comment '固定评估时间戳',
+        id varchar(36) not null comment '运行标识',
+        callback_digest varchar(64) not null comment '单次回写密钥摘要',
+        catalog_id varchar(64) not null comment '目录稳定标识',
+        request_digest varchar(64) not null comment '申请内容摘要',
+        table_id varchar(64) not null comment '目标表稳定标识',
+        input_ref varchar(255) not null comment '固定输入版本或批次',
+        principal varchar(255) not null comment '申请主体',
+        result_json longtext comment '最终执行与提交结果',
+        snapshot_json longtext not null comment '规则快照',
+        primary key (id)
+    ) comment='数据质量运行与结果' engine=InnoDB;
+
     create table lakehouse_scheduler_lease (
         acquired_at bigint comment '本轮租约开始时刻（epoch 毫秒）',
         expires_at bigint comment '租约到期时刻（epoch 毫秒）；到期即可被他人抢走',

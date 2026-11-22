@@ -690,11 +690,43 @@ class DataPolicyApiTests {
         String rule = endpoint + "/" + created.path("ruleId").asString();
         assertEquals(1, created.path("version").asInt());
         assertEquals(1, json(200, "GET", rule, null).path("version").asInt());
+        String runPath = endpoint.substring(0, endpoint.length() - "/rules".length()) + "/runs";
+        String runId = java.util.UUID.randomUUID().toString();
+        String key = java.util.UUID.randomUUID().toString();
+        String request = """
+                {"runId":"%s","tableId":"%s","inputRef":"snapshot:1"}
+                """.formatted(runId, table(DB, TABLE2).getId());
+        var submit = post(runPath).contentType(MediaType.APPLICATION_JSON)
+                .header("X-Quality-Run-Token", key).content(request);
+        var accepted = mockMvc.perform(submit).andReturn().getResponse();
+        assertEquals(202, accepted.getStatus(), accepted.getContentAsString());
+        assertEquals(202, mockMvc.perform(submit).andReturn().getResponse().getStatus());
         String update = """
                 {"baseVersion":1,"dimension":"COMPLETENESS","column":"name","severity":"WARN","action":"DROP"}
                 """;
         assertEquals(2, json(200, "PUT", rule, update).path("version").asInt());
         json(409, "PUT", rule, update);
+        String detailPath = runPath + "/" + runId;
+        assertEquals(1, json(200, "GET", detailPath, null).path("rules").get(0).path("version").asInt());
+        String result = """
+                {"execution":"SUCCEEDED","commit":"UNKNOWN","rules":[
+                  {"ruleId":"%s","ruleVersion":1,"counts":{"passed":1,"failed":0,"unknown":0,"notApplicable":0}}]}
+                """.formatted(created.path("ruleId").asString());
+        var wrong = put(detailPath + "/result").contentType(MediaType.APPLICATION_JSON)
+                .header("X-Quality-Run-Token", java.util.UUID.randomUUID().toString()).content(result);
+        assertEquals(403, mockMvc.perform(wrong).andReturn().getResponse().getStatus());
+        var valid = put(detailPath + "/result").contentType(MediaType.APPLICATION_JSON)
+                .header("X-Quality-Run-Token", key).content(result);
+        assertEquals(200, mockMvc.perform(valid).andReturn().getResponse().getStatus());
+        assertEquals(200, mockMvc.perform(valid).andReturn().getResponse().getStatus());
+        String confirmed = result.replace("UNKNOWN", "COMMITTED")
+                .replace("\"rules\":", "\"commitRef\":\"snapshot:2\",\"rules\":");
+        assertEquals(200, mockMvc.perform(put(detailPath + "/result").contentType(MediaType.APPLICATION_JSON)
+                .header("X-Quality-Run-Token", key).content(confirmed)).andReturn().getResponse().getStatus());
+        assertEquals("PASS", json(200, "GET", detailPath, null).path("qualityVerdict").asString());
+        assertEquals(409, mockMvc.perform(put(detailPath + "/result").contentType(MediaType.APPLICATION_JSON)
+                .header("X-Quality-Run-Token", key).content(result.replace("\"passed\":1", "\"passed\":2")))
+                .andReturn().getResponse().getStatus());
         assertFalse(json(200, "DELETE", rule + "?baseVersion=2", null)
                 .path("definition").path("enabled").asBoolean());
     }
