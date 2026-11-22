@@ -140,6 +140,12 @@ public final class PolicyExpressions {
      * @return 归一化 AST（外层已保证非 NULL，见 {@link #wrapCoalesce}）
      */
     public static ValidatedRowFilter parseRowFilter(Object json, SchemaView schema) {
+        Map<String, Object> wrapped = wrapCoalesce(parseBooleanPredicate(json, schema));
+        return new ValidatedRowFilter(wrapped, toSql(wrapped));
+    }
+
+    /** 校验布尔表达式并保留 SQL NULL，供按三值统计的调用方使用。 */
+    static Map<String, Object> parseBooleanPredicate(Object json, SchemaView schema) {
         if (json == null) {
             throw ApiException.badRequest("rowFilter must not be empty");
         }
@@ -149,8 +155,7 @@ public final class PolicyExpressions {
             throw ApiException.badRequest("rowFilter must be a boolean expression, but it is "
                     + category + "; wrap comparisons or use is_null / is_not_null");
         }
-        Map<String, Object> wrapped = wrapCoalesce(asMap(normalized));
-        return new ValidatedRowFilter(wrapped, toSql(wrapped));
+        return asMap(normalized);
     }
 
     /**
