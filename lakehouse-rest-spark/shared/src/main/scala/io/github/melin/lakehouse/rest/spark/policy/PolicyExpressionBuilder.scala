@@ -6,7 +6,6 @@ import scala.collection.JavaConverters._
 
 import org.apache.spark.sql.catalyst.analysis.UnresolvedAttribute
 import org.apache.spark.sql.catalyst.expressions._
-import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types._
 
 /**
@@ -463,16 +462,16 @@ private[spark] object PolicyExpressionBuilder {
   }
 
   /**
-   * 补会话时区。{@code TimeZoneAwareExpression}（TruncTimestamp / ParseToDate /
+   * 补策略时区。{@code TimeZoneAwareExpression}（TruncTimestamp / ParseToDate /
    * 涉及时区的 Cast 等）的 {@code resolved} 要求 {@code timeZoneId.isDefined}，
    * 正常链路由分析期的 {@code ResolveTimeZone} 规则填入——而本类在分析之后构造，
    * 没人替我们填，时区敏感的表达式会永远「未解析」。这里在构造出口统一补上
-   * 会话时区（与 Spark 对用户查询的行为一致：date_trunc 按会话时区截断）。
+   * UTC，保持与服务端预览一致。
    */
   private def resolveTimeZones(expr: Expression): Expression =
     expr.transformUp {
       case tz: TimeZoneAwareExpression if tz.timeZoneId.isEmpty =>
-        tz.withTimeZone(SQLConf.get.sessionLocalTimeZone)
+        tz.withTimeZone("UTC")
     }
 
   /**

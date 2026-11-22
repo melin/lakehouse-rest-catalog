@@ -448,7 +448,7 @@ Project( mask_1(a1) AS a1, mask_2(a2, ref=b) AS a2, ... )   ← 单层；所有�
 | 缓存            | 进程内，键 `(catalog, database, table, principal)`，TTL 默认 **60 s**，可配 `0` 关闭   | 与阿里云那套「5 分钟」相比更短：策略是安全配置，不能长时间不一致                                                  |
 | 失败策略          | **fail-closed**：拿不到策略 → 该表**读失败**并给一条明确错误                                 | 与阿里云默认 fail-open 相反。理由：fail-open 的失效方向是「明文泄露」，fail-closed 的失效方向是「读不了」，后者可以修，前者收不回来 |
 | 逃生开关          | `spark.lakehouse.rest.policy.fail-open=true`                              | 只在「策略服务临时挂了但业务不能停」的场合用；打开时每次查询打 WARN，日志里能查                                         |
-| `CACHE TABLE` | 不自动失效；文档 + 控制台提示「改策略后要 `CLEAR CACHE`」                                     | 缓存里存的是脱敏后的数据，换策略后旧缓存仍然「安全但过期」——是正确性问题，不是泄露问题                                       |
+| `CACHE TABLE` | 强制模式拒绝 SQL 表缓存 | 旧计划与 DataFrame 缓存仍需在受信任的执行环境里隔离和清理                                       |
 | 生效延迟          | 最坏 = TTL                                                                  | 控制台改完策略提示「最多 60 秒后对已启动的会话生效」                                                       |
 
 
@@ -521,7 +521,7 @@ Project( mask_1(a1) AS a1, mask_2(a2, ref=b) AS a2, ... )   ← 单层；所有�
 | `DESCRIBE` / `SHOW COLUMNS`              | 不脱敏（元数据）                  | 列名本身敏感时用既有的 `COLUMN` 级 `SELECT` 控制                      |
 | `INSERT` / `UPDATE` / `DELETE` / `MERGE` | **不套策略**                  | 写侧看到原值。行过滤套到 DML 上会出现「看不见所以删不掉 / 改不了」                   |
 | `INSERT INTO t SELECT * FROM t`          | 读到的是脱敏后的值                 | 这是用户自己选的语义，不是漏洞；文档写明                                    |
-| `CACHE TABLE` 后再改策略                      | 旧缓存仍生效，直到 `CLEAR CACHE`   | 正确性问题，非泄露                                               |
+| `CACHE TABLE` 后再改策略                      | 强制模式禁止建立 SQL 表缓存   | 上线前清旧缓存，避免读取超过当前策略的旧结果                                               |
 | 广播 join（AQE 把表广播了）                       | 广播的是**脱敏后**的数据            | 因为广播发生在物理层，读的是已经 mask 的 scan                            |
 | 整列不可见（`readableColumns`）                | **v1 不做**（§5.8）         | 显式 `SELECT col` 仍返回脱敏值，不是拒绝                |
 | 嵌套字段（`struct.field`）                    | **不支持；建策略时报错**           | 静默忽略是最坏结果：用户以为保护了，实际没有               |
@@ -597,7 +597,18 @@ Project( mask_1(a1) AS a1, mask_2(a2, ref=b) AS a2, ... )   ← 单层；所有�
 
 ## 7. 绕过面清单（按严重度）
 
-### 7.1 存储凭据（致命，无法在本层解决）
+### 7.1 存储凭据
+
+目录端拒绝为启用行过滤、列脱敏或标签保护的表下发原始对象凭据。
+Paimon 取票、Iceberg 凭据刷新及 Lance 显式下发请求会被拒绝，Iceberg 读表保留元数据响应。
+当目录内有受保护表时，目录也拒绝泄露无法缩到单表的静态凭据，即使请求的是同目录的其他表。
+受信任的 Spark 执行环境使用独立的存储身份。已下发的凭据和用户持有的其他存储身份需在存储端撤销。
+
+受管部署应在 SparkConf 设置 `spark.lakehouse.rest.policy.enforced=true`。
+该模式不接受会话级的关闭强制、错误放行或延长策略缓存设置。
+强制模式拒绝 SQL 表缓存，策略解析默认不缓存。管理端收紧策略后应撤销旧会话及已分析的
+DataFrame，并确保终端用户无法提交可关闭扩展或读取存储身份的任意代码。
+Spark 策略和控制台预览使用 UTC 解释时间戳相关策略表达式。
 
 本服务的 `/v1/{prefix}/.../storage-credential` 与 `loadTable` 都会把存储访问凭据交给客户端。  
 拿到凭据之后：

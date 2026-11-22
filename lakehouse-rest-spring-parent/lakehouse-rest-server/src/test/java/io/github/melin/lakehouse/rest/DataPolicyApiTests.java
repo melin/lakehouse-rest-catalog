@@ -515,6 +515,24 @@ class DataPolicyApiTests {
         assertEquals(List.of("name"), dryRun.policy().hiddenColumns(),
                 "预览策略要携带整列不可见清单");
 
+        String lineage = "/api/management/v1/lineage";
+        String sourceRef = PREFIX + "." + DB + "." + TABLE;
+        String protectedRef = PREFIX + "." + DB + "." + TABLE2;
+        json(200, "POST", lineage + "/runs", """
+                {"runs":[{"runId":"hidden-column-lineage-test","engine":"SPARK","engineVersion":"3.5",
+                 "statementType":"INSERT","writeMode":"APPEND","mode":"BATCH",
+                 "targets":[{"table":"%s","columns":[
+                   {"targetColumn":"name","kind":"DIRECT","sources":[{"table":"%s","column":"name"}]},
+                   {"targetColumn":"id","kind":"DIRECT","sources":[{"table":"%s","column":"id"}]}]}],
+                 "sources":[{"table":"%s","kind":"TABLE"}]}]}
+                """.formatted(protectedRef, sourceRef, sourceRef, sourceRef));
+        assertEquals(1, json(200, "GET", lineage + "/columns?ref=" + protectedRef + "&direction=upstream", null)
+                .get("columns").size());
+        assertEquals(1, json(200, "GET", lineage + "/column-edges?refs=" + sourceRef + "," + protectedRef, null)
+                .get("edges").size());
+        assertEquals(1, json(200, "GET", lineage + "/runs/hidden-column-lineage-test", null)
+                .get("targets").get(0).get("columns").size());
+
         // 整份替换：这次少提交的 hidden 就是被删掉的（与 mask 同一 PUT 语义）
         JsonNode cleared = json(200, "PUT", path,
                 "{\"baseVersion\": 1, \"rowFilter\": {\"op\": \"is_null\", \"operand\": {\"col\": \"dt\"}},"
@@ -531,6 +549,11 @@ class DataPolicyApiTests {
     @Order(6)
     void previewAndDownloadAreBlockedForProtectedTable() throws Exception {
         TableEntity protectedTable = table(DB, TABLE);
+        MvcResult token = mockMvc.perform(
+                get("/v1/" + PREFIX + "/databases/" + DB + "/tables/" + TABLE + "/token")
+                        .header("Authorization", BEARER)).andReturn();
+        assertEquals(403, token.getResponse().getStatus());
+        assertTrue(token.getResponse().getContentAsString().contains("Raw storage credentials"));
 
         // P1 起预览不再被策略整体拒绝（设计 §6）：控制器按调用者解析策略后交给
         // 预览服务逐行求值。这张测试表没有真实仓库，请求会走到"打开表"那一步才

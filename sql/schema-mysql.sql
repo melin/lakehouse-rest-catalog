@@ -285,6 +285,7 @@ USE `lakehouse_catalog`;
         principal varchar(255) not null comment '上报者，由服务端从令牌解析（不采信报文）',
         sql_text text comment 'SQL 文本，截断 8KB',
         target_refs text comment '目标表列表（竖线包夹，供 ?ref= 过滤）',
+        column_snapshot_json longtext comment '本次运行的列血缘快照',
         primary key (id)
     ) comment='血缘执行记录：一行一次执行，只增不改（边表才是状态）' engine=InnoDB;
 

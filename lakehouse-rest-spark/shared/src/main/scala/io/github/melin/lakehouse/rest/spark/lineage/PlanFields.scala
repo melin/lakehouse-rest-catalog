@@ -1,6 +1,7 @@
 package io.github.melin.lakehouse.rest.spark.lineage
 
-import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan
+import org.apache.spark.sql.catalyst.expressions.Expression
+import org.apache.spark.sql.catalyst.plans.logical.{LogicalPlan, MergeAction}
 import org.apache.spark.sql.execution.columnar.InMemoryRelation
 
 import scala.util.control.NonFatal
@@ -28,6 +29,29 @@ import scala.util.control.NonFatal
  * 少一处反射就少一处升级时会静默坏掉的地方。
  */
 private[lineage] object PlanFields {
+
+  final case class PaimonMerge(target: LogicalPlan, source: LogicalPlan, condition: Expression,
+                              actions: Seq[MergeAction])
+
+  private val PaimonMergeConditions = Map(
+    "org.apache.paimon.spark.commands.MergeIntoPaimonTable" -> "mergeCondition",
+    "org.apache.paimon.spark.commands.MergeIntoPaimonDataEvolutionTable" -> "matchedCondition")
+
+  def isPaimonMerge(plan: LogicalPlan): Boolean =
+    PaimonMergeConditions.contains(plan.getClass.getName)
+
+  /** Paimon 将 MERGE 改写成自己的命令，Spark 扩展仍可在没有 Paimon 依赖的环境使用。 */
+  def paimonMergeOf(plan: LogicalPlan): Option[PaimonMerge] = {
+    def value(name: String): Any = plan.getClass.getMethod(name).invoke(plan)
+    def actions(name: String): Seq[MergeAction] =
+      value(name).asInstanceOf[scala.collection.Seq[MergeAction]].toList
+    PaimonMergeConditions.get(plan.getClass.getName).map { condition =>
+      PaimonMerge(value("targetTable").asInstanceOf[LogicalPlan],
+        value("sourceTable").asInstanceOf[LogicalPlan], value(condition).asInstanceOf[Expression],
+        actions("matchedActions") ++ actions("notMatchedActions") ++ actions("notMatchedBySourceActions"))
+    }
+  }
+
 
   /**
    * 缓存关系背后的逻辑计划。

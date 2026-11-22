@@ -26,6 +26,7 @@ import io.github.melin.lakehouse.rest.lance.service.LanceCatalogSupport;
 import io.github.melin.lakehouse.rest.paimon.service.CredentialService;
 import io.github.melin.lakehouse.rest.paimon.service.TableLookup;
 import io.github.melin.lakehouse.rest.service.AuthorizationService;
+import io.github.melin.lakehouse.rest.service.DataPolicyService;
 import io.github.melin.lakehouse.rest.service.CatalogService;
 import io.github.melin.lakehouse.rest.service.StorageCredentialCache;
 import io.github.melin.lakehouse.rest.service.StorageCredentialManager;
@@ -102,7 +103,7 @@ class WriteTicketTests {
     void icebergCredentialsFollowTheSameRule() {
         givenCallerMayWrite(true);
         IcebergCredentialService service = new IcebergCredentialService(storagePolicy(), cache,
-                authorization);
+                authorization, mock(DataPolicyService.class));
 
         service.credentials(catalog(), table(), List.of(DATABASE));
 
@@ -119,7 +120,7 @@ class WriteTicketTests {
     @Test
     void icebergDelegationWithoutTheHeaderTouchesNothing() {
         IcebergCredentialService service = new IcebergCredentialService(storagePolicy(), cache,
-                authorization);
+                authorization, mock(DataPolicyService.class));
 
         assertNull(service.delegated(catalog(), table(), List.of(DATABASE), null));
 
@@ -204,12 +205,12 @@ class WriteTicketTests {
         when(lookup.requireTable(CATALOG, DATABASE, TABLE)).thenReturn(table());
         CatalogRepository catalogs = mock(CatalogRepository.class);
         when(catalogs.findById(CATALOG_ID)).thenReturn(Optional.of(catalog()));
-        return new CredentialService(lookup, catalogs, storagePolicy(), cache, authorization);
+        return new CredentialService(lookup, catalogs, storagePolicy(), cache, authorization, mock(DataPolicyService.class));
     }
 
     private LanceCatalogSupport lanceSupport() {
         return new LanceCatalogSupport(mock(CatalogService.class), mock(DatabaseRepository.class),
-                mock(TableRepository.class), storagePolicy(), authorization,
+                mock(TableRepository.class), storagePolicy(), authorization, mock(DataPolicyService.class),
                 mock(StorageFileAccess.class), new RestServerProperties());
     }
 

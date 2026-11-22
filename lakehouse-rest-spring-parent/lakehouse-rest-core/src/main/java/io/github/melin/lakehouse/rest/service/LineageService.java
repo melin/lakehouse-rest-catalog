@@ -12,6 +12,7 @@ import io.github.melin.lakehouse.rest.domain.repo.CatalogRepository;
 import io.github.melin.lakehouse.rest.domain.repo.DatabaseRepository;
 import io.github.melin.lakehouse.rest.domain.repo.LineageColumnEdgeRepository;
 import io.github.melin.lakehouse.rest.domain.repo.LineageRunRepository;
+import io.github.melin.lakehouse.rest.domain.repo.LineageRunRepository.HistoryRow;
 import io.github.melin.lakehouse.rest.domain.repo.LineageTableEdgeRepository;
 import io.github.melin.lakehouse.rest.domain.repo.TableRepository;
 import io.github.melin.lakehouse.rest.dto.LineageDtos.Budget;
@@ -41,6 +42,7 @@ import io.github.melin.lakehouse.rest.dto.PermissionDtos.ResourceType;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.AuditPrincipal;
 import io.github.melin.lakehouse.rest.support.Digests;
+import io.github.melin.lakehouse.rest.support.Json;
 import io.github.melin.lakehouse.rest.support.LineageRefs;
 import jakarta.persistence.criteria.Predicate;
 import java.time.Clock;
@@ -62,8 +64,8 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -121,6 +123,8 @@ public class LineageService {
     private final DatabaseRepository databaseRepository;
     private final TableRepository tableRepository;
     private final AuthorizationService authorizationService;
+    // 策略服务也依赖目录事件发布器，后者在启动时装配血缘清理监听器。
+    private final ObjectProvider<DataPolicyService> dataPolicyService;
     private final RestServerProperties properties;
     private final Clock clock;
 
@@ -338,7 +342,7 @@ public class LineageService {
 
         int truncatedColumns = 0;
         int limit = properties.getLineage().getMaxColumnsPerTarget();
-        List<List<ColumnReport>> columnsPerTarget = new ArrayList<>(report.targets().size());
+        List<TargetReport> snapshot = new ArrayList<>(report.targets().size());
         for (TargetReport target : report.targets()) {
             List<ColumnReport> columns = target.columns();
             if (columns != null && columns.size() > limit) {
@@ -348,15 +352,23 @@ public class LineageService {
                 truncatedColumns += columns.size();
                 columns = null;
             }
-            columnsPerTarget.add(columns);
+            List<ColumnReport> captured = columns == null ? null : columns.stream()
+                    .map(column -> new ColumnReport(column.targetColumn(), normalizeKind(column.kind()),
+                            truncate(column.expression(), MAX_EXPRESSION),
+                            column.sources() == null ? List.of() : column.sources().stream()
+                                    .map(source -> new ColumnSource(source.table(),
+                                            source.column() == null ? "" : source.column()))
+                                    .distinct().toList()))
+                    .toList();
+            snapshot.add(new TargetReport(target.table(), captured));
         }
         run.setColumnsTruncated(truncatedColumns > 0);
+        run.setColumnSnapshotJson(Json.write(snapshot));
         runRepository.save(run);
 
-        for (int i = 0; i < report.targets().size(); i++) {
-            TargetReport target = report.targets().get(i);
+        for (TargetReport target : snapshot) {
             storeTableEdges(report, target, engine, writeMode, finishedAt);
-            List<ColumnReport> columns = columnsPerTarget.get(i);
+            List<ColumnReport> columns = target.columns();
             if (columns != null) {
                 storeColumnEdges(report, target, columns, finishedAt);
             }
@@ -770,8 +782,12 @@ public class LineageService {
             edgeKeys.add(edge.getSourceRef() + '\u0000' + edge.getTargetRef());
         }
         List<String> hashes = nodes.stream().map(Digests::sha256Hex).toList();
+        Map<String, Set<String>> concealed = new HashMap<>();
         Map<String, Integer> counts = new HashMap<>();
         for (LineageColumnEdgeEntity edge : columnEdgeRepository.findByTargetRefHashIn(hashes)) {
+            if (!visibleColumnEdge(edge, concealed)) {
+                continue;
+            }
             String key = edge.getSourceRef() + '\u0000' + edge.getTargetRef();
             if (!edgeKeys.contains(key)) {
                 continue;
@@ -901,14 +917,22 @@ public class LineageService {
         Direction dir = Direction.parse(direction);
         String targetHash = Digests.sha256Hex(target);
 
+        Map<String, Set<String>> concealed = new HashMap<>();
+        boolean showAuditText = canReadLineageAuditText();
         Map<String, List<LineageColumnEdgeEntity>> byColumn = new LinkedHashMap<>();
         if (dir != Direction.DOWNSTREAM) {
             for (LineageColumnEdgeEntity edge : columnEdgeRepository.findByTargetRefHash(targetHash)) {
+                if (!visibleColumnEdge(edge, concealed)) {
+                    continue;
+                }
                 byColumn.computeIfAbsent(edge.getTargetColumn(), key -> new ArrayList<>()).add(edge);
             }
         }
         if (dir != Direction.UPSTREAM) {
             for (LineageColumnEdgeEntity edge : columnEdgeRepository.findBySourceRefHash(targetHash)) {
+                if (!visibleColumnEdge(edge, concealed)) {
+                    continue;
+                }
                 byColumn.computeIfAbsent(edge.getSourceColumn(), key -> new ArrayList<>()).add(edge);
             }
         }
@@ -921,7 +945,7 @@ public class LineageService {
             String expression = null;
             for (LineageColumnEdgeEntity edge : entry.getValue()) {
                 String edgeKind = edge.getTransformKind();
-                String edgeExpression = edge.getExpression();
+                String edgeExpression = showAuditText ? edge.getExpression() : null;
                 if (dir != Direction.DOWNSTREAM && !edge.getSourceRef().isEmpty()) {
                     upstream.add(new ColumnLink(edge.getSourceRef(), edge.getSourceColumn(),
                             edgeKind, edgeExpression));
@@ -960,6 +984,7 @@ public class LineageService {
      * <p>常量列（{@code source_ref} 为空串的行）保留：它们不产生画出来的线，
      * 但让目标卡片的列清单里有一行「被写过、无上游」的列。
      */
+    @Transactional(readOnly = true)
     public ColumnEdgeGraph columnEdges(List<String> refs) {
         if (refs == null) {
             throw ApiException.badRequest("refs must not be empty");
@@ -985,8 +1010,12 @@ public class LineageService {
             hashes.add(Digests.sha256Hex(ref));
         }
 
+        Map<String, Set<String>> concealed = new HashMap<>();
         List<ColumnEdgeRow> edges = new ArrayList<>();
         for (LineageColumnEdgeEntity edge : columnEdgeRepository.findByTargetRefHashIn(hashes)) {
+            if (!visibleColumnEdge(edge, concealed)) {
+                continue;
+            }
             Integer targetIndex = indexByRef.get(edge.getTargetRef());
             if (targetIndex == null) {
                 continue;
@@ -1012,6 +1041,27 @@ public class LineageService {
                 .thenComparingInt(ColumnEdgeRow::s)
                 .thenComparing(ColumnEdgeRow::sc));
         return new ColumnEdgeGraph(nodes, edges);
+    }
+
+    private boolean visibleColumnEdge(LineageColumnEdgeEntity edge, Map<String, Set<String>> concealed) {
+        return !concealed.computeIfAbsent(edge.getTargetRef(), this::hiddenLineageColumns)
+                        .contains(edge.getTargetColumn())
+                && !concealed.computeIfAbsent(edge.getSourceRef(), this::hiddenLineageColumns)
+                        .contains(edge.getSourceColumn());
+    }
+
+    private Set<String> hiddenLineageColumns(String ref) {
+        return LineageRefs.parse(ref).map(parsed -> {
+            var policy = dataPolicyService.getObject().previewPolicyOf(parsed.catalog(),
+                    String.join(".", parsed.namespace()), parsed.table());
+            return policy == null ? Set.<String>of() : Set.copyOf(policy.hiddenColumns());
+        }).orElseGet(Set::of);
+    }
+
+    private boolean canReadLineageAuditText() {
+        // 旧数据或外部上报可能含原始 SQL。普通血缘读者只需要结构化边。
+        return authorizationService.enabled()
+                && authorizationService.isServiceAdmin(RequestContext.auditPrincipal());
     }
 
     // ================================================================== 运行历史
@@ -1054,16 +1104,20 @@ public class LineageService {
             return cb.and(predicates.toArray(new Predicate[0]));
         };
 
-        List<LineageRunEntity> page = runRepository.findAll(spec, PageRequest.of(0, size + 1)).getContent();
+        List<HistoryRow> page = runRepository.findBy(spec,
+                query -> query.as(HistoryRow.class).limit(size + 1).all());
         String next = null;
         if (page.size() > size) {
             page = page.subList(0, size);
-            LineageRunEntity last = page.get(page.size() - 1);
+            HistoryRow last = page.get(page.size() - 1);
             next = Cursor.of(last.getFinishedAt(), last.getId()).encode();
         }
         List<RunSummary> summaries = new ArrayList<>(page.size());
-        for (LineageRunEntity run : page) {
-            summaries.add(summary(run));
+        for (HistoryRow run : page) {
+            summaries.add(new RunSummary(run.getRunId(), run.getEngine(), run.getEngineVersion(),
+                    run.getStatementType(), run.getWriteMode(), run.getMode(), run.getPrincipal(),
+                    nullToZero(run.getStartedAt()), nullToZero(run.getFinishedAt()),
+                    splitTargetRefs(run.getTargetRefs()), run.isColumnsTruncated()));
         }
         return new RunList(summaries, next);
     }
@@ -1082,23 +1136,43 @@ public class LineageService {
         LineageRunEntity run = runRepository.findByRunId(runId)
                 .orElseThrow(() -> ApiException.managementNotExist(
                         io.github.melin.lakehouse.rest.support.ResourceType.LINEAGE_RUN, runId));
+        Map<String, Set<String>> concealed = new HashMap<>();
+        boolean showAuditText = canReadLineageAuditText();
+        String rawSnapshot = run.getColumnSnapshotJson();
         List<TargetReport> targets = new ArrayList<>();
-        for (String ref : splitTargetRefs(run.getTargetRefs())) {
-            List<ColumnReport> columns = new ArrayList<>();
-            for (LineageColumnEdgeEntity edge : columnEdgeRepository.findByTargetRefHash(Digests.sha256Hex(ref))) {
-                if (edge.getSourceRef().isEmpty() && edge.getSourceColumn().isEmpty()) {
-                    columns.add(new ColumnReport(edge.getTargetColumn(), edge.getTransformKind(),
-                            edge.getExpression(), List.of()));
+        if (rawSnapshot == null) {
+            for (String ref : splitTargetRefs(run.getTargetRefs())) {
+                targets.add(new TargetReport(ref, null));
+            }
+        } else {
+            for (TargetReport target : Json.read(rawSnapshot, TargetReport[].class)) {
+                if (target.columns() == null) {
+                    targets.add(target);
                     continue;
                 }
-                columns.add(new ColumnReport(edge.getTargetColumn(), edge.getTransformKind(),
-                        edge.getExpression(),
-                        List.of(new ColumnSource(edge.getSourceRef(), edge.getSourceColumn()))));
+                Set<String> hiddenTarget = concealed.computeIfAbsent(target.table(), this::hiddenLineageColumns);
+                List<ColumnReport> columns = new ArrayList<>();
+                for (ColumnReport column : target.columns()) {
+                    if (hiddenTarget.contains(column.targetColumn())) {
+                        continue;
+                    }
+                    List<ColumnSource> sources = column.sources().stream()
+                            .filter(source -> !concealed.computeIfAbsent(source.table(), this::hiddenLineageColumns)
+                                    .contains(source.column()))
+                            .toList();
+                    if (!column.sources().isEmpty() && sources.isEmpty()) {
+                        continue;
+                    }
+                    // 部分来源不可见时也不暴露可能引用它们的表达式。
+                    String expression = showAuditText && sources.size() == column.sources().size()
+                            ? column.expression() : null;
+                    columns.add(new ColumnReport(column.targetColumn(), column.kind(), expression, sources));
+                }
+                targets.add(new TargetReport(target.table(), List.copyOf(columns)));
             }
-            targets.add(new TargetReport(ref, List.copyOf(columns)));
         }
-        return new RunDetail(summary(run), run.getSqlText(), run.getSqlHash(),
-                List.copyOf(targets), run.getAttributes());
+        return new RunDetail(summary(run), showAuditText ? run.getSqlText() : null, run.getSqlHash(),
+                List.copyOf(targets), run.getAttributes(), rawSnapshot == null ? "LEGACY_UNAVAILABLE" : "AVAILABLE");
     }
 
     private RunSummary summary(LineageRunEntity run) {

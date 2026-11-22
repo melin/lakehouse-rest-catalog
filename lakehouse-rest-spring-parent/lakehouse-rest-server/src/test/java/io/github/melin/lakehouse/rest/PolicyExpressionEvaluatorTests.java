@@ -28,6 +28,14 @@ import org.junit.jupiter.api.Test;
  */
 class PolicyExpressionEvaluatorTests {
 
+    @Test
+    void standardMasksCountSupplementaryCharactersLikeSpark() {
+        assertEquals("🙂An", PolicyExpressionEvaluator.evalMask(
+                Map.of("fn", "show_first_n", "args", List.of(2)), "value", row("value", "🙂A9")));
+        assertEquals("X🙂9", PolicyExpressionEvaluator.evalMask(
+                Map.of("fn", "show_last_n", "args", List.of(2)), "value", row("value", "A🙂9")));
+    }
+
     // ------------------------------------------------------------------ 行工具
 
     private static Map<String, Object> row(Object... pairs) {

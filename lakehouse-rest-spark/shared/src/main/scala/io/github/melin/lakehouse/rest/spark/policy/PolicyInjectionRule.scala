@@ -48,6 +48,10 @@ private[spark] class PolicyInjectionRule(session: SparkSession) extends Rule[Log
   }
 
   private def enforce(plan: LogicalPlan, protectedIds: Set[ExprId]): LogicalPlan = plan match {
+    // 同一 SparkContext 的表缓存由多个会话共享，缓存的结果可能来自更宽的策略。
+    case _: CacheTable | _: CacheTableAsSelect =>
+      throw new PolicyEnforcementException("CACHE TABLE is unavailable while data policy enforcement is enabled")
+
     // 已强制的子树整棵跳过：里面没有未处理的 relation，也没有写命令
     case _: PolicyRelation => plan
 

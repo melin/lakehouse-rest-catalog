@@ -6,7 +6,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -250,7 +250,7 @@ public final class PolicyExpressionEvaluator {
             return date.atStartOfDay();
         }
         if (value instanceof Instant instant) {
-            return LocalDateTime.ofInstant(instant, ZoneId.systemDefault());
+            return LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
         }
         if (value instanceof String text) {
             return parseDateTime(text, where);
@@ -478,7 +478,9 @@ public final class PolicyExpressionEvaluator {
         if (length <= 0) {
             return "";
         }
-        int from = start == 0 ? 0 : (start > 0 ? start - 1 : text.length() + start);
+        // Catalyst 按 Unicode 码点计数，不能在代理对中间截断。
+        int characters = text.codePointCount(0, text.length());
+        int from = start == 0 ? 0 : (start > 0 ? start - 1 : characters + start);
         if (from < 0) {
             // 负起点越过串头：起点抬到 0，可用长度相应减少（与 Spark 一致）
             length += from;
@@ -487,11 +489,11 @@ public final class PolicyExpressionEvaluator {
                 return "";
             }
         }
-        if (from >= text.length()) {
+        if (from >= characters) {
             return "";
         }
-        int end = (long) from + length > text.length() ? text.length() : from + length;
-        return text.substring(from, end);
+        int end = (int) Math.min((long) from + length, characters);
+        return text.substring(text.offsetByCodePoints(0, from), text.offsetByCodePoints(0, end));
     }
 
     /** 引擎 {@code Concat(args.map(castToString))}：任一参数为 NULL 结果为 NULL。 */
@@ -556,7 +558,7 @@ public final class PolicyExpressionEvaluator {
             return truncateDateTime(dt, u);
         }
         if (value instanceof Instant instant) {
-            return truncateDateTime(LocalDateTime.ofInstant(instant, ZoneId.systemDefault()), u);
+            return truncateDateTime(LocalDateTime.ofInstant(instant, ZoneOffset.UTC), u);
         }
         if (value instanceof String text) {
             return truncateDateTime(parseDateTime(text, "date_trunc"), u);
@@ -606,7 +608,7 @@ public final class PolicyExpressionEvaluator {
         } else if (value instanceof LocalDateTime localDateTime) {
             dt = localDateTime;
         } else if (value instanceof Instant instant) {
-            dt = LocalDateTime.ofInstant(instant, ZoneId.systemDefault());
+            dt = LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
         } else if (value instanceof String text) {
             dt = parseDateTime(text, "year/month");
         } else {
@@ -632,7 +634,7 @@ public final class PolicyExpressionEvaluator {
             return dt.toLocalDate();
         }
         if (value instanceof Instant instant) {
-            return LocalDateTime.ofInstant(instant, ZoneId.systemDefault()).toLocalDate();
+            return LocalDateTime.ofInstant(instant, ZoneOffset.UTC).toLocalDate();
         }
         if (value instanceof String text) {
             if (args.size() == 2) {
@@ -673,19 +675,21 @@ public final class PolicyExpressionEvaluator {
         }
         java.util.Date date;
         if (value instanceof LocalDate localDate) {
-            date = java.util.Date.from(localDate.atStartOfDay(ZoneId.systemDefault()).toInstant());
+            date = java.util.Date.from(localDate.atStartOfDay(ZoneOffset.UTC).toInstant());
         } else if (value instanceof LocalDateTime localDateTime) {
-            date = java.util.Date.from(localDateTime.atZone(ZoneId.systemDefault()).toInstant());
+            date = java.util.Date.from(localDateTime.atZone(ZoneOffset.UTC).toInstant());
         } else if (value instanceof Instant instant) {
             date = java.util.Date.from(instant);
         } else if (value instanceof String text) {
             date = java.util.Date.from(parseDateTime(text, "date_format")
-                    .atZone(ZoneId.systemDefault()).toInstant());
+                    .atZone(ZoneOffset.UTC).toInstant());
         } else {
             throw new ApiException(400, null, null,
                     "date_format expects a date/timestamp input, got " + value.getClass().getSimpleName());
         }
-        return new java.text.SimpleDateFormat(pattern, java.util.Locale.ROOT).format(date);
+        var formatter = new java.text.SimpleDateFormat(pattern, java.util.Locale.ROOT);
+        formatter.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        return formatter.format(date);
     }
 
     /** 引擎 {@code Md5(castToString(x))} / {@code Sha2(castToString(x), bits)}：小写十六进制。 */
@@ -728,7 +732,7 @@ public final class PolicyExpressionEvaluator {
                     yield dt.toLocalDate();
                 }
                 if (value instanceof Instant instant) {
-                    yield LocalDateTime.ofInstant(instant, ZoneId.systemDefault()).toLocalDate();
+                    yield LocalDateTime.ofInstant(instant, ZoneOffset.UTC).toLocalDate();
                 }
                 yield parseDateTime(String.valueOf(value), "cast to DATE").toLocalDate();
             }
@@ -740,7 +744,7 @@ public final class PolicyExpressionEvaluator {
                     yield d.atStartOfDay();
                 }
                 if (value instanceof Instant instant) {
-                    yield LocalDateTime.ofInstant(instant, ZoneId.systemDefault());
+                    yield LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
                 }
                 yield parseDateTime(String.valueOf(value), "cast to TIMESTAMP");
             }
@@ -785,7 +789,7 @@ public final class PolicyExpressionEvaluator {
                     yield null;
                 }
                 String text = displayString(value, fn);
-                int keep = Math.min(n, text.length());
+                int keep = text.offsetByCodePoints(0, Math.min(n, text.codePointCount(0, text.length())));
                 yield text.substring(0, keep) + alphanum(text.substring(keep), fn);
             }
             case "show_last_n" -> {
@@ -795,7 +799,7 @@ public final class PolicyExpressionEvaluator {
                 }
                 String text = displayString(value, fn);
                 // 与引擎一致：前缀 = 前 max(len-n, 0) 个字符做 alphanum，尾部原样保留
-                int maskUpTo = Math.max(text.length() - n, 0);
+                int maskUpTo = text.offsetByCodePoints(0, Math.max(text.codePointCount(0, text.length()) - n, 0));
                 yield alphanum(text.substring(0, maskUpTo), fn) + text.substring(maskUpTo);
             }
             case "replace_with_null" -> null;
@@ -830,7 +834,7 @@ public final class PolicyExpressionEvaluator {
             return truncateDateTime(dt, unit);
         }
         if (value instanceof Instant instant) {
-            return truncateDateTime(LocalDateTime.ofInstant(instant, ZoneId.systemDefault()), unit);
+            return truncateDateTime(LocalDateTime.ofInstant(instant, ZoneOffset.UTC), unit);
         }
         if (value instanceof String text) {
             return truncateDateTime(parseDateTime(text, "truncate_" + unit + " of " + column), unit);

@@ -13,6 +13,7 @@ import jakarta.persistence.UniqueConstraint;
 import java.util.Map;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.Length;
 
 /**
  * 一次执行（{@code lineage_run}）：血缘的<b>事件</b>侧。
@@ -97,6 +98,10 @@ public class LineageRunEntity {
     @Convert(converter = ObjectMap.class)
     @Column(name = "attributes_json", columnDefinition = "text", comment = "自由属性（JSON 对象）")
     private Map<String, Object> attributes;
+
+    /** 本次写入的列血缘。迁移前记录为 null，不能从聚合边反推。 */
+    @Column(name = "column_snapshot_json", length = Length.LONG32, comment = "本次运行的列血缘快照")
+    private String columnSnapshotJson;
 
     /** 列级是否因超过上限被丢弃（降级为表级）。放在属性里而不是新列：它是上报侧的事实。 */
     @Column(name = "columns_truncated", nullable = false, comment = "列级边是否因超上限被丢弃")

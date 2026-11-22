@@ -588,6 +588,27 @@ public class DataPolicyService {
                 || tagExpander.hasAnyMask(catalogName, databaseName, tableName);
     }
 
+    /** 静态转发凭据无法缩到单表，即使请求针对未受保护的表，也可能读到同目录内的受保护对象。 */
+    @Transactional(readOnly = true)
+    public boolean blocksUnscopedCredentials(String catalogName) {
+        return !protectedTablePaths(catalogName).isEmpty();
+    }
+
+    @Transactional(readOnly = true)
+    public void requireUnscopedCredentialsAllowed(String catalogName) {
+        if (blocksUnscopedCredentials(catalogName)) {
+            throw ApiException.forbidden("Unscoped storage credentials are unavailable for a catalog with protected tables");
+        }
+    }
+
+    /** 存储凭据可独立于引擎使用，不能让它绕过受保护表的查询策略。 */
+    @Transactional(readOnly = true)
+    public void requireRawCredentialsAllowed(String catalogName, String databaseName, String tableName) {
+        if (hasActiveProtection(catalogName, databaseName, tableName)) {
+            throw ApiException.forbidden("Raw storage credentials are unavailable for a protected table");
+        }
+    }
+
     /**
      * 这张表有没有任何会改变列值的保护——**快照统计打码的判据**（§7.3）。
      *

@@ -223,6 +223,7 @@ public final class LineageDtos {
 
     /** {@code GET /lineage/runs/{runId}}：一条 run 的明细（含 SQL 与目标）。 */
     public record RunDetail(RunSummary summary, String sqlText, String sqlHash,
-                            List<TargetReport> targets, Map<String, Object> attributes) {
+                            List<TargetReport> targets, Map<String, Object> attributes,
+                            String columnSnapshotStatus) {
     }
 }

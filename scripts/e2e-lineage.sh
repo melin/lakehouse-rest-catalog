@@ -47,6 +47,7 @@ echo "== 启动服务端（端口 ${PORT}，日志 ${LOG}） =="
   --lakehouse.rest.auto-create-catalog=true \
   --lakehouse.rest.auth.enabled=true \
   --lakehouse.rest.auth.tokens[0]=root \
+  --lakehouse.rest.auth.tokens[1]=lineage-reader \
   --lakehouse.rest.lineage.enabled=true \
   >"$LOG" 2>&1 &
 SERVER_PID=$!
@@ -126,6 +127,7 @@ for V in $VERSIONS; do
     -DfailIfNoTests=false \
     -De2e.management.url="$BASE/api/management/v1" \
     -De2e.management.token=root \
+    -De2e.lineage.read-token=lineage-reader \
     -De2e.lineage.enabled=true
   rc=$?
   if [ "$rc" != "0" ]; then

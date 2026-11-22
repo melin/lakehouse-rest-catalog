@@ -16,6 +16,7 @@ import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos.Access;
 import io.github.melin.lakehouse.rest.service.AuthorizationService;
+import io.github.melin.lakehouse.rest.service.DataPolicyService;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.CatalogFormat;
 import io.github.melin.lakehouse.rest.support.FileEntry;
@@ -77,6 +78,7 @@ public class LanceCatalogSupport {
      * 路径和参数都不进 {@code LanceAccessRules}，所以两个点只能在下发凭据的那一处判。
      */
     private final AuthorizationService authorization;
+    private final DataPolicyService dataPolicyService;
     private final StorageFileAccess files;
     private final RestServerProperties properties;
 
@@ -186,6 +188,9 @@ public class LanceCatalogSupport {
     public Map<String, String> storageOptions(CatalogEntity catalog, String tableId,
                                               String location, List<String> namespace, String table,
                                               boolean vendCredentials) {
+        if (vendCredentials) {
+            dataPolicyService.requireRawCredentialsAllowed(catalog.getPrefix(), String.join(".", namespace), table);
+        }
         // 票里要不要写权限，判据是调用者对这张表的 UPDATE（设计稿 §2.3）。
         // 只在真要下发凭据时判：{@code vend_credentials=false} 那条路只用定位信息，
         // 多打一次授权查询换不到任何区别。
@@ -243,6 +248,9 @@ public class LanceCatalogSupport {
                                 VendedStorageCredential credential) {
         authorization.require(catalog.getPrefix(), PermissionDtos.ResourceType.TABLE, namespace, table,
                 Access.USE_CREDENTIAL, "receive vended storage credentials for table " + table);
+        if (credential.hasSecrets() && !credential.shortLived()) {
+            dataPolicyService.requireUnscopedCredentialsAllowed(catalog.getPrefix());
+        }
         if (credential.carriesLongTermKeyPair()) {
             authorization.require(catalog.getPrefix(), PermissionDtos.ResourceType.TABLE, namespace, table,
                     Access.USE_SECRET, "receive the long-term access key stored in catalog "

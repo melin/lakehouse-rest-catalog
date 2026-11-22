@@ -15,6 +15,7 @@ import io.github.melin.lakehouse.rest.dto.ManagementEnums.StorageType;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos.Access;
 import io.github.melin.lakehouse.rest.iceberg.service.IcebergCredentialService;
 import io.github.melin.lakehouse.rest.service.AuthorizationService;
+import io.github.melin.lakehouse.rest.service.DataPolicyService;
 import io.github.melin.lakehouse.rest.service.StorageCredentialCache;
 import io.github.melin.lakehouse.rest.service.StorageRuntimePolicy;
 import io.github.melin.lakehouse.rest.support.VendedStorageCredential;
@@ -43,6 +44,7 @@ class IcebergDelegationAccessTests {
 
     private final StorageCredentialCache cache = mock(StorageCredentialCache.class);
     private final AuthorizationService authorization = mock(AuthorizationService.class);
+    private final DataPolicyService policies = mock(DataPolicyService.class);
 
     private IcebergCredentialService service(VendedStorageCredential credential) {
         // 服务层走 singleflight 的 resolve（P2-1），所以打桩的是它而不是 get/put。
@@ -50,7 +52,7 @@ class IcebergDelegationAccessTests {
         // 而真正要验的是「判了哪几个 access」，不该被这条噪音挡住。
         when(cache.resolve(anyString(), any())).thenReturn(
                 new StorageCredentialCache.Cached(credential, Long.MAX_VALUE, Long.MAX_VALUE));
-        return new IcebergCredentialService(mock(StorageRuntimePolicy.class), cache, authorization);
+        return new IcebergCredentialService(mock(StorageRuntimePolicy.class), cache, authorization, policies);
     }
 
     private static CatalogEntity catalog() {
@@ -102,6 +104,15 @@ class IcebergDelegationAccessTests {
                 .delegated(catalog(), table(), LEVELS, "vended-credentials");
 
         assertNull(delegated, "长期密钥对没授 USE_SECRET 就不能随 loadTable 一起出去");
+    }
+
+    @Test
+    void protectedCatalogDoesNotRelayStaticCredentialsForAnotherTable() {
+        when(policies.blocksUnscopedCredentials(CATALOG)).thenReturn(true);
+        when(authorization.allows(any(), any(), any(), any(), any())).thenReturn(true);
+
+        var service = service(credential(VendedStorageCredential.SOURCE_STATIC_CREDENTIALS, 0L));
+        assertNull(service.delegated(catalog(), table(), LEVELS, "vended-credentials"));
     }
 
     /** 短期票 + 能取票：照常带上，并且广告续期地址（客户端到点会去换票）。 */

@@ -12,6 +12,8 @@ import java.nio.charset.StandardCharsets
 import java.time.Duration
 import java.util.UUID
 
+import scala.collection.JavaConverters._
+
 /**
  * 血缘的端到端验收（§11.4）：真实服务端 + 真实 SparkSession + 真实上报。
  *
@@ -135,7 +137,7 @@ class LineageLiveServerTests {
    * 断言在真正的语句级 run 到达之前就跑了。
    */
   @Test
-  def sqlTextSurvivesTheParserSideChannel(): Unit = {
+  def parserSideChannelReportsFingerprintWithoutRawSql(): Unit = {
     prepare()
     val sql = s"INSERT INTO $dst SELECT a, CAST(b AS BIGINT), c FROM $src"
 
@@ -150,10 +152,12 @@ class LineageLiveServerTests {
     // 再跑一条同样的语句，让监听器自己走完整链路（这次旁路里没人抢先取走）
     session.sql(sql).collect()
     val details = awaitRuns(dst, 2)
-    val matched = details.find(_.path("sqlText").asText() == sql)
+    val matched = details.find(_.path("sqlHash").asText().length == 64)
     assertTrue(matched.isDefined,
-      () => s"没有一条 run 带着原始 SQL。共 ${details.size} 条，明细：${details.mkString(" | ")}")
+      () => s"没有一条 run 带着 SQL 指纹。共 ${details.size} 条，明细：${details.mkString(" | ")}")
     assertEquals(64, matched.get.get("sqlHash").asText().length, "sqlHash 是 SHA-256 的十六进制")
+
+    assertTrue(details.forall(_.path("sqlText").asText("").isEmpty))
 
     // 内层重放执行不该再报一条：等过一个 flush 周期后仍然只有两条（每条语句一条）
     Thread.sleep(1500L)
@@ -185,6 +189,76 @@ class LineageLiveServerTests {
   }
 
   // ------------------------------------------------------------------ 夹具
+
+  @Test
+  def mergeIntoAPaimonTableReportsEachBranchExactlyOnce(): Unit = {
+    prepare()
+    val input = s"$catalog.$database.merge_input"
+    val target = s"$catalog.$database.merge_target"
+    session.sql(s"CREATE TABLE $input (id INT, update_value INT, insert_value INT, flag INT) USING paimon").collect()
+    session.sql(s"CREATE TABLE $target (id INT, amount INT) USING paimon" +
+      " TBLPROPERTIES ('primary-key' = 'id', 'bucket' = '1')").collect()
+    session.sql(s"INSERT INTO $input VALUES (1, 100, 900, 1), (2, 200, 800, 0), (3, 300, 700, 0)").collect()
+    session.sql(s"INSERT INTO $target VALUES (1, 10), (2, 20)").collect()
+    val initial = awaitRun(target)
+    assertEquals("AVAILABLE", initial.path("columnSnapshotStatus").asText())
+
+    session.sql(s"""MERGE INTO $target t USING $input s ON t.id = s.id
+      |WHEN MATCHED AND s.flag = 1 THEN UPDATE SET amount = s.update_value
+      |WHEN MATCHED THEN UPDATE SET amount = t.amount + 1
+      |WHEN NOT MATCHED THEN INSERT (id, amount) VALUES (s.id, s.insert_value)
+      |""".stripMargin).collect()
+
+    val rows = session.sql(s"SELECT id, amount FROM $target ORDER BY id").collect()
+      .map(row => row.getInt(0) -> row.getInt(1)).toSeq
+    assertEquals(Seq(1 -> 100, 2 -> 21, 3 -> 700), rows)
+
+    val details = awaitRuns(target, 2)
+    val merges = details.filter(_.path("summary").path("statementType").asText() == "MERGE")
+    assertEquals(1, merges.size, () => "MERGE 运行记录：" + details.mkString(" | "))
+    val detail = merges.head
+    assertEquals("UPSERT", detail.path("summary").path("writeMode").asText())
+    assertEquals(64, detail.path("sqlHash").asText().length)
+    assertTrue(detail.path("sqlText").asText("").isEmpty)
+    val destination = detail.path("targets").get(0)
+    val mappings = destination.path("columns").elements()
+    val amountSources = mappings.asScala
+      .filter(_.path("targetColumn").asText() == "amount").flatMap(sourcesOf).toSet
+    assertEquals(Set(input -> "update_value", input -> "insert_value", target -> "amount"), amountSources)
+
+    session.sql(s"INSERT INTO $target SELECT id, flag FROM $input WHERE id = 3").collect()
+    val after = awaitRuns(target, 3)
+    def runId(run: JsonNode): String = run.path("summary").path("runId").asText()
+    val byId = after.map(run => runId(run) -> run).toMap
+    assertEquals(initial.path("targets"), byId(runId(initial)).path("targets"))
+    assertEquals(detail.path("targets"), byId(runId(detail)).path("targets"))
+    val last = after.find(run => runId(run) != runId(initial) && runId(run) != runId(detail)).get
+    assertEquals("INSERT", last.path("summary").path("statementType").asText())
+    assertEquals(Set(input -> "flag"), sourcesOf(column(last.path("targets").get(0), "amount")).toSet)
+    val updatedRows = session.sql(s"SELECT id, amount FROM $target ORDER BY id").collect()
+      .map(row => row.getInt(0) -> row.getInt(1)).toSeq
+    assertEquals(Seq(1 -> 100, 2 -> 21, 3 -> 0), updatedRows)
+
+    Thread.sleep(1500L)
+    assertEquals(3, runsOf(target).size, "三次写入各上报一次")
+
+    val reader = System.getProperty("e2e.lineage.read-token", token)
+    val policy = HttpRequest.newBuilder(URI.create(s"$url/policies/tables/$catalog/$database/merge_target"))
+      .timeout(Duration.ofSeconds(15))
+      .header("Authorization", "Bearer " + token)
+      .header("Content-Type", "application/json")
+      .PUT(HttpRequest.BodyPublishers.ofString("""{"hiddenColumns":["amount"]}"""))
+      .build()
+    val applied = HttpClient.newHttpClient()
+      .send(policy, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+    assertEquals(200, applied.statusCode(), () => applied.body())
+    val restricted = get("/lineage/runs/" + detail.path("summary").path("runId").asText(), reader)
+    val visible = restricted.path("targets").get(0).path("columns").elements().asScala.toList
+    assertTrue(visible.exists(_.path("targetColumn").asText() == "id"))
+    assertFalse(visible.exists(_.path("targetColumn").asText() == "amount"))
+    assertEquals(64, restricted.path("sqlHash").asText().length)
+    assertTrue(restricted.path("sqlText").asText("").isEmpty)
+  }
 
   /** 建一个一次性的库与三张表，并灌一行源数据。 */
   private def prepare(): Unit = {
@@ -264,10 +338,10 @@ class LineageLiveServerTests {
     }
   }
 
-  private def get(path: String): JsonNode = {
+  private def get(path: String, bearer: String = token): JsonNode = {
     val request = HttpRequest.newBuilder(URI.create(url + path))
       .timeout(Duration.ofSeconds(15))
-      .header("Authorization", "Bearer " + token)
+      .header("Authorization", "Bearer " + bearer)
       .header("Accept", "application/json")
       .GET()
       .build()

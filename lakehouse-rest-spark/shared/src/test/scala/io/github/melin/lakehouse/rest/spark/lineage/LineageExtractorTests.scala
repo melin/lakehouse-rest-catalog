@@ -2,7 +2,8 @@ package io.github.melin.lakehouse.rest.spark.lineage
 
 import io.github.melin.lakehouse.rest.spark.support.{LineageTestSchema, SharedTestSession}
 import org.apache.spark.sql.SparkSession
-import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan
+import org.apache.spark.sql.catalyst.expressions.Literal
+import org.apache.spark.sql.catalyst.plans.logical.{Assignment, InsertAction, LogicalPlan, MergeIntoTable, UpdateAction}
 import org.junit.jupiter.api.Assertions._
 import org.junit.jupiter.api.Test
 
@@ -291,11 +292,36 @@ class LineageExtractorTests {
   }
 
   @Test
-  def sqlTextAndHashAreCarriedThrough(): Unit = {
+  def mergeUnionsAssignmentsFromAllBranchesAndTracesTargetOldValues(): Unit = {
+    val target = analyze("SELECT * FROM lineage_db.t2").children.head
+    val source = analyze("SELECT a + 1 AS computed, b FROM lineage_db.s")
+    val x = target.output.head
+    val template = session.sessionState.sqlParser.parsePlan(
+      "MERGE INTO t USING s ON true WHEN MATCHED THEN UPDATE SET x = a").asInstanceOf[MergeIntoTable]
+    val merge = template.copy(targetTable = target, sourceTable = source, mergeCondition = Literal.TrueLiteral,
+      matchedActions = Seq(UpdateAction(None, Seq(Assignment(x, source.output.head)))),
+      notMatchedActions = Seq(InsertAction(None, Seq(Assignment(x, source.output(1))))),
+      notMatchedBySourceActions = Seq(UpdateAction(None, Seq(Assignment(x, x)))))
+    val result = columnsOf(extractor.extract(merge).get)("x")
+    assertEquals("DERIVED", result.kind)
+    assertEquals(Set("spark_catalog.lineage_db.s" -> "a", "spark_catalog.lineage_db.s" -> "b",
+      "spark_catalog.lineage_db.t2" -> "x"), sourcesOf(result).toSet)
+  }
+
+  @Test
+  def scalarSubqueryContributesToOutputColumnLineage(): Unit = {
+    val run = extract("INSERT INTO lineage_db.t2 SELECT (SELECT max(a) FROM lineage_db.s), 7")
+    assertEquals(Seq("spark_catalog.lineage_db.s" -> "a"), sourcesOf(columnsOf(run)("x")))
+    assertEquals("AGGREGATE", columnsOf(run)("x").kind)
+    assertTrue(!columnsOf(run)("y").expression.contains("7"))
+  }
+
+  @Test
+  def sourceSqlIsNotReportedButRetainsAFingerprint(): Unit = {
     val sql = "INSERT INTO lineage_db.t2 (x, y) SELECT a, b FROM lineage_db.s"
     val run = extract(sql)
 
-    assertEquals(sql, run.sqlText)
+    assertNull(run.sqlText)
     assertEquals(64, run.sqlHash.length, "sqlHash 是 SHA-256 的十六进制")
     assertEquals("SPARK", run.engine)
     assertNotNull(run.runId)

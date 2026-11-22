@@ -10,6 +10,7 @@ import io.github.melin.lakehouse.rest.dto.TypeDtos;
 import io.github.melin.lakehouse.rest.paimon.dto.TableDtos;
 import io.github.melin.lakehouse.rest.paimon.support.Codecs;
 import io.github.melin.lakehouse.rest.service.AuthorizationService;
+import io.github.melin.lakehouse.rest.service.DataPolicyService;
 import io.github.melin.lakehouse.rest.service.StorageCredentialCache;
 import io.github.melin.lakehouse.rest.service.StorageCredentialManager;
 import io.github.melin.lakehouse.rest.service.StorageRuntimePolicy;
@@ -60,11 +61,13 @@ public class CredentialService {
     private final StorageRuntimePolicy storagePolicy;
     private final StorageCredentialCache cache;
     private final AuthorizationService authorization;
+    private final DataPolicyService dataPolicyService;
 
     /** {@code GET .../tables/{table}/token}：签发数据访问凭据。 */
     @Transactional(readOnly = true)
     public TableDtos.GetTableDataTokenResponse token(String prefix, String database, String table) {
         TableEntity target = tableLookup.requireTable(prefix, database, table);
+        dataPolicyService.requireRawCredentialsAllowed(prefix, database, table);
         CatalogEntity catalog = catalogRepository.findById(target.getCatalogId())
                 .orElseThrow(() -> ApiException.managementNotExist(ResourceType.CATALOG, prefix));
         StorageConfigInfo storage = StorageConfigs.of(catalog);
@@ -85,6 +88,9 @@ public class CredentialService {
         // 还要 USE_SECRET（能拿走存着的钥匙）。判据在凭据自己身上，所以只能在这之后判：
         // 路径上区分不出来——同一个 /token，relay 发的是库里的 AK/SK，s3-token 发的是
         // 现签的短期票，用配置反推就会造出「配了 STS 但其实没签」这类错位（设计稿 §5.8）。
+        if (cached.credential().hasSecrets() && !cached.credential().shortLived()) {
+            dataPolicyService.requireUnscopedCredentialsAllowed(prefix);
+        }
         if (cached.credential().carriesLongTermKeyPair()) {
             // 本文件里的 ResourceType 是 support 包那个（ApiException 的定位符），
             // 权限判定要的是 PermissionDtos 里那个同名的枚举——两者不是一回事，写全限定名

@@ -4,6 +4,7 @@ import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.catalyst.analysis.NamedRelation
 import org.apache.spark.sql.catalyst.expressions._
 import org.apache.spark.sql.catalyst.expressions.aggregate.AggregateExpression
+import org.apache.spark.sql.catalyst.plans.Inner
 import org.apache.spark.sql.catalyst.plans.logical._
 import org.apache.spark.sql.execution.columnar.InMemoryRelation
 import org.apache.spark.sql.execution.command.CreateDataSourceTableAsSelectCommand
@@ -71,18 +72,20 @@ final class LineageExtractor(
           write.statementType,
           write.writeMode,
           sqlText.map(sha256).orNull,
-          sqlText.map(_.take(MAX_SQL_TEXT)).orNull,
+          null,
           startedAt,
           finishedAt,
           LineageRun.BATCH,
           targetsOf(write, plan),
           write.sources.asJava,
-          Map[String, Object]("spark.app.id" -> session.sparkContext.applicationId).asJava)
+          (Map[String, Object]("spark.app.id" -> session.sparkContext.applicationId) ++
+            (if (write.partialReasons.isEmpty) Map.empty
+             else Map("lineage.status" -> "PARTIAL", "lineage.partialReasons" -> write.partialReasons.asJava))).asJava)
       }
     } catch {
       case NonFatal(e) =>
         // 抽取失败只影响这一条 run：WARN 一条，绝不让它冒到 spark.sql 上（§6.6）
-        log.warn(s"Failed to extract lineage from ${plan.nodeName} plan: $e")
+        log.warn(s"Failed to extract lineage from ${plan.nodeName}: ${e.getClass.getSimpleName}")
         None
     }
   }
@@ -139,7 +142,10 @@ final class LineageExtractor(
       // V1 的 CTAS：`spark_catalog` 下建 Parquet/ORC 表走的就是这条（§5.4）
       Some(ctas(LineageNames.refOfCatalogTable(c.table, defaultCatalog, currentDatabase), c.query))
     case m: MergeIntoTable =>
-      merge(m)
+      merge(m.targetTable, m.sourceTable, m.mergeCondition,
+        m.matchedActions ++ m.notMatchedActions ++ m.notMatchedBySourceActions)
+    case m if PlanFields.isPaimonMerge(m) =>
+      PlanFields.paimonMergeOf(m).flatMap(p => merge(p.target, p.source, p.condition, p.actions))
     case h: InsertIntoHadoopFsRelationCommand =>
       Some(v1Insert(h))
     case u: Union if u.children.nonEmpty =>
@@ -206,40 +212,63 @@ final class LineageExtractor(
     val columns = query.output.map { attr =>
       column(attr.name, attr.exprId, walker, walker.sourcesOf(attr.exprId))
     }.toList
-    Write(LineageRun.CTAS, LineageRun.CREATE, List(Target(ref, columns, walker.inputs.toList)))
+    Write(LineageRun.CTAS, LineageRun.CREATE, List(Target(ref, columns, walker.inputs.toList, walker.partialReasons.toList)))
   }
 
   /**
    * `MERGE INTO`：目标列来自多个分支的 assignment，必须合并（§5.4）。
    *
    * <p>与插入不同，这里没有「目标列对齐」这一步——`Assignment#key` 就是目标列。
-   * 源列用一张**全局属性表**（叶子关系的每一列）反查，而不是属性集下推：
-   * assignment 的右值直接引用源表列，中间没有需要穿过的重命名层。
+   * 赋值表达式按 ExprId 穿过投影，保留源表计算列与目标旧值的依赖。
    *
    * <p>刻意不按 `WHEN MATCHED` / `WHEN NOT MATCHED` 拆成两条边：两者写的是同一张表的
    * 同一列，拆开只会在图上得到两条指向同一处的边（§12 #8）。
    */
-  private def merge(m: MergeIntoTable): Option[Write] = {
-    LineageNames.refOfRelation(m.targetTable, defaultCatalog, currentDatabase).map { ref =>
-      val walker = new Walk
-      walker.run(m.sourceTable)
-      val attributes = collectAttributes(m.sourceTable)
-
-      val assignments: Seq[Assignment] =
-        m.matchedActions.collect { case u: UpdateAction => u.assignments }.flatten ++
-          m.notMatchedActions.collect { case i: InsertAction => i.assignments }.flatten
-
-      // 同一个目标列在多个分支里被赋值时后一个覆盖前一个，与执行语义一致
-      val byColumn = mutable.LinkedHashMap.empty[String, LineageRun.Column]
-      assignments.foreach { assignment =>
-        val sources = assignment.value.references.toSeq.flatMap(r => attributes.get(r.exprId)).distinct
-        val targetColumn = assignment.key match {
-          case a: Attribute => a.name
-          case other => other.sql
-        }
-        byColumn += targetColumn -> columnOf(targetColumn, assignment.value, sources, walker)
+  private def merge(targetTable: LogicalPlan, sourceTable: LogicalPlan, condition: Expression,
+                    actions: Seq[MergeAction]): Option[Write] = {
+    @scala.annotation.tailrec
+    def relation(plan: LogicalPlan): LogicalPlan = plan match {
+      case alias: SubqueryAlias => relation(alias.child)
+      case other => other
+    }
+    LineageNames.refOfRelation(relation(targetTable), defaultCatalog, currentDatabase).map { ref =>
+      val assignments = actions.flatMap {
+        case u: UpdateAction => u.assignments
+        case i: InsertAction => i.assignments
+        case _ => Nil
       }
-      Write(LineageRun.MERGE, LineageRun.UPSERT, List(Target(ref, byColumn.values.toList, walker.inputs.toList)))
+      val walker = new Walk
+      val projected = assignments.zipWithIndex.map { case (assignment, index) =>
+        Alias(assignment.value, s"assignment_$index")()
+      }
+      // 分支分别作用于不同的行。用 ExprId 跟踪到源表计算列与目标表旧值，再合并多分支的来源。
+      // 连接和分支谓词用于采集表级控制依赖，不能混进列值的来源。
+      val predicates = actions.flatMap(_.condition).foldLeft(condition)(And.apply)
+      walker.run(Project(projected, Join(targetTable, sourceTable, Inner,
+        Some(predicates), JoinHint.NONE)))
+      val byColumn = assignments.zip(projected).groupBy { case (assignment, _) => assignment.key match {
+        case attribute: Attribute => attribute.name
+        case other => other.references.toSeq match {
+          case Seq(attribute) => attribute.name
+          case _ => "__unresolved_assignment"
+        }
+      }}
+      val columns = byColumn.toList.sortBy(_._1).map { case (name, values) =>
+        val outcomes = values.map { case (_, alias) =>
+          column(name, alias.exprId, walker, walker.sourcesOf(alias.exprId))
+        }
+        val sources = outcomes.flatMap(_.sources.asScala).distinct
+        val kind = if (outcomes.exists(_.kind == UNRESOLVED)) UNRESOLVED
+          else if (outcomes.size == 1) outcomes.head.kind
+          else if (outcomes.forall(_.kind == CONSTANT)) CONSTANT
+          else DERIVED
+        new LineageRun.Column(name, kind,
+          if (outcomes.size == 1) outcomes.head.expression else "merge", sources.asJava)
+      }
+      // 目标旧值是赋值依赖时保留自边；仅用于匹配时不冒充列的值来源。
+      val usesTarget = columns.exists(_.sources.asScala.exists(_.table == ref))
+      val inputs = walker.inputs.filter(input => input != ref || usesTarget).toList
+      Write(LineageRun.MERGE, LineageRun.UPSERT, List(Target(ref, columns, inputs, walker.partialReasons.toList)))
     }
   }
 
@@ -298,12 +327,13 @@ final class LineageExtractor(
       case (name, Some(attr)) =>
         column(name, attr.exprId, walker, walker.sourcesOf(attr.exprId))
       case (name, None) =>
-        // 静态分区，或「目标列多于 query 输出」的那几列：确实被写了，但没有源（§4.5）
-        new LineageRun.Column(name, CONSTANT, staticPartitions.get(name).orNull,
+        val static = staticPartitions.contains(name)
+        if (!static) walker.partialReasons += "WRITE_COLUMN_ALIGNMENT"
+        new LineageRun.Column(name, if (static) CONSTANT else UNRESOLVED, null,
           java.util.Collections.emptyList[LineageRun.ColumnSource]())
     }.toList
 
-    Some(Target(ref, columns, walker.inputs.toList))
+    Some(Target(ref, columns, walker.inputs.toList, walker.partialReasons.toList))
   }
 
   // ------------------------------------------------------------------ 列
@@ -313,22 +343,22 @@ final class LineageExtractor(
                      sources: Seq[(String, String)]): LineageRun.Column = {
     val expr = walker.expressionOf(exprId)
     val kind = kindOf(name, exprId, expr, sources, walker)
-    new LineageRun.Column(name, kind, expr.map(_.sql.take(MAX_EXPRESSION)).orNull,
+    new LineageRun.Column(name, kind, expr.map(expressionShape).orNull,
       sources.map { case (table, columnName) => new LineageRun.ColumnSource(table, columnName) }.asJava)
   }
 
-  /** MERGE 路径：表达式由 assignment 直接给出，没有「目标层记录」可查。 */
-  private def columnOf(name: String, expr: Expression, sources: Seq[(String, String)],
-                       walker: Walk): LineageRun.Column = {
-    val kind =
-      if (name.startsWith("__")) UNRESOLVED
-      else if (expr.collect { case _: AggregateExpression => true }.nonEmpty) AGGREGATE
-      else if (sources.nonEmpty) {
-        if (sources.size == 1 && isPassthrough(Some(expr))) DIRECT else DERIVED
-      } else if (expr.references.isEmpty) CONSTANT
-      else UNRESOLVED
-    new LineageRun.Column(name, kind, expr.sql.take(MAX_EXPRESSION),
-      sources.map { case (table, columnName) => new LineageRun.ColumnSource(table, columnName) }.asJava)
+  /** 只保留表达式结构，避免上报 SQL 字面量、策略参数和自动生成的别名。 */
+  private def expressionShape(expression: Expression): String = {
+    def shape(expr: Expression, depth: Int): String = expr match {
+      case _: Literal => "?"
+      case _: Attribute => "column"
+      case _: SubqueryExpression => "subquery"
+      case a: Alias if depth < 4 => shape(a.child, depth + 1)
+      case other if depth < 4 && other.children.nonEmpty =>
+        other.prettyName + other.children.take(12).map(shape(_, depth + 1)).mkString("(", ", ", ")")
+      case other => other.prettyName
+    }
+    shape(expression, 0).take(MAX_EXPRESSION)
   }
 
   /**
@@ -343,6 +373,8 @@ final class LineageExtractor(
   private def kindOf(name: String, exprId: ExprId, expr: Option[Expression],
                      sources: Seq[(String, String)], walker: Walk): String = {
     if (name.startsWith("__")) {
+      UNRESOLVED
+    } else if (walker.incomplete.contains(exprId)) {
       UNRESOLVED
     } else if (walker.isAggregate(exprId)) {
       // 先判聚合：`count(*)` 一个源列都没有，否则会落成 CONSTANT
@@ -391,6 +423,13 @@ final class LineageExtractor(
    */
   private final class Walk {
     val inputs: mutable.LinkedHashSet[String] = mutable.LinkedHashSet.empty
+    val partialReasons: mutable.LinkedHashSet[String] = mutable.LinkedHashSet.empty
+    val incomplete: mutable.Set[ExprId] = mutable.Set.empty
+
+    private def partial(reason: String, parent: Map[ExprId, Set[ExprId]]): Unit = {
+      partialReasons += reason
+      incomplete ++= parent.valuesIterator.flatten
+    }
     private val edges = mutable.Map.empty[ExprId, mutable.LinkedHashSet[(String, String)]]
     private val expressions = mutable.Map.empty[ExprId, Expression]
     /** 沿同一条链**最后**登记的那份表达式：判「这一列到底有没有入参」用它，不是用外层。 */
@@ -415,10 +454,11 @@ final class LineageExtractor(
      * 指向内层别名（非空），只有走到最内层才看得出「底下是字面量」。用外层判会把常量列
      * 判成 `UNRESOLVED`（§13.7）。
      *
-     * <p>没有登记过任何表达式时也算「无入参」：这一列要么没走到叶子、要么本就无源，
-     * 两种情况都不该谎称「有引用但定位不到」。
+     * <p>缺少表达式证据时按未解析处理。
      */
-    def isConstantLike(id: ExprId): Boolean = innermost.get(id).forall(_.references.isEmpty)
+    def isConstantLike(id: ExprId): Boolean = innermost.get(id).exists { expr =>
+      expr.references.isEmpty && !expr.exists(_.isInstanceOf[SubqueryExpression])
+    }
 
     def isAggregate(id: ExprId): Boolean = aggregates.contains(id)
 
@@ -435,15 +475,25 @@ final class LineageExtractor(
       case cte: WithCTE => expandCte(cte, parent)
       case relation: InMemoryRelation =>
         // 缓存表不展开就断链。3.5 起 InMemoryRelation 不再保留逻辑计划，取不到就放弃这一段
-        PlanFields.logicalPlanOf(relation).foreach { inner =>
-          walk(inner, filterTo(inner.output, parent))
+        PlanFields.logicalPlanOf(relation) match {
+          case Some(inner) =>
+            val mappings = relation.output.zip(inner.output).flatMap { case (out, in) =>
+              parent.get(out.exprId).map(in.exprId -> _)
+            }.toMap
+            if (relation.output.size != inner.output.size) partial("CACHE_OUTPUT_ALIGNMENT", parent)
+            walk(inner, mappings)
+          case None => partial("CACHE_PLAN_UNAVAILABLE", parent)
         }
       case other =>
         val ref = LineageNames.refOfRelation(other, defaultCatalog, currentDatabase)
         ref.foreach(inputs += _)
         if (other.children.isEmpty) {
+          if (ref.isEmpty && parent.nonEmpty) partial("UNRESOLVED_RELATION", parent)
           fill(other, parent, ref)
         } else {
+          val childIds = other.children.flatMap(_.output.map(_.exprId)).toSet
+          val unmapped = parent.filterNot { case (id, _) => childIds.contains(id) }
+          if (unmapped.nonEmpty) partial("UNSUPPORTED_OUTPUT_MAPPING", unmapped)
           other.children.foreach(child => walk(child, filterTo(child.output, parent)))
         }
       }
@@ -461,11 +511,12 @@ final class LineageExtractor(
      * 而不是某个目标列的自变量，列级上说不清它「属于哪一列」。
      */
     private def subqueries(plan: LogicalPlan): Unit = {
-      if (subqueryDepth >= MAX_SUBQUERY_DEPTH) {
-        return
-      }
       val nested = plan.expressions.flatMap(_.collect { case s: SubqueryExpression => s.plan })
       if (nested.isEmpty) {
+        return
+      }
+      if (subqueryDepth >= MAX_SUBQUERY_DEPTH) {
+        partialReasons += "SUBQUERY_DEPTH_LIMIT"
         return
       }
       subqueryDepth += 1
@@ -598,7 +649,7 @@ final class LineageExtractor(
      * 而 `aggregates` 是无条件累加的——聚合信息在内层，外层看不出来。`innermost`
      * 反向保留**最后**登记的一份，专门回答「这一列到底有没有入参」。
      */
-    private def note(e: NamedExpression, roots: Set[ExprId]): Unit =
+    private def note(e: NamedExpression, roots: Set[ExprId]): Unit = {
       roots.foreach { id =>
         expressions.getOrElseUpdate(id, e)
         innermost.put(id, e)
@@ -606,6 +657,17 @@ final class LineageExtractor(
           aggregates += id
         }
       }
+      e.collect { case scalar: ScalarSubquery => scalar.plan }.foreach { scalar =>
+        if (subqueryDepth >= MAX_SUBQUERY_DEPTH || scalar.output.size != 1) {
+          partialReasons += "SCALAR_SUBQUERY_OUTPUT"
+          incomplete ++= roots
+        } else {
+          subqueryDepth += 1
+          try walk(scalar, Map(scalar.output.head.exprId -> roots))
+          finally subqueryDepth -= 1
+        }
+      }
+    }
 
     /** 叶子回填：`attribute` 这一列在 `ref` 这张表里，流进了 `parent(attribute)` 的目标属性。 */
     private def fill(leaf: LogicalPlan, parent: Map[ExprId, Set[ExprId]], ref: Option[String]): Unit =
@@ -635,24 +697,6 @@ final class LineageExtractor(
       next.map { case (id, roots) => id -> roots.toSet }.toMap
   }
 
-  /**
-   * 计划里每一列「在哪个表的哪一列」。
-   *
-   * <p>只给 `MERGE` 的 assignment 用：那里没有从目标到源的下推路径，右值直接引用源列。
-   * 取第一个遇到的（同一 exprId 在整棵树里唯一，重复出现只是同一列被多处引用）。
-   */
-  private def collectAttributes(plan: LogicalPlan): Map[ExprId, (String, String)] = {
-    val result = mutable.Map.empty[ExprId, (String, String)]
-    def visit(node: LogicalPlan): Unit = {
-      LineageNames.refOfRelation(node, defaultCatalog, currentDatabase).foreach { ref =>
-        node.output.foreach(a => result.getOrElseUpdate(a.exprId, (ref, a.name)))
-      }
-      node.children.foreach(visit)
-    }
-    visit(plan)
-    result.toMap
-  }
-
   private def defaultCatalog: String =
     session.conf.get("spark.sql.defaultCatalog", "spark_catalog")
 
@@ -668,9 +712,6 @@ object LineageExtractor {
   val AGGREGATE = "AGGREGATE"
   val CONSTANT = "CONSTANT"
   val UNRESOLVED = "UNRESOLVED"
-
-  /** SQL 文本上限，与服务端 `MAX_SQL_TEXT` 一致。 */
-  val MAX_SQL_TEXT = 8192
 
   /** 表达式文本上限，与服务端 `MAX_EXPRESSION` 一致。 */
   val MAX_EXPRESSION = 512
@@ -699,7 +740,8 @@ object LineageExtractor {
     case _: CreateDataSourceTableAsSelectCommand => true
     case _: InsertIntoHadoopFsRelationCommand => true
     case u: Union => u.children.nonEmpty && u.children.forall(isWritePlan)
-    case other => PARSED_WRITE_STATEMENTS.contains(other.getClass.getSimpleName)
+    case other => PlanFields.isPaimonMerge(other) ||
+      PARSED_WRITE_STATEMENTS.contains(other.getClass.getSimpleName)
   }
 
   /** 只存在于**解析阶段**的写语句节点名（analyzer 之后就换成了别的类型）。 */
@@ -717,10 +759,15 @@ object LineageExtractor {
   private val MAX_SUBQUERY_DEPTH = 5
 
   /** 一个写目标的产物。 */
-  private case class Target(ref: String, columns: List[LineageRun.Column], sources: List[String])
+  private case class Target(ref: String, columns: List[LineageRun.Column], sources: List[String],
+                            partialReasons: List[String] = Nil)
 
   /** 一次写操作。 */
   private case class Write(statementType: String, writeMode: String, targets: List[Target]) {
+    def partialReasons: List[String] =
+      (targets.flatMap(_.partialReasons) ++
+        (if (targets.exists(_.columns.exists(_.kind == UNRESOLVED))) List("UNRESOLVED_COLUMN") else Nil)).distinct
+
     /** 表级源：同一张表在多个目标里出现时只留一条（`distinct` 保住首次顺序）。 */
     def sources: List[LineageRun.Source] =
       targets.flatMap(_.sources).distinct.map(ref => new LineageRun.Source(ref, LineageNames.kindOf(ref)))

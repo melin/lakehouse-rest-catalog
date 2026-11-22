@@ -15,7 +15,7 @@ import org.apache.spark.sql.SparkSession
  *       「默认关」同一个取向；</li>
  *   <li>{@code fail-open}（默认 false）：策略服务不可达时放行还是拒读。默认拒读——
  *       fail-open 的失效方向是明文泄露，fail-closed 的失效方向是读不了，后者可以修；</li>
- *   <li>{@code cacheTtlSeconds}（默认 60）：策略缓存的存活时间，0 关闭。策略是安全配置，
+ *   <li>{@code cacheTtlSeconds}（默认 0）：策略缓存的存活时间，0 关闭。策略是安全配置，
  *       不一致窗口要短（对照：同类实现的默认是 5 分钟，§2.2）。</li>
  * </ul>
  *
@@ -34,16 +34,21 @@ private[spark] object PolicySettings {
   /** 策略缓存 TTL（秒）；0 关闭缓存。 */
   val CACHE_TTL_SECONDS = "spark.lakehouse.rest.policy.cacheTtlSeconds"
 
-  val DEFAULT_TTL_SECONDS: Long = 60L
+  val DEFAULT_TTL_SECONDS: Long = 0L
+
+  // 受管应用在 SparkConf 锁定强制。SQL SET 仍可在开发环境开启，但不能关闭部署方的强制。
+  private def enforcedAtStartup(session: SparkSession): Boolean =
+    session.sparkContext.getConf.get(ENFORCED, "false").trim.equalsIgnoreCase("true")
 
   def enforced(session: SparkSession): Boolean =
-    booleanOf(session, ENFORCED, defaultValue = false)
+    enforcedAtStartup(session) || booleanOf(session, ENFORCED, defaultValue = false)
 
   def failOpen(session: SparkSession): Boolean =
-    booleanOf(session, FAIL_OPEN, defaultValue = false)
+    !enforcedAtStartup(session) && booleanOf(session, FAIL_OPEN, defaultValue = false)
 
   /** TTL 毫秒；写错或负数按 0（关闭）处理——写错了宁可不用缓存，不可猜一个长 TTL。 */
   def ttlMillis(session: SparkSession): Long = {
+    if (enforcedAtStartup(session)) return 0L
     val raw = stringOf(session, CACHE_TTL_SECONDS, "")
     if (raw == null || raw.isBlank) {
       DEFAULT_TTL_SECONDS * 1000L

@@ -25,6 +25,23 @@ public interface LineageRunRepository extends JpaRepository<LineageRunEntity, Lo
 
     java.util.Optional<LineageRunEntity> findByRunId(String runId);
 
+    /** 列表分页只读摘要字段，避免加载运行的完整列快照。 */
+    interface HistoryRow {
+        Long getId();
+        String getRunId();
+        String getEngine();
+        String getEngineVersion();
+        String getStatementType();
+        String getWriteMode();
+        String getMode();
+        String getPrincipal();
+        Long getStartedAt();
+        Long getFinishedAt();
+        String getTargetRefs();
+        boolean isColumnsTruncated();
+    }
+
+
     /**
      * 清理过期 run（保留天数来自 {@code lakehouse.rest.lineage.run-retention-days}）。
      *

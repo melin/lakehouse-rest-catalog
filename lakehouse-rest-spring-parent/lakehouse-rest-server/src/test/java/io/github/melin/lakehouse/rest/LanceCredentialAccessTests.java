@@ -25,6 +25,7 @@ import io.github.melin.lakehouse.rest.dto.PermissionDtos.ResourceType;
 import io.github.melin.lakehouse.rest.dto.StorageDtos.StorageConfigInfo;
 import io.github.melin.lakehouse.rest.lance.service.LanceCatalogSupport;
 import io.github.melin.lakehouse.rest.service.AuthorizationService;
+import io.github.melin.lakehouse.rest.service.DataPolicyService;
 import io.github.melin.lakehouse.rest.service.CatalogService;
 import io.github.melin.lakehouse.rest.service.StorageCredentialManager;
 import io.github.melin.lakehouse.rest.service.StorageFileAccess;
@@ -63,7 +64,7 @@ class LanceCredentialAccessTests {
     private LanceCatalogSupport support() {
         when(policy.credentialManager()).thenReturn(manager);
         return new LanceCatalogSupport(mock(CatalogService.class), mock(DatabaseRepository.class),
-                mock(TableRepository.class), policy, authorization, mock(StorageFileAccess.class),
+                mock(TableRepository.class), policy, authorization, mock(DataPolicyService.class), mock(StorageFileAccess.class),
                 new RestServerProperties());
     }
 

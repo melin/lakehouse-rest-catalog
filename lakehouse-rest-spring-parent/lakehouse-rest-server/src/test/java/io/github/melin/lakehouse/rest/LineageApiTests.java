@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import io.github.melin.lakehouse.rest.domain.repo.LineageRunRepository;
 import io.github.melin.lakehouse.rest.dto.LineageDtos.Budget;
 import io.github.melin.lakehouse.rest.dto.LineageDtos.ColumnEdgeGraph;
 import io.github.melin.lakehouse.rest.dto.LineageDtos.ColumnEdgeRow;
@@ -70,6 +71,23 @@ class LineageApiTests {
     private MockMvc mockMvc;
     @Autowired
     private LineageService lineageService;
+    @Autowired
+    private LineageRunRepository runRepository;
+
+    @Test
+    void oldRunDoesNotFallBackToCurrentColumnEdges() throws Exception {
+        String ref = "paimon.dw.legacy_snapshot";
+        ingest(run("legacy-snapshot-test", ref, "paimon.dw.t1", 1));
+        var legacy = runRepository.findByRunId("legacy-snapshot-test").orElseThrow();
+        legacy.setColumnSnapshotJson(null);
+        runRepository.save(legacy);
+
+        assertFalse(lineageService.columns(ref, "upstream", null).columns().isEmpty());
+        JsonNode detail = json(200, "GET", M + "/runs/legacy-snapshot-test", null);
+        assertEquals("LEGACY_UNAVAILABLE", detail.path("columnSnapshotStatus").asString());
+        assertEquals(ref, detail.path("targets").get(0).path("table").asString());
+        assertFalse(detail.path("targets").get(0).hasNonNull("columns"));
+    }
 
     // ------------------------------------------------------------------ 上报
 
@@ -80,6 +98,10 @@ class LineageApiTests {
         assertEquals(1, result.get("accepted").asInt());
         assertEquals(0, result.get("deduplicated").asInt());
         assertEquals(0, result.get("truncatedColumns").asInt());
+        RunDetail runDetail = lineageService.run("run-1");
+        assertNull(runDetail.sqlText(), "未启用审计授权时不能看到遗留 SQL 原文");
+        assertTrue(runDetail.targets().get(0).columns().stream()
+                .allMatch(column -> column.expression() == null));
 
         TableGraph graph = lineageService.tables("paimon.dw.t3", "both", 1, null, 100, true).full();
         assertEquals("paimon.dw.t3", graph.root());

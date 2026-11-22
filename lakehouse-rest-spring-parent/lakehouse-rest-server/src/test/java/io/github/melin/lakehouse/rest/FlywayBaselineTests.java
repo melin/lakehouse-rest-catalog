@@ -104,7 +104,8 @@ class FlywayBaselineTests {
             "V4__add_sensitivity_suppression.sql",
             "V5__add_sensitivity_schedule.sql",
             "V6__add_index_params_to_job_item.sql",
-            "V7__add_side_effect_outbox.sql");
+            "V7__add_side_effect_outbox.sql",
+            "V8__add_lineage_run_column_snapshot.sql");
 
     /**
      * MySQL 基线：整份执行一遍，建出全部实体表，且可重复执行。
@@ -236,10 +237,8 @@ class FlywayBaselineTests {
                 .baselineVersion("1")
                 .load();
         MigrateResult upgrade = toLatest.migrate();
-        assertEquals(6, upgrade.migrationsExecuted,
-                "存量库上应补跑 V2 / V3 / V4 / V5 / V6 / V7 六条（V1 已记录，不重放）——"
-                        + "V2 加列、V3 建敏感数据五张表、V4 建抑制项表、V5 建调度项表、"
-                        + "V6 给优化批次明细加索引参数列、V7 建外部副作用 outbox 表");
+        assertEquals(MIGRATIONS.size() - 1, upgrade.migrationsExecuted,
+                "存量库补跑 V1 之后的迁移，不重放基线");
 
         try (Connection connection = DriverManager.getConnection(url, USER, PASSWORD);
              PreparedStatement query = connection.prepareStatement(

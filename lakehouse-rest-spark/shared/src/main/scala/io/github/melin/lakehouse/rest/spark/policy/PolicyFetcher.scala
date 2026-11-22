@@ -50,15 +50,6 @@ private[spark] class PolicyFetcher(session: SparkSession) {
   private val principalShard: String = PolicySettings.principalShard(session)
 
   /**
-   * 「按无策略放行」的缓存哨兵：NONE / EXEMPT 也要进缓存——这类放行决定同样是按
-   * 主体算的，不缓存的话豁免主体每次查询都要多一次 HTTP。{@code PolicyCache} 的
-   * 条目外层有 Entry 包装，值可以为 null，但用哨兵能让「缓存里是 null」与「没缓存」
-   * 在本类内部区分开，不必给缓存层加 Optional。
-   */
-  private val NoPolicy = new ResolvedPolicyInfo("", "NONE", 0L, null,
-    java.util.List.of(), java.util.List.of(), false, null)
-
-  /**
    * 解析一批表的策略。
    *
    * @return 每个传入 ref（{@code catalog.db.table}）到解析结果的映射；
@@ -76,7 +67,7 @@ private[spark] class PolicyFetcher(session: SparkSession) {
       val (catalog, db, table) = PolicyRef.parse(ref)
       val cached = cache.get(PolicyCache.key(catalog, db, table, principalShard))
       if (cached != null) {
-        result.put(ref, if (cached == NoPolicy) None else Some(cached.asInstanceOf[ResolvedPolicyInfo]))
+        result.put(ref, Some(cached.asInstanceOf[ResolvedPolicyInfo]))
       } else {
         missing.getOrElseUpdate(catalog, mutable.Set[String]()) += ref
       }
@@ -87,9 +78,6 @@ private[spark] class PolicyFetcher(session: SparkSession) {
     }
     result.toMap
   }
-
-  /** FOUND 才算「有策略」；NONE / EXEMPT 缓存并按无策略放行。 */
-  private def isEnforced(info: ResolvedPolicyInfo): Boolean = "FOUND" == info.status
 
   private def fetchAndFill(catalog: String, refs: Seq[String],
                            result: mutable.Map[String, Option[ResolvedPolicyInfo]]): Unit = {
@@ -118,12 +106,15 @@ private[spark] class PolicyFetcher(session: SparkSession) {
           + " an entry for every requested table"))
       val (catalogOfRef, db, table) = PolicyRef.parse(ref)
       val key = PolicyCache.key(catalogOfRef, db, table, principalShard)
-      if (isEnforced(info)) {
-        cache.put(key, info)
-        result.put(ref, Some(info))
-      } else {
-        cache.put(key, NoPolicy)
-        result.put(ref, None)
+      info.status match {
+        case "FOUND" if info.masks != null && info.hiddenColumns != null &&
+            (info.rowFilter != null || !info.masks.isEmpty || !info.hiddenColumns.isEmpty) =>
+          cache.put(key, info)
+          result.put(ref, Some(info))
+        case "NONE" | "DISABLED" | "EXEMPT" =>
+          result.put(ref, None)
+        case _ =>
+          throw new PolicyEnforcementException(s"Invalid data policy resolve response for $ref")
       }
     }
   }

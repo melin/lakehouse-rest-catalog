@@ -122,6 +122,15 @@ class PolicySparkTests {
   }
 
   @Test
+  def unknownPolicyResolutionStateFailsClosed(): Unit = {
+    ensureTables()
+    usePolicy(Map(icebergRef -> noneJson.replace("NONE", "FUTURE_STATE")))
+    val error = assertThrows(classOf[PolicyEnforcementException],
+      () => query(s"SELECT id FROM $icebergTable").collect())
+    assertTrue(error.getMessage.contains("Invalid data policy resolve response"))
+  }
+
+  @Test
   def policySurvivesSubqueryCteViewAndSelfJoin(): Unit = {
     ensureTables()
     usePolicy(Map(icebergRef ->
@@ -164,15 +173,10 @@ class PolicySparkTests {
     // 聚合之下仍在
     assertPlanContainsPolicyRelation(
       s"SELECT region, count(*) FROM $icebergTable GROUP BY region")
-    // ⑤ CACHE TABLE：缓存里存的是脱敏后的数据（§5.4——正确性问题，非泄露）
-    query(s"CACHE TABLE $cacheTable AS SELECT * FROM $icebergTable")
-    try {
-      assertEquals(Seq(1L, 3L, 4L), idsOf(query(s"SELECT id FROM $cacheTable")))
-      assertEquals("1380nnnnnnn",
-        query(s"SELECT phone FROM $cacheTable WHERE id = 1").collect()(0).getString(0))
-    } finally {
-      query(s"UNCACHE TABLE IF EXISTS $cacheTable")
-    }
+    // ⑤ 强制会话禁用 SQL 表缓存，避免新策略读取旧缓存。
+    val error = assertThrows(classOf[PolicyEnforcementException],
+      () => query(s"CACHE TABLE $cacheTable AS SELECT * FROM $icebergTable"))
+    assertTrue(error.getMessage.contains("CACHE TABLE"))
   }
 
   /**

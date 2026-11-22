@@ -8,6 +8,7 @@ import io.github.melin.lakehouse.rest.dto.PermissionDtos.ResourceType;
 import io.github.melin.lakehouse.rest.dto.StorageDtos.StorageConfigInfo;
 import io.github.melin.lakehouse.rest.iceberg.dto.IcebergDtos;
 import io.github.melin.lakehouse.rest.service.AuthorizationService;
+import io.github.melin.lakehouse.rest.service.DataPolicyService;
 import io.github.melin.lakehouse.rest.service.StorageCredentialCache;
 import io.github.melin.lakehouse.rest.service.StorageRuntimePolicy;
 import io.github.melin.lakehouse.rest.support.NamespacePaths;
@@ -66,6 +67,7 @@ public class IcebergCredentialService {
     private final StorageRuntimePolicy storagePolicy;
     private final StorageCredentialCache cache;
     private final AuthorizationService authorization;
+    private final DataPolicyService dataPolicyService;
 
     /**
      * 一次委托的结果：凭据条目 + 它能不能续期。
@@ -114,7 +116,14 @@ public class IcebergCredentialService {
                     delegation, table.getDatabaseId(), table.getName());
             return null;
         }
+        if (dataPolicyService.hasActiveProtection(catalog.getPrefix(), String.join(".", levels), table.getName())) {
+            return null;
+        }
         StorageCredentialCache.Cached cached = cached(catalog, table, levels);
+        if (cached.credential().hasSecrets() && !cached.credential().shortLived()
+                && dataPolicyService.blocksUnscopedCredentials(catalog.getPrefix())) {
+            return null;
+        }
         if (!mayVend(catalog.getPrefix(), levels, table, cached.credential())) {
             // 完整信息在 mayVend 的 WARN 里，这里只说明「所以这次没带」
             log.warn("not vending credentials for {}.{} to this caller even though loadTable asked"
@@ -145,9 +154,13 @@ public class IcebergCredentialService {
     @Transactional(readOnly = true)
     public IcebergDtos.LoadCredentialsResponse credentials(CatalogEntity catalog, TableEntity table,
                                                           List<String> levels) {
+        dataPolicyService.requireRawCredentialsAllowed(catalog.getPrefix(), String.join(".", levels), table.getName());
         StorageCredentialCache.Cached cached = cached(catalog, table, levels);
         // 与 Paimon 面 /token 同一道判定：票里有长期密钥对就要 USE_SECRET。
         // 端点本身（USE_CREDENTIAL）已由拦截器按 CatalogAccessRules 判过。
+        if (cached.credential().hasSecrets() && !cached.credential().shortLived()) {
+            dataPolicyService.requireUnscopedCredentialsAllowed(catalog.getPrefix());
+        }
         if (cached.credential().carriesLongTermKeyPair()) {
             authorization.require(catalog.getPrefix(), ResourceType.TABLE, levels, table.getName(),
                     Access.USE_SECRET, "receive the long-term access key stored in catalog "

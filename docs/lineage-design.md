@@ -43,6 +43,14 @@
 
 ---
 
+> Spark 上报保留 SQL 的 SHA-256 指纹，省略原始 SQL。列级表达式保留简化的运算结构，
+> 字面量以占位符表示。值依赖（包括标量子查询及 MERGE 赋值）进入列级边，
+> 谓词子查询保留表级依赖。遇到未解析的输出、缓存计划缺失或列对齐失败时，
+> run 的 attributes 提供 `lineage.status=PARTIAL` 及 `lineage.partialReasons`。
+> 读取血缘时按当前主体的隐藏列策略过滤源和目标，列计数也按可见边计算。
+> 旧记录和外部上报的原文与表达式仅在启用授权且调用者是服务管理员时返回，
+> 运行原文沿用现有的运行历史保留期。
+
 ## 1. 为什么采集点在引擎侧
 
 ### 1.1 一次 INSERT 在 Spark 里是什么
@@ -790,8 +798,8 @@ GET  /api/management/v1/lineage/runs/{runId}  # 一条 run 的明细（含 SQL �
 | `engine` | ✅ | 本期唯一取值 `SPARK`；枚举留扩展位，未知值 400 |
 | `engineVersion` | ✅ | 引擎自报版本；不同版本的列映射规则不同，排障时要靠它 |
 | `statementType` | ✅ | `INSERT` / `MERGE` / `CTAS` |
-| `sqlText` | ❌ | 截断到 8KB；拿不到就省略（Spark 的 DataFrame 路径） |
-| `sqlHash` | ❌ | 有 `sqlText` 时由客户端算（SHA-256），用于「同一条 SQL 反复跑」的聚合 |
+| `sqlText` | ❌ | Spark 上报省略原文；外部上报仍可传入用于解析 |
+| `sqlHash` | ❌ | Spark 可获得原始 SQL 时计算 SHA-256，仅上报指纹 |
 | `mode` | ✅ | `BATCH` / `STREAMING`（§12 第 8 条：流式作业的单位是「提交」不是「每次写入」） |
 | `targets[].columns` | ❌ | 缺省即只有表级；超过 `max-columns-per-target` 时服务端降级为表级并标 `truncated` |
 | `attributes` | ❌ | 自由 JSON，同 `audit_event.attributes_json` 的口径 |
@@ -1070,7 +1078,10 @@ GET /api/management/v1/lineage/runs?ref=paimon.dws.order_daily&engine=SPARK&sinc
 
 按 `finished_at` 倒序，游标用 `(finished_at, id)` 复合游标（同毫秒的并发写入靠 `id` 定序，
 与 `event-framework.md` §4 的游标口径一致）。列表只回摘要（时间、主体、语句类型、`run_id`），
-`sqlText` 与列级明细要单独 `GET /runs/{runId}`——列表页不该拖着 8KB 的 SQL。
+`GET /runs/{runId}` 从该次运行的独立列血缘快照返回列级明细，并按当前主体的隐藏列策略裁剪。
+`columnSnapshotStatus=LEGACY_UNAVAILABLE` 表示旧记录没有快照，此时目标表仍会返回，
+`columns` 为空值。新运行返回 `AVAILABLE`，即使该次采集只有表级数据。
+累计图仍读取独立的边表，后续运行不会改写历史快照。
 
 ### 8.4 遍历口径
 

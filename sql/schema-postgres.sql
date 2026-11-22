@@ -895,6 +895,7 @@
         principal varchar(255) not null,
         sql_text text,
         target_refs text,
+        column_snapshot_json text,
         primary key (id),
         constraint uk_lineage_run unique (run_id)
     );
@@ -949,6 +950,9 @@
 
     comment on column lakehouse_lineage_run.target_refs is
         '目标表列表（竖线包夹，供 ?ref= 过滤）';
+
+    comment on column lakehouse_lineage_run.column_snapshot_json is
+        '本次运行的列血缘快照';
 
     create table lakehouse_lineage_table_edge (
         first_seen bigint not null,
