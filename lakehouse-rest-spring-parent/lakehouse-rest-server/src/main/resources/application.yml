@@ -164,10 +164,10 @@ lakehouse:
       # 两个开关别混在一起看：
       #   auth.console.required（默认 true）——控制台要不要先登录（只挡界面与
       #     /api/console/v1/**）。
-      #   auth.enabled（默认 false）——整个服务端要不要令牌，管的是 /v1/**、
-      #     /api/catalog/v1/**、/api/management/v1/**，也就是引擎用的数据面。
-      # 数据面默认仍匿名可调，因此控制台门禁挡的是「随手打开这个地址」，
-      # 不是「想拿数据的人」。要真正的访问控制就把 auth.enabled 设为 true。
+      #   auth.enabled（打包默认 true，fail-closed）——整个服务端要不要令牌，管的是
+      #     /v1/**、/api/catalog/v1/**、/api/management/v1/**，也就是引擎用的数据面。
+      # 两者默认都开：数据面并非匿名可调。只有 h2 这类即用即丢 profile 会显式
+      # 把 auth.enabled 压回 false，供本地脚本不带令牌直连。生产用 prod profile。
       # -----------------------------------------------------------------------
       console:
         # 控制台是否要求先登录。设 false 后打开控制台不再需要登录

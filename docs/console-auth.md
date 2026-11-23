@@ -605,7 +605,8 @@ lakehouse:
   rest:
     auth:
       # 数据面（/v1/**、/api/catalog/v1/**、/api/management/v1/**）是否要求令牌。
-      # 默认 false —— 装好就能用；生产应当打开（见 §2.1）
+      # 打包默认 true（fail-closed）——只有 h2 这类即用即丢 profile 显式关掉它；
+      # 生产必须用 prod profile 保持开启（见 §2.1 与 README §2.5）
       enabled: true
       # ---- 控制台签发的访问令牌（方式一、方式二共用） ----
       access-token:

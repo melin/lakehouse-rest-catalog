@@ -243,9 +243,9 @@ Management API（catalog、主体、角色、catalog 角色与 grants）两个 A
 [`docs/console-table-detail.md`](docs/console-table-detail.md)（表详情页）、
 [`docs/console-auth.md`](docs/console-auth.md)（登录与鉴权）。
 
-> **这层门禁只挡住界面。** 默认 `lakehouse.rest.auth.enabled=false`，
-> 因此 `curl /v1/config` 与管理 API 仍然匿名可调。要保护数据必须把 `auth.enabled`
-> 设为 `true`；服务端在「门禁开着而鉴权关着」时会在启动日志里告警。
+> **数据面默认同样受保护。** `lakehouse.rest.auth.enabled` 打包默认值是 `true`，
+> 因此 `/v1/config` 与管理 API 也需要 Bearer 令牌。只有 `h2` 这类即用即丢 profile
+> 会显式把它关掉。服务端在「门禁开着而鉴权关着」时会在启动日志里告警。
 
 接口清单还有一个页面，**不需要登录**：
 
@@ -307,14 +307,59 @@ done
 
 | profile | 数据源 | 建表方式 | 用途 |
 | --- | --- | --- | --- |
-| （默认） | MySQL 8.0 | Flyway 迁移基线（jar 内）+ `ddl-auto: validate` | 正常部署 |
+| （默认） | MySQL 8.0 | Flyway 迁移基线（jar 内）+ `ddl-auto: validate` | 本地开发（含开箱即用的 `admin/admin`） |
 | `h2` | 内存 H2 | `ddl-auto: update`（Flyway 显式关闭） | 本地调试、端到端脚本 |
 | `postgresql` | PostgreSQL | Flyway 迁移基线（jar 内）+ `ddl-auto: validate` | 备用；基线由实体派生，未做真库端到端验证 |
+| `prod` | 由环境变量指定 | Flyway 迁移基线（jar 内）+ `ddl-auto: validate` | **生产部署**；所有敏感值外部注入，缺一项即启动失败 |
 
 ```bash
 mvn -pl :lakehouse-rest-server spring-boot:run -Dspring-boot.run.profiles=h2
 mvn -pl :lakehouse-rest-server spring-boot:run -Dspring-boot.run.profiles=postgresql
 ```
+
+### 2.5 生产部署（prod profile）
+
+生产一律用 `--spring.profiles.active=prod` 启动。默认配置里的 `admin/admin`、
+明文数据库口令与空签名密钥是为本地开发准备的，**不要直接拿默认配置上生产**。
+prod profile 覆盖这些值，且全部走环境变量：少配任何一项必填变量，
+启动前由 `ProductionConfigValidator` 在环境准备阶段就抛出明确错误（fail-fast，
+早于数据源等任何 bean 创建），不会退回弱口令或空密钥。
+
+| 环境变量 | 必填 | 说明 / 生成方式 |
+| --- | --- | --- |
+| `LAKEHOUSE_DB_URL` | 是 | JDBC 连接串，如 `jdbc:mysql://db:3306/lakehouse_catalog?...`。`{vendor}` 由它解析出 Flyway 方言目录 |
+| `LAKEHOUSE_DB_USERNAME` / `LAKEHOUSE_DB_PASSWORD` | 是 | 元数据库账号口令 |
+| `LAKEHOUSE_DB_DRIVER` | 否 | 默认 `com.mysql.cj.jdbc.Driver`；PostgreSQL 填 `org.postgresql.Driver` |
+| `LAKEHOUSE_DB_POOL_SIZE` | 否 | Hikari 连接池大小，默认 20 |
+| `LAKEHOUSE_REST_DEFAULT_WAREHOUSE` | 否 | 新建 catalog 的默认仓库位置，默认 `file:///tmp/paimon-warehouse`；生产建议指向对象存储 |
+| `LAKEHOUSE_ACCESS_TOKEN_SIGNING_KEY` | 是 | HMAC 签名密钥，Base64 且解码后 ≥32 字节：`openssl rand -base64 48`。轮换见 §9 |
+| `LAKEHOUSE_ACCESS_TOKEN_SIGNING_KEY_ID` | 是 | 令牌头部的 `kid`，如 `key-2026-01` |
+| `LAKEHOUSE_CONSOLE_ADMIN_PASSWORD` | 是 | 控制台 `admin` 账号的强口令（不要用 `admin`） |
+| `LAKEHOUSE_CONSOLE_ADMIN_PRINCIPAL` | 是 | `admin` 映射到的真实服务管理员主体，同时是 `bootstrap-principal` 与唯一的 `service-admins`；不要用默认的 `root` |
+| `LAKEHOUSE_STORAGE_CREDENTIAL_SECRET_KEY` | 是 | 存储凭据加密密钥，Base64：`openssl rand -base64 48`。**生成后必须持久化保存**，换了它已入库的凭据将解不开 |
+
+启动示例：
+
+```bash
+java -jar lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.0.0.jar \
+  --spring.profiles.active=prod
+```
+
+**Flyway 建表**：prod profile 显式 `enabled: true`，启动时从 jar 里的
+`db/migration/{vendor}/V*.sql` 自动建表 / 应用增量版本，`ddl-auto: validate`
+再校验一遍。外部库只需存在（库本身由 DBA 创建），不需要预先执行任何 SQL。
+`validate-on-migrate: true` 意味着已应用的迁移不可改写——改结构一律新增版本，
+细节见 §8「容器与 Kubernetes 部署」。
+
+**admin 超级管理员**：prod 下 `admin` 只是一个登录账号名，它映射到的主体由
+`LAKEHOUSE_CONSOLE_ADMIN_PRINCIPAL` 决定，该主体同时是唯一的 `service-admins`
+与 `bootstrap-principal`，因此登录后即拥有服务管理员与引导授权链路的完整权限。
+默认配置里的 `root` / `admin` / Keycloak UUID 三个服务管理员在 prod 下全部清除。
+这些环境变量应由 K8s Secret 或外部密钥管理系统注入，不要写进 ConfigMap 或镜像。
+
+> K8s 清单目前仍是一套简化部署（单 ConfigMap、无 Secret），尚不直接使用 prod profile；
+> 要用上面的安全配置，需先把这些变量以 Secret / `env` 方式接入清单，
+> 同步放开 `scripts/verify-k8s-manifests.py` 的 Secret 约束（见 `deploy/kubernetes/README.md` §1）。
 
 ---
 

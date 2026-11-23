@@ -1,0 +1,73 @@
+# 生产环境配置（--spring.profiles.active=prod）
+#
+# 与默认 application.yml / 本地 h2 profile 的分工：
+#   - application.yml 保留开箱即用的本地默认值（含 admin/admin），供本地调试与测试使用；
+#   - h2 profile 是即用即丢的本地实例，显式关掉 Flyway 与鉴权；
+#   - 本 profile 是唯一的部署用配置：所有敏感值只从环境变量注入，没有任何明文默认值。
+#
+# 必填环境变量由 ProductionConfigValidator 在环境准备阶段统一校验：缺任意一项
+# 立即启动失败（早于数据源等 bean 创建），不会退回弱口令、空签名密钥或默认管理员主体。
+# 变量清单与生成方式见 README「生产部署（prod profile）」一节。
+spring:
+  datasource:
+    url: ${LAKEHOUSE_DB_URL}
+    driver-class-name: ${LAKEHOUSE_DB_DRIVER:com.mysql.cj.jdbc.Driver}
+    username: ${LAKEHOUSE_DB_USERNAME}
+    password: ${LAKEHOUSE_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${LAKEHOUSE_DB_POOL_SIZE:20}
+  flyway:
+    # 生产必须显式开启。迁移脚本随 jar 走，启动时自动建表 / 应用增量版本。
+    enabled: true
+    locations: classpath:db/migration/{vendor}
+    baseline-on-migrate: true
+    baseline-version: 1
+    baseline-description: "既有库：结构已由 sql/schema-<vendor>.sql 初始化"
+    # 校验历史迁移的 checksum，任何对已应用版本的手工改动都会导致启动失败。
+    validate-on-migrate: true
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+
+lakehouse:
+  rest:
+    # 默认 prefix / path-template 等沿用 application.yml。仓库位置一般逐 catalog
+    # 配置（存在数据库里），这里只在需要改变新建 catalog 的默认值时可选覆盖。
+    default-warehouse: ${LAKEHOUSE_REST_DEFAULT_WAREHOUSE:file:///tmp/paimon-warehouse}
+
+    auth:
+      # 数据面与管理面全部要求 Bearer 令牌（fail-closed）。
+      enabled: true
+      access-token:
+        # HMAC-SHA256 签名密钥，Base64，解码后至少 32 字节：openssl rand -base64 48。
+        signing-key: ${LAKEHOUSE_ACCESS_TOKEN_SIGNING_KEY}
+        # kid，写进令牌头部，供不停服轮换使用。
+        signing-key-id: ${LAKEHOUSE_ACCESS_TOKEN_SIGNING_KEY_ID}
+      console:
+        # 控制台必须先登录。
+        required: true
+        password:
+          enabled: true
+          users:
+            # 强口令来自外部，不再使用 admin/admin。
+            admin: ${LAKEHOUSE_CONSOLE_ADMIN_PASSWORD}
+          principals:
+            # admin 只作为登录账号名；真正的主体名由外部注入。
+            # 不要映射到默认的 root：root 是本地开发用的引导主体。
+            admin: ${LAKEHOUSE_CONSOLE_ADMIN_PRINCIPAL}
+        # OIDC / client-credentials 是否启用由部署方按实际 IdP 决定，
+        # 这里不默认开启未配置的外部身份源。
+
+    authorization:
+      enabled: true
+      # 服务管理员名单只保留生产主体，清掉默认的 root / admin / Keycloak UUID。
+      service-admins:
+        - ${LAKEHOUSE_CONSOLE_ADMIN_PRINCIPAL}
+      # 引导主体与 admin 登录映射的主体一致，保证首次登录后即可管理。
+      bootstrap-principal: ${LAKEHOUSE_CONSOLE_ADMIN_PRINCIPAL}
+      bootstrap-principal-role: service_admin
+
+    storage:
+      # 存储凭据加密密钥随部署注入，决不能沿用 application.yml 里的默认值。
+      credential-secret-key: ${LAKEHOUSE_STORAGE_CREDENTIAL_SECRET_KEY}
