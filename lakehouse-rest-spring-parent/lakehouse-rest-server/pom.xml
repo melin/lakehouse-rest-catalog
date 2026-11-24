@@ -189,7 +189,7 @@
 			第二个（例如只跑迁移的 job 镜像），依赖要跟着那个模块走，而不是这里。
 
 			starter 自带 spring-boot-starter-jdbc 与 spring-boot-flyway 的自动装配；
-			**版本全部由 Boot 的 BOM 管**（starter 4.1.2 → flyway-core 12.4.0），
+			**版本全部由 Boot 的 BOM 管**（starter 4.2.0 → flyway-core 12.11.0），
 			因此这里三行都不写 <version>。改 Flyway 版本 = 改 Boot 版本，不是改这里。
 
 			flyway-core **不自带任何数据库的方言实现**：MySQL 8 与 PostgreSQL 各自另有构件

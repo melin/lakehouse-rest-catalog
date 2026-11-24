@@ -115,8 +115,8 @@ class OptimizerJobTests {
     }
 
     /**
-     * fabric8 8 起客户端与模型都用 Jackson 3（tools.jackson），但 Boot 4.1.2 的 BOM 把它
-     * 从 fabric8 声明的 3.2.3 管到 3.1.7。这条用例真正走一次 Job 的序列化与反序列化：
+     * fabric8 8 起客户端与模型都用 Jackson 3（tools.jackson），但 Boot 4.2.0 的 BOM 把它
+     * 从 fabric8 声明的 3.2.3 管到 3.1.8。这条用例真正走一次 Job 的序列化与反序列化：
      * 版本被向下管理时若踩到 3.2 才有的 API，这里会得到 NoSuchMethodError，而不是等到
      * 提交 Job 时才在 k8s 集群上报一个看不懂的 400。
      */

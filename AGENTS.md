@@ -186,7 +186,7 @@ python3 scripts/verify-lance-endpoints.py                  # Lance 面：规格�
 
 ```
 pom.xml                      lakehouse-rest-parent：纯聚合器（spring-parent + spark + optimizer）
-lakehouse-rest-spring-parent/   服务端世界的父 POM（继承 Boot 4.1.2）
+lakehouse-rest-spring-parent/   服务端世界的父 POM（继承 Boot 4.2.0）
   pom.xml                    只有 POM、无源码；<modules> 列出下面七个（相对本文件解析，不带 ../）
 
   lakehouse-rest-scan-kernel/  敏感识别的纯计算内核（9 个主类 + 1 个边界测试）：探测器 / 打分器 / 校验器 /

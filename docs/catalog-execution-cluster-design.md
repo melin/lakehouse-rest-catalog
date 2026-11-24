@@ -660,7 +660,7 @@ CatalogExecutionClusterRepository  →  ExecutionClientFactory
 </dependency>
 ```
 
-- 本仓父 POM 是 **Spring Boot 4.1.2 + Java 17**，版本钉在 `fabric8.version`（当前 **8.0.0**）。
+- 本仓父 POM 是 **Spring Boot 4.2.0 + Java 17**，版本钉在 `fabric8.version`（当前 **8.0.0**）。
   fabric8 8 起客户端与模型都已迁到 Jackson 3（`tools.jackson`），与 Boot 4 的 MVC/JSON 栈
   同一套坐标，7.x 那「镜像里两份 JSON 栈、约 3 MB」的代价已经消失。Java 基线也从 11 抬到
   17，正好与本仓 `maven.compiler.release` 一致。
@@ -672,8 +672,8 @@ CatalogExecutionClusterRepository  →  ExecutionClientFactory
   本仓只做 `batch/v1 Job` 的增删改查，没有 Watch/exec/port-forward，两种实现都够用；因此
   沿用默认，不额外钉一个。若将来与服务端已有的 HTTP 客户端出现传递冲突，可显式排除并只留
   `kubernetes-httpclient-jdk`。
-- 依赖收敛的实际情况：fabric8 8.0.0 声明 Jackson **3.2.3**，Boot 4.1.2 的 BOM 把它管到
-  **3.1.7**。这是「同 major、同 minor 族的向下管理」，不是两套栈并存；`OptimizerJobTests`
+- 依赖收敛的实际情况：fabric8 8.0.0 声明 Jackson **3.2.3**，Boot 4.2.0 的 BOM 把它管到
+  **3.1.8**。这是「同 major、同 minor 族的向下管理」，不是两套栈并存；`OptimizerJobTests`
   会实际把建好的 Job 序列化再反序列化，用来钉住这条路径上的方法可用性。
 
 ### 11.2 绝不允许「配置不全就回落到默认」

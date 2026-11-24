@@ -22,7 +22,7 @@
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>4.1.2</version>
+		<version>4.2.0</version>
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
 
@@ -149,7 +149,7 @@
 			升级请当成一次独立改动，跑完全套测试再改这一个数字。
 
 			8.0.0 对应 k8s 1.37 的 API 面，并把客户端/模型迁到 Jackson 3
-			（tools.jackson）、Java 基线抬到 17——与本仓 Boot 4.1.2 的 JSON 栈一致，
+			（tools.jackson）、Java 基线抬到 17——与本仓 Boot 4.2.0 的 JSON 栈一致，
 			镜像里不再有两套。本仓只用到 batch/v1 Job、authorization.k8s.io/v1 的
 			两个 review、以及 core/v1 的 Pod 与 ServiceAccount，都是 1.20 起就稳定的
 			资源，因此不需要跟着集群版本升。8.0.0 的默认 HTTP 实现从 okhttp 换成
