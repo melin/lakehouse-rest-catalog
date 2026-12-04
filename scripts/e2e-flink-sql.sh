@@ -28,7 +28,7 @@ PORT=${PORT:-18081}
 BASE=http://127.0.0.1:$PORT
 JAR=$ROOT/lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.0.0.jar
 LOG=$(mktemp -t lakehouse-rest-flink-e2e.XXXXXX.log)
-export JAVA_HOME=${JAVA_HOME:-/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home}
+export JAVA_HOME=${JAVA_HOME:-/Library/Java/JavaVirtualMachines/jdk-17.jdk/Contents/Home}
 MVN=${MVN:-mvn}
 
 if [ ! -f "$JAR" ]; then

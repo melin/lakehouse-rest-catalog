@@ -87,7 +87,7 @@ Maven 坐标 `io.github.melin:lakehouse-rest-*`，包前缀 `io.github.melin.lak
 
 ## 2. 快速开始
 
-前置条件：构建与测试用 **JDK 17 或 21**；**运行服务端必须用 JDK 17**（避开 18 及以上）；
+前置条件：构建、测试和服务端运行均使用 **JDK 17**；
 运行服务端需要一个 MySQL 8.0 实例。
 
 ### 2.1 准备数据库
@@ -150,15 +150,15 @@ H2 与测试两个 profile 里 **Flyway 是显式关闭的**（`spring.flyway.en
 
 ```bash
 # 全量构建（18 个模块；用 install 而不是 package，因为模块之间有内部依赖）
-JAVA_HOME=/path/to/jdk-21 mvn -o -DskipTests install
+JAVA_HOME=/path/to/jdk-17 mvn -o -DskipTests install
 
 # 只要服务端可执行 jar：-am 会一并构建它依赖的 core / storage / 三个协议面
-JAVA_HOME=/path/to/jdk-21 mvn -o -DskipTests -pl :lakehouse-rest-server -am clean package
+JAVA_HOME=/path/to/jdk-17 mvn -o -DskipTests -pl :lakehouse-rest-server -am clean package
 
 # 运行全部测试（服务端 473 + Spark 175，共 648 个用例；Spark 侧有 1 个示例用例
 # 在本地缺 spark.sql.extensions 时会失败，见第 7 节）。Flink 侧另有 12 个端到端用例，
 # 没给 e2e 地址时整体跳过，用 scripts/e2e-flink-sql.sh 跑真实服务端
-JAVA_HOME=/path/to/jdk-21 mvn test
+JAVA_HOME=/path/to/jdk-17 mvn test
 
 # 启动服务端（默认 8080 端口，连 MySQL，预置 catalog prefix=paimon 与 database=default）
 # 这里必须是 17：运行服务端要避开 JDK 18+ 的 InetAddress 解析器 SPI，理由见本节开头
@@ -360,6 +360,26 @@ java -jar lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-re
 > K8s 清单目前仍是一套简化部署（单 ConfigMap、无 Secret），尚不直接使用 prod profile；
 > 要用上面的安全配置，需先把这些变量以 Secret / `env` 方式接入清单，
 > 同步放开 `scripts/verify-k8s-manifests.py` 的 Secret 约束（见 `deploy/kubernetes/README.md` §1）。
+
+### 2.6 构建解压式分发包
+
+使用 JDK 17 在仓库根目录执行：
+
+```bash
+mvn -Prelease -pl :lakehouse-rest-server -am -DskipTests clean package
+```
+
+分发包位于 `lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-catalog-<version>.tar.gz`。
+解压后，`lib/` 包含可执行 Spring Boot JAR，`bin/server.sh` 前台启动服务，`conf/` 存放外部配置。
+启动脚本默认使用 `prod` profile。生产部署前按本节的生产配置说明设置数据库与认证环境变量，
+可由 systemd 或其他进程管理器托管。支持在 `conf/application.yml` 中追加配置，
+通过 `JAVA_HOME` 选择 Java，通过 `JAVA_TOOL_OPTIONS` 设置 JVM 参数。
+
+本地可用 H2 临时实例验收：
+
+```bash
+./bin/server.sh --spring.profiles.active=h2 --server.address=127.0.0.1 --server.port=8080
+```
 
 ---
 
@@ -937,7 +957,7 @@ Azure 只下发定位元数据是个明确的缺口：Polaris 的 `polaris.stora
 ### 单元与集成测试（622 个用例）
 
 ```bash
-JAVA_HOME=/path/to/jdk-21 mvn test
+JAVA_HOME=/path/to/jdk-17 mvn test
 ```
 
 测试连的是内存 H2（`test` profile，见 `src/test/resources/application-test.yml`），

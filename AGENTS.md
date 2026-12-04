@@ -29,18 +29,14 @@ REST Management API**（RBAC 管理面）与一个 **Vue 3 管理控制台**；�
 
 ## 1. 硬约束（违反会坏构建或坏部署）
 
-1. **JDK：测试可 17/21，服务端运行时只用 17。**
-   - **测试用 17 或 21，不能 24+**：Spark 3.5 建测试会话要经过 Hadoop 的
-     `Subject.getSubject`，该方法自 JDK 24 永久移除（JEP 486）→ 每个建会话的用例各报一条
-     `UnsupportedOperationException: getSubject is not supported`，堆栈指向 Hadoop 内部，
-     **与本仓库代码无关，且没有任何 JVM 参数能绕过**。`-DskipTests` 打包不受影响。
+1. **JDK：构建、测试和服务端运行统一使用 17。** Maven 在 validate 阶段检查运行 Maven 的 JDK。
    - **服务端运行时必须 17，不能 18+**：JDK 18 的 `InetAddress` 解析器 SPI（JEP 418）
      撞上 `paimon-s3` 插件包的多版本 jar 布局 → `PluginFileIO` 切过类加载器后，那块作用域里
      **任何** `InetAddress` 解析都抛 `ServiceConfigurationError` → 对象存储的表写不出 schema /
      快照。症状：「S3 表建得出来、REST 读写也正常，桶里却没有 `schema/` 与 `snapshot/`」。
      `Dockerfile`（运行镜像）钉 17 就是为了这条，机理详见其顶部注释与 README 第 6 节第 21 条。
    ```bash
-   JAVA_HOME=$(/usr/libexec/java_home -v 17) mvn test   # 测试（macOS；通用写 /path/to/jdk-21）
+   JAVA_HOME=$(/usr/libexec/java_home -v 17) mvn test   # 测试（macOS；通用写 /path/to/jdk-17）
    JAVA_HOME=/path/to/jdk-17 mvn -pl :lakehouse-rest-server spring-boot:run   # 起服务端
    ```
 2. **仓库里没有 Maven Wrapper。** 没有 `mvnw`、没有 `.mvn/`。README 与 `docs/console.md`
@@ -127,7 +123,7 @@ REST Management API**（RBAC 管理面）与一个 **Vue 3 管理控制台**；�
 ## 2. 命令速查
 
 ```bash
-# ---- 构建 / 测试（JDK 17 或 21）----
+# ---- 构建 / 测试（JDK 17）----
 JAVA_HOME=$(/usr/libexec/java_home -v 17) mvn -o -DskipTests clean install   # 全量（18 个模块，含 enforcer 校验）
 JAVA_HOME=$(/usr/libexec/java_home -v 17) mvn -o -DskipTests -pl :lakehouse-rest-server -am clean package
                                                 # 只要服务端 jar（-am 会连上游 core/storage/三个协议面一起构建）

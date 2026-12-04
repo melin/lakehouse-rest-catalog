@@ -32,7 +32,7 @@ QUALITY_PORT=${QUALITY_PORT:-$((PORT + 1))}
 QUALITY_TOKEN=local-dq-e2e-worker-token-with-32-chars
 JAR=$ROOT/lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.0.0.jar
 LOG=$(mktemp -t paimon-rest-lineage-e2e.XXXXXX.log)
-export JAVA_HOME=${JAVA_HOME:-/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home}
+export JAVA_HOME=${JAVA_HOME:-/Library/Java/JavaVirtualMachines/jdk-17.jdk/Contents/Home}
 # 本仓库没有 Maven Wrapper（见 AGENTS.md §1），一律用系统 mvn（3.9+）
 MVN=${MVN:-mvn}
 

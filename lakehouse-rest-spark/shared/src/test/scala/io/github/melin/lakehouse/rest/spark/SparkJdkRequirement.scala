@@ -59,10 +59,10 @@ private[spark] object SparkJdkRequirement {
                    |    at org.apache.hadoop.security.UserGroupInformation.getCurrentUser(...)
                    |
                    |这不是配置问题，加参数没有用：-Djava.security.manager=allow 在 JDK 24+
-                   |会让 JVM 启动即失败。换用 Spark 3.5 支持的 JDK（17 或 21）重新构建即可，
+                   |会让 JVM 启动即失败。换用项目要求的 JDK 17重新构建即可，
                    |见 README 第 2 节：
                    |
-                   |  JAVA_HOME=$$(/usr/libexec/java_home -v 21) mvn clean package
+                   |  JAVA_HOME=$$(/usr/libexec/java_home -v 17) mvn clean package
                    |
                    |本机装了哪些 JDK：/usr/libexec/java_home -V""".stripMargin)
         }

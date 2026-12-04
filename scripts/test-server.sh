@@ -33,7 +33,7 @@
 #   AWS_ENDPOINT_URL=http://127.0.0.1:1  让 AWS SDK v2 的连接**立刻**失败而不是去连真 AWS。
 #     注意它挡不住 Hadoop S3A（那是另一套凭据链），所以 StaticCredentialApiTests
 #     仍然固定花 ~12 分钟——既有现象，不是卡死。
-#   JAVA_HOME                            未设置时优先用 jdk-21（仓库基准），找不到就交给 mvn 自己解析。
+#   JAVA_HOME                            未设置时优先用 jdk-17（仓库基准），找不到就交给 mvn 自己解析。
 #
 # 退出码：mvn 的退出码（0 = 全绿）。
 set -eu
@@ -46,8 +46,8 @@ ONLINE=${ONLINE:-0}
 FRONTEND=${FRONTEND:-0}
 LOG=${LOG:-$ROOT/lakehouse-rest-spring-parent/lakehouse-rest-server/target/test-run.log}
 
-if [ -z "${JAVA_HOME:-}" ] && [ -d /Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home ]; then
-  export JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home
+if [ -z "${JAVA_HOME:-}" ] && [ -d /Library/Java/JavaVirtualMachines/jdk-17.jdk/Contents/Home ]; then
+  export JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-17.jdk/Contents/Home
 fi
 export AWS_ENDPOINT_URL=${AWS_ENDPOINT_URL:-http://127.0.0.1:1}
 

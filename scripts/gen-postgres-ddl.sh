@@ -15,7 +15,7 @@
 #   ./scripts/gen-postgres-ddl.sh              # 生成并覆盖 sql/schema-postgres.sql
 #   OUT=/tmp/x.sql ./scripts/gen-postgres-ddl.sh
 #
-# 前置：JDK 21（与其它构建脚本一致）；系统 mvn（3.9+）。
+# 前置：JDK 17（与其它构建脚本一致）；系统 mvn（3.9+）。
 #   本仓库**没有** Maven Wrapper（见 AGENTS.md），因此这里用 mvn。
 #   需要附加 Maven 参数（例如离线环境里覆盖 paimon.version）时用 MVN_ARGS：
 #     MVN_ARGS=-Dpaimon.version=2.0.0 ./scripts/gen-postgres-ddl.sh
@@ -28,7 +28,7 @@ set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${OUT:-$ROOT/sql/schema-postgres.sql}
-export JAVA_HOME=${JAVA_HOME:-/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home}
+export JAVA_HOME=${JAVA_HOME:-/Library/Java/JavaVirtualMachines/jdk-17.jdk/Contents/Home}
 MVN=${MVN:-mvn}
 MVN_ARGS=${MVN_ARGS:-}
 
