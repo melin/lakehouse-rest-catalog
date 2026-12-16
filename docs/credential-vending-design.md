@@ -1,193 +1,16 @@
 # 存储凭据下发（Credential Vending）：现状、缺口与七种存储的落地设计
 
-> **状态：P0 已实现、P1 部分实现（P1-7 两个权限点、P1-8 打码与哨兵、P1-9 服务端取票、P1-12 COS 落地、P1-6 控制台标记（列表 / 详情 / 表单预览）已做；P1-13 经核查作废，见 v6/v7/v8 修订块与 §8、§10.8）；P2 做了 P2-1（singleflight + 限流退避）、P2-2（身份分层开关）、P2-3（凭据作废入口），P2-4 明确不做（§11.2），P2-5 只给算式（§9.2）。** 本文回答三个问题：① Gravitino 与 Polaris 都做了 Credential
-> Vending，**本工程有没有考虑、还差哪些功能**；② AWS / Azure / GCS / 阿里云 OSS / 华为云 OBS /
-> 腾讯云 COS 与 S3 兼容存储**分别怎么落地**；③ Spark 访问 Catalog 时**能不能不把 AK/SK 写进配置**。
-> §10 另外回答第四个：**控制台上怎么配**（附交互原型）。
->
-> 与本工程其它文档的关系：端点清单看 [`catalog-api-endpoints.md`](catalog-api-endpoints.md) 与
-> [`lance-rest-catalog-design.md`](lance-rest-catalog-design.md) §7；与 Polaris 的整体对照看
-> [`polaris-capabilities-and-design.md`](polaris-capabilities-and-design.md) §9 的「③ 凭据下发的三处加固」
-> （那三条是本文的起点，本文把它展开成可落地的设计）；**行过滤 / 列脱敏在凭据下发之后会失效**这条硬边界
-> 见 [`row-filter-column-mask-design.md`](row-filter-column-mask-design.md)，本文 §9.5 只做衔接。
->
-> **本次修订（v2）。** 读完 Gravitino 2026 年 7–10 月 `vended` 相关 PR 之后，改掉了三处判断、补了四处缺口：
->
-> 1. **§5.8 的 `credential.mode` 开关不成立**——Gravitino 用「凭据自带的 `expireTimeInMs()` 是否为 `0`」
->    表达「静态 / 短期」，而不是一个配置开关（§3.4.1）。P0-1 因此改写。
-> 2. **补两个权限点与打码回写**（G13 / G14）。这两条是 #13539 直接点出来的，我们一处都没有。
-> 3. **补 Flink 面**（§7.6）。原稿只有三条协议面，没有引擎维度；#14032 证明 Flink 在非 REST 后端上
->    会静默拿到「什么也没发」的凭据。
-> 4. 另加三处衔接：联邦时 header 要透传（#12950，§4 的 G17）、服务端自身 FileIO 是第二个凭据消费者
->    （#11853，§5.7）、ADLS 多路径归一（#13928，§5.5）。
->
-> 新增 **§10 控制台交互**与配套原型 [`credential-vending-mockup.html`](credential-vending-mockup.html)。
->
-> **本次修订（v3）。** 补齐 Polaris 全量 `vended` PR 与 Gravitino `page=2` 之后，再改四处：
->
-> 1. **G12 从「待证」变「已证」**——Gravitino #10895 给出了 Lance `storage_options` 的确切键名
->    （`aws_access_key_id` / `aws_secret_access_key` / `aws_session_token` / `expires_at_millis`），
->    并确认它是**按请求、按 READ/WRITE privilege 现签**（§3.5.1、§7.4）。
-> 2. **§5.8 的「无 STS 退化」与 Polaris 分歧**——Polaris #2672 的 `stsUnavailable=true` 是「**不 vend
->    任何凭据**，只发非凭据属性」，而不是我们写的「退回转发静态密钥」。两家的选择不一样，本文明确
->    表态并给出分叉条件（§3.5.2、§5.8）。
-> 3. **补 S3 兼容存储的第二个坑**——VAST 等实现不支持 inline session policy，AssumeRole 直接 501，
->    需要一个 `noInlinePolicy` 选项（Polaris #5425，§3.5.3、§6.2）。
-> 4. **Azure 键名从三种形态变四种**，并补 per-account/container 的 SAS 铸法、bare 键只在单账户时发、
->    以及 Azure/GCS 的 skip flags（Polaris #4991/#5578/#5884，§3.5.4、§6、§10.2）。
->
-> **本次修订（v4）：腾讯云 COS 从「候选」改为「正式支持」，且定为 COSN 原生。**
->
-> 1. **`storageType` 从六种变七种**，加 `COS`（§6.1、§10.2）。
-> 2. **键名族定为 `fs.cosn.*`，不是 `s3.*`**。Paimon 有官方的 `COSNFileIO`
->    （`paimon-cosn` 构件，URI scheme `cosn://`），它**只认 `fs.cosn.` 前缀**且键名大小写敏感
->    （源码里专门做了大小写还原，因为 Hadoop `Configuration` 会把 key 小写化）。
->    三件套是 `fs.cosn.userinfo.secretId` / `fs.cosn.userinfo.secretKey` /
->    `fs.cosn.userinfo.sessionToken`（§5.3、§6.3）。
-> 3. **COSN 原生只在 Paimon 面成立**，另两面各有代价：Iceberg **没有 COS FileIO**，只能
->    `HadoopFileIO` + `fs.cosn.*`，而 `HadoopFileIO` **不吃** `storage-credentials` 的 `config`
->    → 凭据下发在 Iceberg 面是**断的**；Lance 是 Rust（`object_store`），**没有任何 COSN 实现**，
->    只能退回 S3 兼容（`aws_*` 键 + COS 的 S3 端点）。三条结论在 §6.3 与 §7.4。
-> 4. **临时凭据有一个静默失效点**：COSN 的默认 provider 链里 `SimpleCredentialProvider` 排在
->    `SessionTokenCredentialProvider` **之前**，配了 `sessionToken` 却不显式设
->    `fs.cosn.credentials.provider`，会**静默用长期密钥签名**（token 被忽略）。与 G4（S3 不发
->    `s3.session-token`）是同一类问题，列为 **G18**（§4）。
->
-> **本次修订（v5）：P0 已落地（代码在 `lakehouse-rest-storage` / 两个协议面），默认不启用 STS。**
->
-> 1. **`VendedStorageCredential` 多两个分量**：`provider`（`relay` / `s3-token`）与
->    `expireTimeInMs`（静态 `0`、短期真实到期毫秒）。保留 4 参构造器，既有调用点零改动。
->    `shortLived()` 与 `remainingMillis(now)` 由它派生——**「静态还是短期」现在只有一个判据**。
-> 2. **新增 `CredentialProvider` 链**，默认启用 `s3-token` / `azure-sas` / `oss-sts` 三家
->    （早期版本默认**空**、等价于只有 `relay`；后来改成默认开，理由见
->    `RestServerProperties.Credential#providers`：默认空会让填了 `roleArn` 的 catalog
->    静默退回永久密钥）。要回到只转发的行为显式写 `lakehouse.rest.credential.providers: []`。
->    写了不认识的名字**启动即失败**
->    （与 `credential-manager.type` 同一取舍）。链只在 S3 分支上尝试，且插在
->    「静态凭据 / `stsUnavailable`」之后、「具名存储 / 默认配置 / 环境」之前——
->    前两者是调用方的明确决定，策略不能覆盖决定。
-> 3. **`S3TokenCredentialProvider`**：`CredentialScope`（从表 location 派生三组路径）+
->    `S3SessionPolicy`（三段式 policy，`ListBucket` 的 `Resource` 是桶、前缀走 `s3:prefix`）+
->    `AssumeRoleClient`（AWS SDK v2 `sts` + `url-connection-client`，客户端按「区域 + 端点」缓存）。
->    `RoleSessionName` = `lh-<principal>-<tableId>`，按 STS 的字符集规整。
-> 4. **`StorageCredentialCache` 拆成两个过期时刻**：`expiresAtMillis`（凭据寿命，进协议响应）
->    与 `cacheUntilMillis`（还能复用多久）。短期凭据按 `ttl × 0.15` 缩短，**静态凭据仍满 TTL**
->    ——它没有「快过期」这回事，缩短只会让转发档每次读表都重解析配置。
-> 5. **Iceberg 面**：`loadTable` 的 `config` 在短期凭据时给
->    `client.refresh-credentials-endpoint`（相对路径，层级用 `%1F` 编码）；
->    `/credentials` **同时输出 `storage-credentials` 与 `credentials`**（G5 的双字段名）。
-> 6. **Lance 面**：`storage_options` 由 `s3.*` 译成 `aws_access_key_id` /
->    `aws_secret_access_key` / `aws_session_token` / `aws_region` / `aws_endpoint`（G12），
->    `expires_at_millis` 优先取凭据自己的寿命。
-> 7. **未做的（仍是 P1）**：Azure SAS / OSS / OBS / GCS 的签发、两个权限点、
->    服务端自身 FileIO 独立取票、COS 落地。§8 的 P0 行已标 ✅，P1 行保持原状。
->    （**v6 补上「服务端自身 FileIO 独立取票 / P1-9」、v7 补上「COS 落地 / P1-12」、
->    v8 补上「AK ID 打码与回写哨兵 / P1-8」；P1-13 经核查作废——COS 的 FileIO
->    没有临时凭据入口**，其余仍按原状。）
->
-> **本次修订（v6）：P1-9 落地——服务端自己也按「catalog 的允许位置」取票。**
->
-> 起因是 §5.7 那条「服务端也是凭据消费者」：`StorageFileIoFactory` 虽然自己取票（没复用用户的票），
-> 但作用域是**被访问的那个路径**，而且 `allowWrite` 恒为 `false`。接上 STS 之后的两个后果分别是
-> 「列目录 / 删表目录 403」与「写元数据 403」，两者都报在存储层、与 catalog 无关。
->
-> 1. **作用域分两类，判据是「谁在用」**：引擎的票按「用户 + 表」签（`vend`）；服务端自己的票按
->    catalog 的整份 `allowedLocations` 签（`vendForCatalog`）。`CredentialContext` 因此从「一个路径」
->    变成「一组位置」，`CredentialScope.resolveAll` 按 `bucket + prefix` 去重，跨桶合法（S3 策略能表达）。
-> 2. **`S3SessionPolicy` 支持多作用域，但单作用域的输出逐字节不变**：多个位置合成一条语句
->    （`Resource` 与 `s3:prefix` 都接受数组），理由是 policy 有 2048 字符内联上限，
->    逐个位置叠语句会先撞 `PolicyTooLarge`。
-> 3. **写权限显式传**：`StorageFileAccess` 的 `write` / `delete` / `deleteDirectory` 走可写票，
->    其余读；`TableMetadataService`（物化 schema / snapshot）用**表级可写票**，不放大到 catalog 级。
-> 4. **缓存键必须分开**：`StorageCredentialCache.catalogKey` 带 `catalog|` 前缀，且读写各一份。
->    共用的后果是「用户先读表、服务端随后删目录，服务端拿到只覆盖表的票」——删到一半 403。
-> 5. **只缓存短期票**：静态转发档仍每次重解析配置（换钥匙立刻生效），短期票必须缓存，
->    否则浏览一次目录就是十几次 STS 调用。
->
-> 用例：`ServerSideCredentialTests`（9 例：作用域覆盖 / 跨桶 / 写语句 / 会话名 / 认不出位置时拒绝签 /
-> 空位置 / 默认链不签 / 缓存键不撞 / 短期缓存且静态不缓存）。
->
-> **仍未验的还是那一半**：`AssumeRole` 真实调用与「只配 `roleArn` 的 catalog 上优化任务能跑通」
-> 需要真实 S3，用例只断言了传下去的命令与缓存行为（同 P0-8 的偏差）。
->
-> **本次修订（v7）：COS 落地（P1-12），同时作废 P1-13——COS 走不了临时凭据。**
->
-> 1. **COS 的服务端实现已就位**：`StorageType.COS`、`TencentCosStorageConfigInfo`、
->    `FileIoType.COS("cosn")`（对外取值就是 Paimon 的 FileIO scheme）、
->    `fs.cosn.*` 键族、`lakehouse.rest.storage.cos` 配置组、`paimon-cosn` 依赖
->    （含一个 99MB 的 `paimon-plugin-cosn` 子目录，见 POM 注释）、控制台表单与三面提示。
-> 2. **两处字段语义按验证结果收窄**，与 v4 写的不同：
->    - `endpoint` **只表示 COSN 的 `fs.cosn.bucket.endpoint_suffix`**，不再兼作「给 Lance 用的
->      S3 兼容端点」。一个字段被两种实现各按自己的语义解读，配置读起来是对的、跑起来才是错的；
->     要用 Lance 请另建 S3 类型 catalog。
->    - 新增 `useHttps`（缺省 `true`）。COSN 自己的缺省是 `fs.cosn.useHttps=false`，即
->      **不配就走明文**；本工程把这个默认值翻过来，并留一个可以显式关掉的出口。
->    - 新增 `appId`，但它**不是下发键**（COS 的 appId 是桶名的一部分），只用于写入口校验
->      「位置里的桶名确实以 `-<appId>` 结尾」。填错时不校验的话，第一次读表才 404。
-> 3. **勘误（重要）：§6.3.4 的 G18 前提不成立，P1-13 作废。** 直接读了
->    `paimon-cosn-2.1.0.jar` 而不是照抄文档，三条证据：
->    - `CosNConfigKeys` 里**没有** `sessionToken` 这一项（只有 `secretId` / `secretKey` / `region` /
->      `endpoint_suffix` / `useHttps` / `credentials.provider` 等）；
->    - 认证包 `org.apache.hadoop.fs.cosn.auth` 只带 `SimpleCredentialsProvider` 与
->      `EnvironmentVariableCredentialsProvider`，**没有** `SessionTokenCredentialProvider`；
->    - 在整个 3 万条目的 jar 里搜 `sessionToken` / `BasicSessionCredentials`：`org/apache/hadoop/fs/cosn/**`
->      下零命中。
->
->    所以 v4 写的 `fs.cosn.credentials.provider=org.apache.hadoop.fs.auth.SessionTokenCredentialProvider`
->    **这个类名根本不存在**（连包名都不同：是 `fs.cosn.auth`，不是 `fs.auth`）。发它是往
->    `CosNUtils` 的反射实例化里塞一个不存在的类，结果是启动 FileIO 就抛
->    「… is not cos credential provider」。结论：**COS 在这条链上只能转发长期 AK/SK**
->    （或让引擎用自己的 CVM 委托身份），「服务端签一张短期票给 COSN」这条路走不通——
->    这不是我们没做，是上游 FileIO 没有这个入口。因此：
->    - 不下发 `fs.cosn.userinfo.sessionToken`，也不下发 `fs.cosn.credentials.provider`；
->    - `lakehouse.rest.storage.cos` 配了 `sessionToken` 时**直接 500**（`putSecrets` 里判断
->      「这一族有没有令牌键」），而不是静默丢掉或发一份缺令牌的凭据。
-> 4. **用例**：`StorageCredentialResolutionTests` 新增 7 例（键名大小写 / `useHttps` 双态 /
->    不下发令牌与 provider 类名 / 配了令牌就失败 / `stsUnavailable` 保留定位 / 环境回退 /
->    具名存储优先与找不到即失败）、`StorageConfigDtosTests` 新增 2 例（字段往返含 `useHttps=false`
->    这种「显式的否」、`appId` 与桶名比对）、`StaticCredentialApiTests` 把 COS 并入静态凭据的
->    HTTP 语义、`ConsoleApiTests` 同步取值集合。
-> 5. **未验**：`cosn://` 的端到端（「不配 AK 也能读」需要真实 COS 账号）。键名这一层已由用例
->    钉住，端到端这一层没有——与 P0-8 同类的偏差，别把它当「已验完」。
+> 现行规范与回归测试见 [存储凭据下发](../openspec/specs/credential-vending/spec.md)。
 
-> **本次修订（v8）：AK ID 打码 + 回写哨兵（P1-8），G14 关闭。**
->
-> 1. **打码只有一个出口**：`StorageConfigs#withoutSecrets` 把 `accessKeyId` 换成
->    `StorageConfigs.MASKED`（六个星号）。列表与详情都经 `ManagementCatalogService#toDto`
->    这同一处，所以不会出现「列表星号、详情真值」；以后新加的响应路径也必须走它，
->    绕过去的写法会静默漏一个。
-> 2. **回写认哨兵**：`mergeStaticCredentials` 见到 `******` 按「沿用库里那份」处理。
->    规则表见 §3.4.4，四条里有两条是新语义（「只改名字」与「只换密钥」），
->    另两条是把旧的错法挡在门外（库里没有原值时 400；把星号当密钥 400）。
-> 3. **打码那份进不了下发通道**：`staticCredentials` 见到 `******` 直接 500。它只会在
->    「把对外响应当成内部配置」时出现——放过去的表现是引擎拿六个星号签名，
->    报错落在存储侧认证失败上，与真正的原因完全脱钩。
-> 4. **`******` 与空串不是一回事**，这条守不住就会静默删凭据：打码是「有值但不告诉你」，
->    空串是「这里不要值了」。因此 `******` + 空密钥按「两个都不变」处理，
->    清除必须显式提交一对空串（控制台的「移除已保存的静态凭据」正是这么发的）。
-> 5. **范围**：只覆盖 catalog 的 `storageConfigInfo`。执行集群（`ExecutionClusterDtos`）
->    的 `accessKeyId` 仍回显，那是另一套凭据（kubeconfig / EKS）、另一条契约，
->    它的注释与用例都明确写着「AK ID 不保密、用于认钥匙」。**两处口径不同是有意的**，
->    别照着一边去改另一边——真要统一，得先动那条契约。
-> 6. **用例**：`StaticCredentialApiTests` 新增 5 例（打码回传 + 省略密钥 / 只改名字 /
->    只换密钥 / 新建就给哨兵 400 / 把哨兵当密钥 400），并把原有三处
->    「AK ID 回显」断言改成断言打码；`StorageCredentialResolutionTests` 的脱敏单测
->    同步改名改断言（`maskingReplacesTheKeyIdAndDropsTheSecret`），并加一条
->    `vendingAMaskedConfigFailsLoudly` 盯住上面第 3 条护栏。
+## 0. 凭据边界
 
+### 0.1 当前实现
 
----
+默认提供 S3、Azure SAS 和 OSS 的临时凭据提供器。GCS 有独立的降权提供器，部署时需确认已启用。COSN 静态密钥转发按长期密钥管理。启用鉴权时，临时凭据和长期密钥分别检查 `USE_CREDENTIAL` 与 `USE_SECRET`。
 
-## 0. 结论速览
+目录级和表级缓存独立，同键并发请求共享签发。撤销目录缓存会阻止在途旧结果重新入库，已签发的云端票据仍受云端策略和有效期约束。管理端返回脱敏值，更新时须区分保留密钥的哨兵与实际新值。
 
-### 0.1 三个问题各一句话（外加「控制台怎么配」）
-
-| 问题 | 一句话回答 |
-| --- | --- |
-| ① 有没有考虑 | **有，P0 已落地**：三条协议面的下发通道、七种存储的键名族、TTL 缓存、静态凭据的加密落库都在；**S3 的「向云申请短期凭据」也已接通**（`s3-token` provider + session policy 收窄），**默认开启**（`lakehouse.rest.credential.providers` 默认就是 `s3-token` / `azure-sas` / `oss-sts`；早期版本默认空）。其余五家的签发器仍是 P1（§8） |
-| ② 七种存储 | S3 / OSS / OBS / COS 走 STS `AssumeRole`（OSS、OBS、COS 各有自己的接口与 policy 收窄方式，COS 用 CAM policy），Azure 走 User Delegation SAS，GCS 走 downscoped token，**S3 兼容存储（MinIO / Ceph / Ozone）多数没有 STS，必须保留现在的静态转发**。逐种见 §6；腾讯云 COS 定案用 **COSN 原生**，见 §6.3。**COS 的 `AssumeRole` 那半句已被 v7 推翻**：COSN 的 FileIO 不认临时凭据（没有令牌键、没有 session-token provider），所以 COS 只能转发长期 AK/SK |
-| ③ Spark 能不能不配 AK/SK | **Paimon 能（现在就能）、Iceberg 能但有三处卡点、Lance 今天不能**；Flink 只有 Paimon 面能，且没验过。逐条结论与那段配置的逐行点评见 §7。**COS 要单独看**：只有 Paimon 面能用 COSN 原生接到下发凭据、Iceberg 面下发断链、Lance 面根本没有 COSN（§6.3） |
-| ④ 控制台怎么配 | **三选一，不是一个开关**：不下发 / 转发长期密钥 / 签发短期凭据。后两档的客户端配置**完全一样**，所以标记必须做在控制台上。见 §10 与原型 [`credential-vending-mockup.html`](credential-vending-mockup.html) |
+后文包含目标设计和各引擎接入方案。提供器存在不能证明真实云环境已经验收。控制台行为见 §10.8–10.9。
 
 ### 0.2 「凭据转发」与「凭据下发」的区别（本文最重要的一句话）
 
@@ -229,7 +52,9 @@ catalog 要数据访问权，catalog 判权之后再去云上换一张**只覆�
 
 ---
 
-## 2. 现状：本工程已经有什么
+## 2. 协议与基础转发路径
+
+§2.1–2.5 描述基础转发机制。当前默认启用的签发器见 §2.6，缓存与权限扩展见 §8。
 
 先盘清家底，避免重造。**以下都是已落地代码，不是设计。**
 
@@ -316,14 +141,9 @@ catalog 要数据访问权，catalog 判权之后再去云上换一张**只覆�
   **仍然下发定位配置，但不给密钥**，由引擎用自己的身份访问。**catalog 静态凭据排在这个开关之前**
   ——否则兼容 S3（通常没有 STS，配置里照惯例写 `stsUnavailable: true`）会变成「填了密钥却收不到密钥」。
 
-### 2.6 现状的一句话总结
+### 2.6 签发配置
 
-> 我们做完了「协议形状」与「键名族」；S3 的「签发」在 P0 里接通了（默认关闭），
-> 其余五家的签发器还在 P1。
-
-也就是说：**报文对了、客户端能吃了、S3 也能换票了**——但默认仍是转发长期密钥，
-因为「把一条会调云的路径默认打开」不是一个可以随手做的变更（见 v5 修订块第 2 条）。
-与 Polaris / Gravitino 的差距，从「接口与签发器都没有」缩小到「签发器只有一家、默认关闭」。
+`lakehouse.rest.credential.providers` 默认包含 `s3-token`、`azure-sas` 和 `oss-sts`。配置了角色或服务主体的目录可能访问云端签发接口。GCS 需要显式启用 `gcs-downscope`。配置空列表会回到转发模式，部署前需评估长期密钥暴露范围。
 
 ---
 
@@ -671,7 +491,9 @@ MinIO / Ceph RGW / Ozone 与 VAST 在这里都是 `storageType=S3` 加一个自�
 
 ---
 
-## 4. 差距清单
+## 4. 设计时的差距清单
+
+以下为设计输入。各项实现状态和仍待验收的条件见 §8。
 
 > **本节是写文档时的快照**（2026 年 8 月），逐条的状态以 §8 的 P0/P1 表为准。
 > 下面几行已经闭环，保留原文是为了记住「当时是怎么错的」：G6 → P1-1（Azure SAS）、
@@ -1034,7 +856,7 @@ Lance 直接起不来」的方案。
 | SK | `fs.cosn.userinfo.secretKey` | |
 | 区域 | `fs.cosn.bucket.region` | 形如 `ap-guangzhou`；`COSNLoader#requiredOptions` 要求它与端点至少给一个 |
 | 端点 | `fs.cosn.bucket.endpoint_suffix` | 形如 `cos.ap-guangzhou.myqcloud.com`；公有云可不填 |
-| 是否 HTTPS | `fs.cosn.useHttps` | **缺省 `false`（明文）**，因此本工程默认下发 `true`，见 v7 修订块 |
+| 是否 HTTPS | `fs.cosn.useHttps` | **缺省 `false`（明文）**，因此本工程默认下发 `true` |
 | 实现类 | `fs.cosn.impl=org.apache.hadoop.fs.CosFileSystem` | Paimon 的 `COSNFileIO` 自己 `new CosNFileSystem()`，不必配；Iceberg 的 `HadoopFileIO` 需要 |
 | URI | `cosn://<bucket>-<appid>/<path>` | appId 是 bucket 名的一部分，不是独立参数 |
 | ~~临时令牌~~ | ~~`fs.cosn.userinfo.sessionToken`~~ | **不存在这个键**（v7 勘误）。`CosNConfigKeys` 里没有它，认证包也没有读它的 provider |
@@ -1151,8 +973,7 @@ v4 曾据此设计「三件套 + `fs.cosn.credentials.provider` 成对下发」�
    体积全在内嵌的 `paimon-plugin-cosn/` 子目录（shaded Hadoop + COS SDK，三万个条目），
    `PluginLoader` 要的就是这个目录资源，剥不掉。
 
-> 与 v4 的差异不止一处，都记在 v7 修订块里。这里保留「六处」这个结构，
-> 是为了让后来对照时能一眼看出哪一处被改了语义。
+
 ## 7. 引擎侧：能不能不把 AK/SK 写进配置（Spark 与 Flink）
 
 ### 7.1 协议面 × 引擎的现状

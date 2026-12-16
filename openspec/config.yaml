@@ -1,0 +1,20 @@
+schema: spec-driven
+skillsScope: project
+context: |
+  Language: zh-CN
+  正文使用中文，保留 OpenSpec 英文结构标题和 SHALL/MUST 等关键字。
+  Lakehouse Catalog 跨 Paimon、Iceberg、Lance 的行为应按格式、调用身份与引擎写明适用范围。
+  现行规范只记录代码和测试支持的行为。纯重构沿用现行规范，历史由 Git 管理。
+rules:
+  specs:
+    - 每项要求给出可检查场景，注明影响结果的开关、权限或兼容条件。
+    - 引用仓库实现和测试，接口字段以 spec/ 下的契约为准。
+  tasks:
+    - 列出尚需交付的行为及其验收方法。
+operations:
+  apply:
+    guidance:
+      - 日常改动可直接维护现行规范。复杂变更按需使用临时计划。
+  archive:
+    guidance:
+      - 先核对最终行为、同步主规范并严格校验。仅在明确要求保留归档时执行归档命令。

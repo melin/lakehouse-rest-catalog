@@ -1,7 +1,9 @@
 # 数据质量治理设计（Data Quality / DQ）
 
-> **设计稿，尚未实现。** §3–§8 与 §11 定义一期实现和验收契约。后续能力按 §11 分期。
->
+> 现行规范与回归测试见 [数据质量](../openspec/specs/data-quality/spec.md)。
+
+> 当前范围包括完整性、有效性、FLAG、DROP、运行快照与幂等回写。自动巡检限定已配置派发的 Paimon 固定快照。其余维度、动作和页面按目标设计阅读。
+
 > 外部参照：[Databricks Data Quality Management](https://www.databricks.com/discover/pages/data-quality-management)
 > 的质量维度、Constraints、Expectations 与监控。Expectations 内建 warn、drop、fail，隔离属于组合模式。
 >
@@ -318,21 +320,17 @@ Spark `foreachBatch` 默认至少一次。流式按稳定查询身份、checkpoi
 表级和操作级授权由控制器或服务显式判定。请求中的规则 ID、运行 ID 和表 ID 均须与路径
 catalog 一致。管理接口、执行申请和结果回调分别验证相应授权。
 
-- `GET/POST /rules` 列出和创建规则。用表 ID、维度、启用状态及游标分页。
-- `GET/PUT/DELETE /rules/{ruleId}` 读、发布新版本或停用归档。更新携带 `baseVersion`。
-- `POST /runs` 幂等申请运行。手动只读巡检返回 202 和 runId；受管执行另行领取规则快照与执行授权。
-- `PUT /runs/{runId}/result` 由同一运行授权的执行身份提交结果。验证规则版本、状态转换和幂等载荷。
-- `GET /runs` 和 `GET /runs/{runId}` 查询摘要和逐规则结果，返回范围、统计和提交状态。
-- 后续增加 `GET /runs/{runId}/violations` 和 `GET /metrics`。样本不随普通运行详情返回。
+- `GET /rules?tableId=...` 与 `GET /rules/{id}` 检查 DESCRIBE。列表按表查询。
+- `POST /rules` 创建规则。`PUT /rules/{id}` 和 `DELETE /rules/{id}` 校验 baseVersion，删除以新增停用版本归档。写操作检查服务管理员身份和 ALTER。
+- `POST /runs` 检查服务管理员身份和 SELECT，要求固定 inputRef 及 32–256 字符的 `X-Quality-Run-Token`。返回 202 和运行快照。指定 `profile=true` 时要求 Paimon 目录、`snapshot:<正整数>` 与已配置的派发服务。事务提交后派发，重放尚无结果的请求可能再次派发。
+- `GET /runs` 和 `GET /runs/{id}` 查询运行历史与逐规则详情。
+- `PUT /runs/{id}/result` 验证单次运行令牌。成功结果必须覆盖快照中的全部规则版本，禁止重复、未知版本和输入行数不一致。相同结果可重放。已保存的 UNKNOWN 提交状态仅允许在执行状态、规则结果和批次统计不变时确认成 COMMITTED 或 NOT_STARTED。
 
-规则管理、触发巡检、查询指标、查看违规采样和上报结果分别授权。可修改数据的主体无需因此取得规则
-管理权限。具备表查询权限的主体仍需取得巡检权限，且受扫描预算、限流与表级策略限制。
-结果回调凭据限定单 run，禁止替其他表或运行回写。审计创建、编辑、触发、回调及敏感样本读取。
-事件在运行结论持久化后发布；需要可靠重投的事件复用现有 outbox，发布按事件 ID 去重。
-
----
+违规样本和指标查询仍属规划。
 
 ## 9. 控制台
+
+当前表详情页的 `TableQualityPanel.vue` 支持申请巡检、查看运行历史和逐规则详情。以下为目标交互。
 
 ### 9.1 页面清单
 
@@ -358,7 +356,7 @@ catalog 一致。管理接口、执行申请和结果回调分别验证相应授
 - 通过率趋势（示意折线）
 - 表详情页「数据质量」页签联动
 
-> 状态口径：本文是**设计稿，未实现**；原型是静态 HTML，未接入后端、未集成 Vue 路由。
+> 状态口径：静态原型用于表达目标页面，实际功能以表详情组件为准。
 
 ---
 
@@ -382,11 +380,8 @@ catalog 一致。管理接口、执行申请和结果回调分别验证相应授
 
 ## 11. 落地分期与验收
 
-### 11.1 分期
+### 11.1 后续计划
 
-- **P0 契约与管理面**。固化规则版本、运行状态、授权、幂等协议和逐规则统计，之后落实体、迁移与 API。
-- **P1 最小闭环**。受管 Spark 批处理与手动只读巡检，先接 Paimon 完整性、有效性、FLAG、DROP。
-  展示规则管理、运行摘要与逐规则计数。
 - **P2 扩展**。按连接器验收 Iceberg 和 Lance，再增加明确作用域的唯一性和时效、读画像、FAIL 与采样权限。
 - **P3 恢复与调度**。交付具备对账能力的隔离、流式批次幂等、调度和告警。定时运行复用现有租约机制并按触发时间去重。
 

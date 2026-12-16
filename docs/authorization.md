@@ -1,16 +1,10 @@
 # 访问控制：模型、判定与 catalog API 授权映射
 
-本文说明本服务如何实现 Paimon 官方 REST Management API 的权限模型，以及这套模型
-如何作用到 LakeHouse Catalog API（`/v1/**`）与管理面扩展端点（`/api/management/v1/**`）上。
+> 现行规范与回归测试见 [认证与授权](../openspec/specs/authorization/spec.md)。
 
-- 规格基线：`spec/rest-management-open-api.yaml`（Paimon 官方 REST Management API）
-- 权限语义出处：<https://paimon.apache.org/docs/master/concepts/rest/management-api>
-- 历史对照：`docs/management-api-contract.md`（Polaris 规格快照，**不是当前契约**；规格文件已从仓库移除）
+Paimon、Iceberg、Lance 共用授权模型。各协议端点分别映射到资源和访问权限，管理面扩展由对应控制器校验。
 
-> **只有一套权限模型。** Polaris 的 64 项 privilege、catalog role、
-> `lakehouse_resource_grant` 已全部移除。授权唯一的落库形态是
-> `lakehouse_permission_assignment` 上的三元组 `(resource, access, principal)`，
-> access 取官方那 12 项，另加本工程的两个凭据扩展词（`USE_CREDENTIAL` / `USE_SECRET`）。
+授权记录保存在 `lakehouse_permission_assignment`，包含资源、访问权限与主体。权限以 [管理 API 契约](../spec/rest-management-open-api.yaml) 为基础，另有 `USE_CREDENTIAL` 和 `USE_SECRET` 两项扩展。
 
 ---
 

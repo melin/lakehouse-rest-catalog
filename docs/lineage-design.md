@@ -1,31 +1,14 @@
 # Spark SQL 血缘设计：从「执行过的 INSERT」里抽出表级与列级依赖
 
-> 状态：**全链路已实现并测试**（Spark 抽取与上报 + 服务端三张表、五个端点 +
-> 表详情页「血缘」页签；落地清单与本文不一致的几处见 §13）。Spark 侧抽取器在本仓
-> `lakehouse-rest-spark/shared` 下（3.5 / 4.1 两个版本共用一份源码），不是空环。
-> 参考实现：[`apache/kyuubi` 的 `kyuubi-spark-lineage`](https://github.com/apache/kyuubi/tree/master/extensions/spark/kyuubi-spark-lineage)
-> ——§3 把它逐节点拆了一遍（算法骨架、16 行节点规则、三个占位属性、表名归一化），
-> §5.8 列出「抄了什么、改了什么、为什么改」。
-> 一句话结论：**血缘必须在引擎侧抽，服务端只做接收、归一、存储与查询**——因为只有引擎手里
-> 有「已解析、已展开、真正执行了」的那棵计划树；服务端重解析一遍只能得到近似值，而近似值
-> 在血缘这种「拿去做影响面判断」的元数据上等于错误值。
->
-> 覆盖范围：**只做 Spark**（3.5.9 / 4.1.2）的 `INSERT` 家族语句；服务端的归一化、存储与查询；
-> 控制台的图与列映射展现（§9，含渲染性能、上下游很多、字段很多三种场景；§9.11–9.14 是前端
-> 落地视角：组件清单与依赖、表详情页集成、数据流，配套效果图
-> [`docs/lineage-mockup.html`](lineage-mockup.html)——表详情页新增「血缘」页签的五个状态）。
-> **Flink 本期不做**：理由与「将来接进来要不要改模型」见 §10.3（结论：不用改）。
-> 与已有文档的关系：`event-framework.md`（**不塞进 `audit_event`**，理由见 §7.6）、
-> `data-model.md`（表数 20 → 23，三张表见其 §2.3）
-> 见 §2.4）、`console-table-detail.md`（页签伸缩规则）。
+> 现行规范与回归测试见 [表与列血缘](../openspec/specs/lineage/spec.md)。
 
----
+Spark 3.5 与 4.1 共用计划抽取逻辑。服务端接收运行并维护累计血缘。运行详情按本次快照读取列边。V8 之前缺少快照的记录返回 `LEGACY_UNAVAILABLE`，不能用累计边补齐。引擎对比见 §3，运行接口与控制台分别见 §8、§9。
 
 ## 0. 能力边界（先看这张表）
 
 | 问题 | 本期 | 说明 |
 | --- | --- | --- |
-| 支持哪些语句 | `INSERT INTO` / `INSERT OVERWRITE` / `INSERT ... BY NAME` / `CTAS` / `REPLACE TABLE AS` / `MERGE INTO`（只取写目标） | 统一叫「INSERT 家族」，判定依据是**计划节点类型**而不是 SQL 前缀 |
+| 支持哪些语句 | `INSERT INTO` / `INSERT OVERWRITE` / `INSERT ... BY NAME` / `CTAS` / `REPLACE TABLE AS` / `MERGE INTO`（合并赋值来源） | 统一叫「INSERT 家族」，判定依据是**计划节点类型**而不是 SQL 前缀 |
 | 粒度 | 表级 + **列级**（含表达式文本） | 列级是本期的主要价值，也是唯一必须依赖引擎的理由 |
 | 展现 | 表详情页新增「血缘」页签：表级 DAG（Canvas，≤ 500 节点）+ 列映射虚拟列表；超预算自动降级为表格 | 图只画结构、列级走列表；布局是 `(图, root)` 的纯函数，位置稳定（§9；组件与依赖见 §9.11，效果图 `docs/lineage-mockup.html`） |
 | 采集时机 | **执行成功后** | 失败的 INSERT 不进图：它没有让任何数据依赖成立。`onFailure` 只打一条 WARN，不上报（§5.1） |
@@ -610,7 +593,7 @@ InsertIntoStatement(paimon.dws.order_daily, partitionSpec=(dt -> '2026-10-20'))
 | `AppendData` / `OverwriteByExpression` / `OverwritePartitionsDynamic` | `table()`（声明类型就是 `NamedRelation`，实际是 `DataSourceV2Relation`） | `AppendData` 另有 `isByName()` |
 | `CreateTableAsSelect` / `ReplaceTableAsSelect` | `name()`（分析后是 `DataSourceV2Relation`；未解析时退化为 `tableName()` 的 `Identifier`） | 表刚建好，**可能还没进目录**：上报时按 `CREATE`，服务端允许「目标表尚不存在」 |
 | `InsertIntoHadoopFsRelationCommand` | `catalogTable`（`Option[CatalogTable]`）里的 `identifier`；为 `None` 时退化为 `~file:` | V1 裸路径写入 |
-| `MergeIntoTable` | `targetTable` | 只取写目标，`MERGE` 的 `UPDATE`/`INSERT` 分支不拆分（§12 #8） |
+| `MergeIntoTable` | `targetTable` | 合并 UPDATE 和 INSERT 赋值来源，不区分实际命中的分支（§12 #8） |
 
 **目标列**必须与 `query` 的输出列按引擎规则配对，四种形状：
 
@@ -2196,55 +2179,9 @@ V1 的 CTAS 是 `CreateDataSourceTableAsSelectCommand`（不是 `CreateTableAsSe
 `sqlTextSurvivesTheParserSideChannel` 钉住「一条语句一条 run」，
 `insertWithoutCollectIsStillReported` 钉住「不接 `collect()` 也有 run」。
 
-### 13.8 P0 缺陷修复（2026-11-20）
+### 13.8 运行查询与回归约束
 
-一次针对本文与实现的逐条核查发现六处会写错数据或让去重/缓存失效的 P0 缺陷，已全部处理
-（五处修复、一处——ETag——因无消费者而整条移除，见第 3 项）。
-它们不是「文档与实现不一致」，而是实现本身的问题；本节记下触发机制与处理法，便于回归。
-
-1. **`runs?ref=` 的 LIKE 通配符**（`LineageService#runs`）。`target_refs` 存成
-   `|ref|` 是为了避免 `t1` 命中 `t10`，但 `cb.like("%|ref|%")` 里 ref 自带的 `_` 仍是
-   SQL 单字符通配符：查 `paimon.dws.order_daily` 会命中 `orderXdaily`。修法：先按
-   `\` → `_` → `%` 的顺序转义 ref，再用 `cb.like(expr, pattern, '\\')`。回归用例
-   `runHistoryLikeDoesNotTreatUnderscoreAsWildcard`。
-2. **runId 幂等的 check-then-act 与 409**（`LineageService#ingest`）。原实现
-   `existsByRunId` → `save`，并发上报时后者撞唯一键冒 500；且本文 §6.3 承诺的
-   「同 runId 内容不同 → 409」根本没实现——UUID 撞了会被静默 200 丢弃。修法：
-   改用 `findByRunId` 取既有行，按 run 的确定性字段（目标表串 / SQL 摘要 / 引擎 /
-   语句类型 / 写模式 / 属性）比对，不同即 409；`startedAt`/`finishedAt` 与 `principal`
-   刻意不纳入（合法重试里会变）。并发撞键（`DataIntegrityViolationException`）转 409
-   让上报器重发——IDENTITY 主键下 `save` 即 INSERT，违反唯一键会把事务标记
-   rollback-only，同事务内重读并不安全。回归用例
-   `sameRunIdWithDifferentContentIsConflictNotSilentDedup`。
-3. **ETag 已移除**（原 `LineageService#etag` / `LineageController#tables`）。这轮核查曾修好
-   图查询的条件请求：哈希无分隔拼接导致摘要碰撞、漏算 `runCount`/`more`/`budget`、
-   full 与 compact 共用一枚 ETag 会回 304 空 body——三处都已修对并有回归用例。但事后
-   复查发现这套机制在**当前架构里没有消费者**：服务端在整张图算完后才追加算摘要，
-   不省 DB 查询与图遍历（真正的成本），只省一次序列化；而 `client.js` 不认识 304，
-   前端 `api/lineage.js` 从不发 `If-None-Match`，`LineagePanel` 挂载只拉一次图，
-   命中率实际为零。为一条没接通的优化承担"回错数据"的正确性风险不划算，因此把
-   ETag / 304 / `Cache-Control` 整条链路移除，`GraphPayload` 只保留 full / compact
-   两种形状，测试 `compactShapeAndEtag` 缩回 `compactShape`（只钉紧凑编码本身）。
-   `Digests.sha256Hex` 未改动——它被多处 DB hash 列依赖。
-4. **列级源判权绕过**（`LineageService#requirePermission`）。只查顶层 `sources[]`，
-   但列边写的是 `targets[].columns[].sources[].table`；构造 `sources:[]` + 列级源填
-   无权表即可把它的列血缘写进图。修法：遍历每个目标的每列的每个源，同样按
-   `Access.DESCRIBE` 判权。回归用例 `LineageAuthorizationTests`（独立 H2 库 + 授权开启）：
-   `columnLevelSourceWithoutDescribeIsRejected` 与 `topLevelSourceWithoutDescribeIsStillRejected`。
-5. **shutdown hook 的双回调计数污染**（`LakehouseLineageListener`）。解析写语句
-   `expectedWrites+1`，但就地回调与语句级回调各 `noteResolved()+1`，一次 INSERT
-   多记一次——先前语句多计的 resolved 抹平在途语句的差值，hook 提前 `close()`，
-   短命作业尾批丢 run。修法：`noteResolved` 改为每条写语句恰好一次——语句级回调
-   上报后记、就地兜底 `pendings.remove` 成功的那条记、血缘未启用时明确放弃也记；
-   `onSuccess` 里不再无条件记。
-6. **监听器 object 全局单例**（同文件）。`initialized` / `registered` / `reporter` /
-   `extractor` 曾是 object 级 Atomic，同一 JVM 第二个 SparkSession 要么因
-   `registered=true` 挂不上监听器（血缘全丢），要么因 `initialized=true` 复用第一个
-   会话的 catalog / 令牌 / appId。修法：`extractor` / `reporter` / 初始化标记改为
-   监听器实例字段（每个会话一份）；`registered` 改为按会话的 `registeredSessions` 集合；
-   新增 `activeListeners` 集合，shutdown hook flush **所有**实例的待定 run 并逐个 close
-   reporter（原来只 flush 挂 hook 的那个实例，其余会话尾批会丢）。
-
-本节两处采集端修复（5、6）由 Spark 3.5 / 4.1 两个版本的编译与各自 37 例单测覆盖，
-但「一次 INSERT 只产一条 run」「双会话不串味」的端到端行为仍需跑
-`scripts/e2e-lineage.sh` 对真实服务端验证——单测替不了回调总线的时序。
+- 历史查询按完整 ref 匹配，对 LIKE 通配符转义。相同 runId 与不同内容冲突时返回 409。
+- 上报时同时核对顶层来源和列级来源的 DESCRIBE 权限。查询快照时仍执行隐藏列策略。
+- 图查询支持 full 和 compact。图上的累计关系与运行详情分开验证。
+- 监听器按会话隔离，关闭时刷新各实例的待处理运行。重复回调和多会话时序需在真实 Spark 环境验收。

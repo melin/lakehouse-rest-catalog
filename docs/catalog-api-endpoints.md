@@ -1,7 +1,8 @@
 # Catalog API 端点清单
 
-LakeHouse Catalog API 在本服务端的全部端点，按资源分组列出。
-本服务端**同时服务两套协议面**（同一个进程、同一个 `/v1` 基址、同一套元数据库）：
+> 现行规范与回归测试见 [多格式目录](../openspec/specs/catalog/spec.md)。
+
+本文列出 `/v1` 下 Paimon 和 Iceberg 的协议端点。Lance 的 `/lance/v1` 路由和操作边界见 [Lance REST Catalog](lance-rest-catalog-design.md)。
 
 | 协议面 | 规格来源 | 端点 |
 | --- | --- | --- |

@@ -1,28 +1,9 @@
 # 行过滤与列脱敏（Row Filter / Column Mask）技术方案
 
-> 状态：**服务端 P0、Spark 引擎侧与服务端 AST 求值器均已实现**。
-> 服务端：两张策略表 + 表达式 AST 校验 + 管理与下发端点 + 文件下载收口 +
-> 表生命周期联动（`DataPolicyApiTests` / `DataPolicyDisabledTests`）。
-> 引擎侧：`PolicyRelation` 逻辑节点 + PostHocResolution 注入 + `PolicyEnforcementStrategy` 物理展开 +
-> `PolicyProjectExec`，3.5.9 / 4.1.2 双版本测试全绿（`PolicySparkTests`，见 §9.1 实测差异）。
-> 求值器：预览按策略逐行求值（`PolicyExpressionEvaluator` + `PolicyPreviewTests`，§6 P1）。
-> 元数据打码（§7.3）：带 mask 时快照 `statistics` 置空、预览分区回显对被脱敏分区列打码、
-> catalog 级文件下载补上收口（`DataPolicyApiTests`）。
-> §13 的七条 SQL 管理语句已实现（`PolicySqlTests`，3.5.9 / 4.1.2 双版本全绿；保留字加了
-> `ROW` / `FILTER` / `MASK` / `POLICY`，`spark-sql-reference.md` §11 与 `verify-spark-sql-doc.py` 同步）。
-> `$principal_roles` 占位符已实现（§5.3.4.1：行过滤按调用者的 principal role 过滤，
-> 服务端 `DataPolicyApiTests` + 引擎 `PolicySparkTests` 双侧覆盖）。
-> 控制台「数据策略」页签已实现（§8.3：表详情新页签 + 结构化编辑器 `TablePolicyPanel`，
-> 保存即整份替换、409 不自动重试；三条端点登记 `verify-console.py` 扩展白名单，131 项全绿）。
-> 控制台三屏已实现（§8.3）：数据保护总览页（`/policies`，全量拉取 + 本地切页）、
-> 新建策略向导（`/policies/new`，与页签共用 AST 编辑器 `src/utils/policyAst.js`）、
-> 主体视角试算（dry-run 端点 + 四态横幅；`DataPolicyApiTests` 覆盖折叠与四态）。
-> P3 两项已实现（§5.8 / §7.6 更新块）：整列不可见 `hiddenColumns`（引擎侧
-> `PolicyHiddenColumnsRule` + 服务端 `hidden_json` 与预览收口）、`EXPLAIN` 打码
-> `PolicyOpaque`；P2 的 `SupportsAccessControl` / Trino 两项外部阻塞、ABAC 出设计
-> 草案（§14，未实现）。
-> 本文先回答「能不能做、做到什么程度、代价在哪」，实现取舍与设计稿的差异以代码为准。
->
+> 现行规范与回归测试见 [行过滤与列脱敏](../openspec/specs/data-policy/spec.md)。
+
+服务端校验策略表达式并解析表策略和列标签。启用 Spark 扩展时，策略行过滤读取原值，用户查询条件读取脱敏后的值。各连接器的执行范围需分别验证。
+
 > 关联文档：[`authorization.md`](authorization.md)（12 项 access 与判权链）、  
 > [`table-data-preview-design.md`](table-data-preview-design.md) §10/§15（预览的判权与「行级/列级列为后续」两条开放项）、  
 > [`spark-sql-extension.md`](spark-sql-extension.md)（Spark 扩展怎么装、两版怎么编）、  
@@ -813,14 +794,9 @@ CREATEFUNCTION / CREATEVIEW / LIST / SELECT / UPDATE / GRANT`），**不能自�
 
 ## 10. 分期与验收
 
-### 10.1 分期
+### 10.1 验收范围
 
-| 期      | 内容                                                                        | 不做什么                      |
-| ------ | ------------------------------------------------------------------------- | ------------------------- |
-| **P0** | 策略模型 + 端点 + 控制台（页签与总览 / 向导 / 试算三屏均已落地，见 §8.3 与状态行）；Spark 侧行过滤 + 列脱敏（`PolicyRelation`）；服务端三条读路径**全部拒绝**带策略的表  | 不做服务端求值器；不做 Flink / Trino |
-| **P1** | 服务端 AST 求值器（预览可用）+ 双端用例表对齐；元数据打码；策略管理语句（§13，7 条，含保留字同步）；`$principal_roles`——**全部已实现** | 不做存储层收口；SQL 不做试算（§13.9） |
-| **P2** | `SupportsAccessControl` 与 Trino `AccessControl` **外部阻塞**（前者需 Spark 5.0 的公开 API，工程无 Trino 模块），升级路径见 §14.6；ABAC 出设计草案（§14，未实现） | 不在阻塞解除前排期 |
-| **P3** | 整列不可见（`hiddenColumns`，§5.8 更新块——**已实现**，v1 的两条路都不是必经，靠形状判据 + 兜底裁剪在 `PostHocResolution` 完成）；`EXPLAIN` 表达式打码（§7.6 方案 a，**已实现**）。注意：`hiddenColumns` 是独立能力，`COLUMN:SELECT` 赋权仍未接入执行 | 不与列级赋权模型合并 |
+分别验证管理接口、策略解析、引擎执行和表生命周期。下列清单包含目标用例，实际覆盖见规范中的测试入口。
 
 ### 10.2 验收清单（每条都要有对应测试）
 
@@ -1100,9 +1076,7 @@ Error: DROP POLICY 需要会话开启 lakehouse.rest.sql.confirm-destructive=tru
 
 ## 14. ABAC：标签驱动的策略分发（设计草案，未实现）
 
-> **状态**：本节是 P2 的设计草案，**没有任何一行实现**。先写下来的理由与 §5.8 当年
-> 一样——这个方向的第一个实现者最容易犯的错是可以预见的（见 14.4），趁热记下来。
-> P2 的另外两项（`SupportsAccessControl`、Trino `AccessControl`）是外部硬依赖，见 14.6。
+> 通用 ABAC 仍为设计草案。已有的 PII 列标签可触发脱敏，隐藏列优先，显式列规则优先于标签规则。多标签冲突可报告，表标签不会自动展开成每列的规则。
 
 ### 14.1 动机：per-table 整份替换的运维半径
 

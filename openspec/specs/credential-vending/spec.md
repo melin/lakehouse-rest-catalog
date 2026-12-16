@@ -1,0 +1,40 @@
+# 存储凭据下发 Specification
+
+## Purpose
+
+区分存储凭据、主体令牌和服务端凭据缓存的作用范围。授权场景针对 Lance，缓存场景针对服务端。缓存作废只约束后续取票和缓存回填，已签发票据的有效期由存储系统决定。
+
+## Requirements
+
+### Requirement: 按凭据类型授权
+
+系统 SHALL 对启用鉴权的 Lance 下发请求区分短期票据与存储的长期密钥。
+
+#### Scenario: 调用者具备取票权限和所需表权限，缺少密钥访问权限
+
+- **WHEN** 调用者具备取票权限和所需表权限，缺少密钥访问权限
+- **THEN** 可领取可用的短期票据，转发长期密钥的请求被拒绝。
+
+### Requirement: 缓存隔离与并发
+
+系统 SHALL 为目录级和表级临时凭据使用独立缓存键，同键并发未命中共享签发。
+
+#### Scenario: 多个调用者同时解析同一未命中的缓存键
+
+- **WHEN** 多个调用者同时解析同一未命中的缓存键
+- **THEN** 并发调用共用一次签发，失败结果不写入缓存。
+
+### Requirement: 按目录作废
+
+系统 SHALL 清除该目录的表级与目录级缓存并阻止旧签发回填。
+
+#### Scenario: 作废前开始的签发在作废后完成
+
+- **WHEN** 作废前开始的签发在作废后完成
+- **THEN** 其结果不写回缓存，其他目录已有缓存仍可使用。
+
+## 依据
+
+- [技术文档](../../../docs/credential-vending-design.md)
+- 实现 · [DefaultStorageCredentialManager](../../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/DefaultStorageCredentialManager.java)、[StorageCredentialCache](../../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/StorageCredentialCache.java)
+- 回归 · [LanceCredentialAccessTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/LanceCredentialAccessTests.java)、[StorageCredentialCacheTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StorageCredentialCacheTests.java)、[ServerSideCredentialTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ServerSideCredentialTests.java)

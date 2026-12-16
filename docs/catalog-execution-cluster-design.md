@@ -1,43 +1,8 @@
-# Catalog 级执行集群配置（WebUI 设计稿）
+# Catalog 级执行集群配置
 
-> 一句话：**把「优化任务跑在哪个 k8s 集群、用什么身份跑」从服务端全局配置挪到每个 catalog 上**，
-> 提交改用 fabric8 SDK，自建集群给 kubeconfig，EKS / AKS 用令牌；控制台不动一级菜单，
-> 只在 catalog 列表加一列和一格按钮。
->
-> 配套效果图：[`catalog-execution-cluster-mockup.html`](catalog-execution-cluster-mockup.html)（六个画面，
-> 可直接在浏览器里点）。**M1–M3 已落地**（表与端点、fabric8 提交器与按 catalog 调度、列表列与抽屉），
-> 落地过程中与原稿不一致的六处见文末 §15；分期见 §13。
+> 现行规范与回归测试见 [执行集群](../openspec/specs/execution-cluster/spec.md)。
 
----
-
-## 0. 现状与要改的三件事
-
-现在「优化任务怎么提交」全部写在 `application.yml` 的 `lakehouse.rest.optimization` 下（16 个键），
-提交实现是 `KubernetesJobSubmitter` 直接用 `RestClient` 打 apiserver 的建/查/删三个动词，认证读
-`/var/run/secrets/.../token`。它成立的前提是**「本服务端就活在那个集群里」**——一个部署一套集群。
-
-这个前提在两种情况下塌掉：
-
-| 情况 | 表现 |
-| --- | --- |
-| 多个 catalog 分属不同集群（开发 / 测试 / 生产，或不同云） | 一份全局 `namespace` / `image` / `api-server` 无法同时正确 |
-| 服务端跑在集群外，或跑在 A 集群要往 B 集群提交 | `kubernetes.default.svc` 连不上；也没有任何能向 B 证明身份的东西 |
-
-要改的三件事，本稿逐条落地：
-
-1. **配置下移到 catalog**：一个 catalog 一份执行集群配置（1:1），提交参数的唯一来源是它。
-2. **提交改用 fabric8**：三种认证形态（kubeconfig / EKS 令牌 / AKS 令牌）都能塞进同一个
-   `KubernetesClient`，不必自己维护 TLS + Bearer + 云厂商签名三条 HTTP 路径。
-3. **界面不动一级菜单**：catalog 列表加一列「执行集群」、操作列加一格「执行集群」按钮，
-   抽屉里配完整份配置。
-
-> **后续扩列（敏感数据识别引入，见 `sensitive-data-design.md` §5.6.6 / §5.6.7）**：同一份配置
-> 后来不只服务表优化——敏感识别的下推 Spark 路线复用同一条提交链路。因此批次策略从一组扩成
-> **两组并列**（表优化 / 敏感识别各一套），并新增两个 Spark 参数 JSON 列（两类任务各一组）。
-> **连接与运行位置段落不动**（同一个 k8s、同一个镜像、同一份凭据），只有策略与参数按任务类型分开。
-> 本稿 §4 / §9 已按此回填；这一段是本次改动与原稿的差异入口。
-
----
+目录可独立配置 SELF_HOSTED、EKS 或 AKS 集群。服务端通过 fabric8 提交作业，配置读取隐藏敏感值，更新检查版本。解析 kubeconfig、连通性检查和实际提交是三个独立环节。
 
 ## 1. 五个先定下来的决定
 
@@ -824,30 +789,9 @@ kubeconfig 与 AKS 的 client secret 都是「服务端持有的一份长期凭�
 
 ---
 
-## 13. 分期与未决
+## 13. 升级与适用范围
 
-| 期 | 内容 | 说明 | 状态 |
-| --- | --- | --- | --- |
-| M1 | 服务端：表 + 实体 + 5 个端点 + `CredentialCipher` 接入 + 列表摘要 | 不含真实提交，探活第 1 步用假实现也可 | ✅ |
-| M2 | `ExecutionClientFactory` + fabric8 提交器 + 两个 TokenProvider + 调度接线 | 删 `KubernetesJobSubmitter` / `LoggingJobSubmitter` | ✅ |
-| M3 | 前端：列表列 + 抽屉 + 三种类型表单 + 探活结果面板 + 横幅 | 按效果图六画面 | ✅ |
-| M4 | 文档回填（`table-optimization.md` §9.2 / `console.md` / `README` / 计数）与 `verify-console` 新守卫 | 见 §14 | ✅（23 组 150 项） |
-| M5 | **随敏感数据识别引入**：批次策略扩两组 + 两个 Spark 参数列 + 抽屉两段（原型已回填，本节 §4 / §9 已同步） | 兑现 `sensitive-data-design.md` §5.6.6 / §5.6.7；**依赖下推路线（该稿 P4）**，不单独排期。**配置层 + 前端 + 迁移 + 守卫已落地**（实体/DTO/service 校验、schema 快照加列 + 手写 V2 增量、抽屉 ⑤⑥⑦ 段与 `catalogToken` 归位、`verify-console.py` 第 22 组 14 项新守卫、`ExecutionClusterApiTests` 5 条 M5 用例、前端 `tools/execution-tests` 12 条）；**「真正执行扫描」仍留待 P4**——本步只把存 / 校验 / 展示 / 提交链路接好，`*SparkConf` 尚未下发到任务命令行 | ✅（扫描执行除外） |
-
-未决，需要拍板的三件：
-
-1. **`probe-interval` 放哪**：本稿放在代码默认值（30 分钟），也可做成服务级键。它不影响正确性，
-   只影响 apiserver 的请求量。
-2. **AKS 是否需要 `subscriptionId`**：本稿删了（§2.3）。如果将来要「从订阅里列出集群」这个便利
-   功能，那时再加，且它会是可选字段而不是认证字段。
-3. **GKE**：等有真实环境再写（§2.4）。
-
-> M5 另有两处已随 `sensitive-data-design.md` 拍板：两组策略放同一行（本稿选同一行）**已确认结案**；
-> `*SparkConf` 默认值**已由 4g / local[4] / 显式 200 分区改为 `1g` / `local[1]` / 不含 `shuffle.partitions`**
-> （§13 第 10、11 条，该稿「仍未决」已全部清空）。本稿 §4.1 与配套原型 `catalog-execution-cluster-mockup.html`
-> 的两段 `textarea` 示例文本已同步——**改默认值时这三处要一起改**，否则同一个产品在两个文档里对不上。
-
----
+存量环境需核对 V2 迁移增加的扫描批次策略和 Spark 参数。保存配置后分别验收优化与扫描任务的参数传递和运行权限。GKE 仍属规划。
 
 ## 14. 验收清单
 
@@ -884,7 +828,7 @@ kubeconfig 与 AKS 的 client secret 都是「服务端持有的一份长期凭�
 
 ---
 
-## 15. 落地记录：与原稿不一致的六处
+## 15. 实现约束
 
 M1–M3 按本稿实现，下列五处**刻意偏离**，原因都写在这里，免得后来者以为是漏做：
 

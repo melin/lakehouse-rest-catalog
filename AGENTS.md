@@ -466,6 +466,14 @@ core / storage / server **共用同一个包树**（`io.github.melin.lakehouse.r
 
 ## 5. 按改动类型走的清单
 
+### 轻量 OpenSpec 工作流
+
+- 从 [规范索引](docs/README.md) 找到相关行为。纯重构、依赖调整或样式修改若不改变可观察行为，直接按下方清单开发和验证，过程交给 Git。
+- 行为改变时直接维护 `openspec/specs/<能力>/spec.md` 的最终要求和场景。技术方案与迁移说明放在 `docs/`，接口契约放在 `spec/`，数据库升级保留 Flyway 迁移。
+- 跨模块或需要评审的功能可在 `openspec/changes/` 暂存提案、设计和任务。只把已经实现并验证的行为合入主规范，未交付项留在计划中。
+- 在仓库根目录执行 `openspec validate --specs --strict --no-interactive` 并运行受影响的回归测试。验收后清理本次已同步的临时计划，默认免归档。仅在明确要求留存历史时使用归档命令，保留已有归档和其他人的工作。
+
+
 | 改动 | 步骤 |
 | --- | --- |
 | **加 Catalog API 端点** | ① 控制器 + DTO 都进 `lakehouse-rest-protocol-paimon`（`web/` 与 `dto/`），字段名与规格逐字一致；② `lakehouse-rest-core` 的 `config/CatalogAccessRules.java` 登记路径 → 权限（漏了构建红）；③ 测试 `PaimonRestCatalogApiTests` 之类 + `CatalogEndpointAuthorizationTests`（**测试目前全在 `lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/`**，见 `maven-module-design.md` §8.6）；④ 更新 `docs/catalog-api-endpoints.md` |
