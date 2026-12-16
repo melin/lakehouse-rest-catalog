@@ -389,6 +389,7 @@
           </template>
 
           <TableQualityPanel
+            format="ICEBERG"
             v-else-if="tab === 'quality'"
             :key="JSON.stringify([prefix, database, table, governanceRefresh])"
             :catalog="prefix"

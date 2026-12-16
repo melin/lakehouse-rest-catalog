@@ -392,6 +392,7 @@
           </template>
 
           <TableQualityPanel
+            format="LANCE"
             v-else-if="tab === 'quality'"
             :key="JSON.stringify([prefix, namespace, table, governanceRefresh])"
             :catalog="prefix"

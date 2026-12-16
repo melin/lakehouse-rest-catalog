@@ -470,6 +470,17 @@ USE `lakehouse_catalog`;
         primary key (id)
     ) comment='数据质量运行与结果' engine=InnoDB;
 
+    create table lakehouse_quality_schedule (
+        enabled bit not null comment '是否启用',
+        interval_minutes integer not null comment '调度间隔分钟数',
+        revision bigint not null comment '乐观锁版本',
+        etag varchar(36) not null comment '编辑令牌',
+        table_id varchar(64) not null comment '表稳定标识',
+        catalog varchar(255) not null comment '目录前缀',
+        principal varchar(255) not null comment '执行主体',
+        primary key (table_id)
+    ) comment='按稳定表标识配置的质量巡检计划' engine=InnoDB;
+
     create table lakehouse_scheduler_lease (
         acquired_at bigint comment '本轮租约开始时刻（epoch 毫秒）',
         expires_at bigint comment '租约到期时刻（epoch 毫秒）；到期即可被他人抢走',

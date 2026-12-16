@@ -1597,6 +1597,41 @@
     comment on column lakehouse_quality_run.snapshot_json is
         '规则快照';
 
+    create table lakehouse_quality_schedule (
+        enabled boolean not null,
+        interval_minutes integer not null,
+        revision bigint not null,
+        etag varchar(36) not null,
+        table_id varchar(64) not null,
+        catalog varchar(255) not null,
+        principal varchar(255) not null,
+        primary key (table_id)
+    );
+
+    comment on table lakehouse_quality_schedule is
+        '按稳定表标识配置的质量巡检计划';
+
+    comment on column lakehouse_quality_schedule.enabled is
+        '是否启用';
+
+    comment on column lakehouse_quality_schedule.interval_minutes is
+        '调度间隔分钟数';
+
+    comment on column lakehouse_quality_schedule.revision is
+        '乐观锁版本';
+
+    comment on column lakehouse_quality_schedule.etag is
+        '编辑令牌';
+
+    comment on column lakehouse_quality_schedule.table_id is
+        '表稳定标识';
+
+    comment on column lakehouse_quality_schedule.catalog is
+        '目录前缀';
+
+    comment on column lakehouse_quality_schedule.principal is
+        '执行主体';
+
     create table lakehouse_scheduler_lease (
         acquired_at bigint,
         expires_at bigint,

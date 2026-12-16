@@ -6,6 +6,7 @@ import io.github.melin.lakehouse.rest.lance.support.LanceJsonArrow;
 import io.github.melin.lakehouse.rest.lance.support.LanceManifest;
 import io.github.melin.lakehouse.rest.service.GovernanceSchemaService;
 import io.github.melin.lakehouse.rest.support.ApiException;
+import io.github.melin.lakehouse.rest.service.QualityVersionReader;
 import io.github.melin.lakehouse.rest.support.PolicyExpressions.SchemaView.Column;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -14,12 +15,19 @@ import org.springframework.stereotype.Component;
 /** 使用与详细 describe 相同的顶层字段。外部写入不会通知目录，发布时必须重新定位最新版本。 */
 @Component
 @RequiredArgsConstructor
-public class LanceGovernanceSchema implements GovernanceSchemaService.Reader {
+public class LanceGovernanceSchema implements GovernanceSchemaService.Reader, QualityVersionReader {
     private final LanceCatalogSupport support;
 
     @Override
     public String format() {
         return "LANCE";
+    }
+
+    @Override
+    public Long latestVersion(CatalogEntity catalog, TableEntity table) {
+        support.requireAllowedLocation(catalog, table.getPath());
+        var latest = support.latestVersion(catalog, table.getPath());
+        return latest == null ? null : latest.version();
     }
 
     @Override

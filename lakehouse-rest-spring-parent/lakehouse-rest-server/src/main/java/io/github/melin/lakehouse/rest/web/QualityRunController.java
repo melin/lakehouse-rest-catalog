@@ -17,6 +17,9 @@ import io.github.melin.lakehouse.rest.support.QualityRuleContract.RuleCounts;
 import io.github.melin.lakehouse.rest.support.QualityRuleContract.Verdict;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import io.github.melin.lakehouse.rest.service.QualityVersionReader;
+import io.github.melin.lakehouse.rest.domain.entity.TableEntity;
+import org.springframework.beans.factory.ObjectProvider;
 import java.time.Clock;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -42,6 +45,36 @@ public class QualityRunController {
     private final Clock clock;
     private final DatabaseRepository databases;
     private final QualityProfileDispatch dispatcher;
+    private final ObjectProvider<QualityVersionReader> readers;
+
+    static String prefix(String format) {
+        return switch (format) {
+            case "PAIMON", "ICEBERG" -> "snapshot:";
+            case "LANCE" -> "version:";
+            default -> throw ApiException.badRequest("Unsupported profiling format");
+        };
+    }
+
+    static void validateInput(String format, String input) {
+        String required = prefix(format);
+        try {
+            if (input.startsWith(required) && input.substring(required.length()).matches("[1-9][0-9]{0,18}")
+                    && Long.parseLong(input.substring(required.length())) > 0) return;
+        } catch (NumberFormatException overflow) {
+            // 正则只约束位数，还要检查有符号长整数的上界。
+        }
+        throw ApiException.badRequest("Expected " + required + "<positive integer> for " + format);
+    }
+
+    String latestInput(TableEntity table) {
+        var owner = catalogs.findById(table.getCatalogId()).orElseThrow();
+        String format = owner.getCatalogFormat();
+        Long version = "LANCE".equals(format)
+                ? readers.stream().filter(reader -> format.equals(reader.format())).findFirst()
+                    .orElseThrow(() -> ApiException.badRequest("Missing Lance reader")).latestVersion(owner, table)
+                : table.getLatestSnapshotId();
+        return version == null || version < 1 ? null : prefix(format) + version;
+    }
 
     public record Request(String runId, String tableId, String inputRef, Boolean profile) {
     }
@@ -81,9 +114,9 @@ public class QualityRunController {
         String input;
         if (existing == null) {
             var table = rules.requireTable(catalog, tableId, Access.SELECT);
-            Long snapshot = table.getLatestSnapshotId();
-            if (snapshot == null || snapshot < 1) return false;
-            input = "snapshot:" + snapshot;
+            authorization.requireServiceAdmin("schedule a data quality run");
+            input = latestInput(table);
+            if (input == null) return false;
         } else {
             input = existing.getInputRef();
         }
@@ -104,14 +137,11 @@ public class QualityRunController {
             throw ApiException.badRequest("A fixed input reference and a run token of 32 to 256 characters are required");
         }
         boolean profile = Boolean.TRUE.equals(request.profile());
+        String format = null;
         if (profile) {
-            if (!request.inputRef().matches("snapshot:[1-9][0-9]{0,18}")) {
-                throw ApiException.badRequest("Automatic profiling requires a fixed Paimon snapshot ID");
-            }
+            format = catalogs.findById(table.getCatalogId()).orElseThrow().getCatalogFormat();
+            validateInput(format, request.inputRef());
             dispatcher.requireConfigured();
-            if (!"PAIMON".equals(catalogs.findById(table.getCatalogId()).orElseThrow().getCatalogFormat())) {
-                throw ApiException.badRequest("Automatic profiling supports Paimon tables");
-            }
         }
         String digest = Digests.sha256Hex(Json.write(request));
         String principal = RequestContext.auditPrincipal();
@@ -123,7 +153,7 @@ public class QualityRunController {
                 throw ApiException.conflict("Quality run ID is already in use");
             }
             if (profile && existing.getResultJson() == null) {
-                dispatchAfterCommit(catalog, table, view(existing), secret);
+                dispatchAfterCommit(catalog, format, table, view(existing), secret);
             }
             return view(existing);
         }
@@ -143,7 +173,7 @@ public class QualityRunController {
         try {
             Detail detail = view(runs.saveAndFlush(run));
             if (profile) {
-                dispatchAfterCommit(catalog, table, detail, secret);
+                dispatchAfterCommit(catalog, format, table, detail, secret);
             }
             return detail;
         } catch (DataIntegrityViolationException concurrent) {
@@ -151,10 +181,10 @@ public class QualityRunController {
         }
     }
 
-    private void dispatchAfterCommit(String catalog, io.github.melin.lakehouse.rest.domain.entity.TableEntity table,
+    private void dispatchAfterCommit(String catalog, String format, TableEntity table,
                                      Detail run, String token) {
         String database = databases.findById(table.getDatabaseId()).orElseThrow().getName();
-        var submission = new QualityProfileDispatch.Submission(catalog, database, table.getName(), run);
+        var submission = new QualityProfileDispatch.Submission(catalog, format, database, table.getName(), run);
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {

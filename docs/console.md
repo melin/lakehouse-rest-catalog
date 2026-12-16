@@ -497,7 +497,7 @@ Lance catalog 打开 `/browse` 时渲染 `LanceBrowseView`。**版式与 Paimon 
 | --- | --- | --- |
 | 目录浏览 | 可建命名空间；**不出现**「新建数据库」/「建表」/ 删除 | 数据库那一套调的是 `/v1/{prefix}/databases/**`（对 Lance catalog 是 404）；建表与删除没有服务端路径 |
 | catalog 详情 | 只剩「概览」与「文件列表」 | 「存储」的数字来自快照 / 表元数据统计；「配置」编辑的 `table-default.*` 只在建表时合并 |
-| 表详情 | 数据策略、数据质量和敏感数据均可访问，无数据预览 | 策略发布按最新 manifest 校验，质量面板提供运行历史，敏感数据按顶层列展示。引擎执行能力需单独验证 |
+| 表详情 | 数据策略、数据质量和敏感数据均可访问，无数据预览 | 策略发布按最新 manifest 校验，质量面板提供固定快照巡检、定时计划与运行历史，敏感数据按顶层列展示。引擎执行能力需单独验证 |
 
 另一处只有 Lance 才有的：**它没有 `/v1/config`**。因此详情页不读那条发现端点
 （发了只会拿到 404，而 404 会渲染成「读不到」，看着像服务端坏了），
@@ -514,7 +514,7 @@ Lance 是 `POST /lance/v1/table/{id}/describe` 且 `id` 是拼接串），合在
 | 页签 | 数据来源 |
 | --- | --- |
 | 详细信息 | `POST /lance/v1/table/{id}/describe`（带 `check_declared=true`）：四张统计卡（数据集状态 / 版本 / 分片 / 删除行）+ id / location / namespace / 表名 / `managed_versioning` 的 KV + 属性表 + schema。「读取详细元数据」再发一次带 `load_detailed_metadata=true`，那要多读一遍 manifest，默认不发 |
-| 数据策略 / 敏感数据 / 数据质量 | 读取详细元数据获取列，质量历史通过库表名定位表 ID。策略向导、策略总览和敏感审核按目录格式跳转到相应详情页 |
+| 数据策略 / 敏感数据 / 数据质量 | 读取详细元数据获取列，质量面板通过库表名定位表 ID，支持固定版本巡检、定时计划与运行历史。策略向导、策略总览和敏感审核按目录格式跳转到相应详情页 |
 | 版本 | `POST /lance/v1/table/{id}/version/list`（`descending=true`、`limit=100`）：版本 / 提交时间 / manifest 大小 / E-Tag / manifest 路径，单行进抽屉看整条原文。**只读**——写版本要走 `BatchCreateTableVersions`（多版本一次提交），换个一条一条写的形式就是半个事务，宁可没有入口 |
 | 标签 | `POST /lance/v1/table/{id}/tags/list`：服务端回的是 **map**（名字 → `{branch, version, manifestSize}`），页面摊平成行再按名字排序；`manifestSize` 是 Lance 面里唯一一处**驼峰**字段。无目录 = 空 map，不是 404 |
 | 文件列表 | 与 Iceberg 版同一套：**catalog 级**文件端点（根 = warehouse），初始路径由表 `location` 减去 warehouse 前缀算出，下载走 catalog 级单文件端点。`location` 不在 warehouse 下时给出去处而不是 404 |

@@ -362,6 +362,9 @@ EXTENSION_ENDPOINTS = {
     ("GET", "/api/management/v1/lineage/columns"): "表详情页血缘图的列映射视图（按目标列分组，只读）",
     ("GET", "/api/management/v1/lineage/column-edges"): "血缘图列级开关的批量列边（节点集合由调用方给，只读）",
     # QualityRunController：结果回写仅供执行器使用。
+    ("GET", "/api/management/v1/catalogs/{catalog}/quality/schedules/{tableId}"): "查看表级质量巡检计划",
+    ("PUT", "/api/management/v1/catalogs/{catalog}/quality/schedules/{tableId}"): "保存表级质量巡检计划",
+    ("DELETE", "/api/management/v1/catalogs/{catalog}/quality/schedules/{tableId}"): "删除表级质量巡检计划",
     ("GET", "/api/management/v1/catalogs/{catalog}/quality/runs"): "表详情页查询质量运行历史",
     ("POST", "/api/management/v1/catalogs/{catalog}/quality/runs"): "表详情页申请质量巡检",
     ("GET", "/api/management/v1/catalogs/{catalog}/quality/runs/{runId}"): "查看单次运行及逐规则统计",

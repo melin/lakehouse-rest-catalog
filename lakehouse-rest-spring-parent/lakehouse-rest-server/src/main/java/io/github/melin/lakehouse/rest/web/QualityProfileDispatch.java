@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 class QualityProfileDispatch {
-    record Submission(String catalog, String database, String table, QualityRunController.Detail run) {
+    record Submission(String catalog, String format, String database, String table, QualityRunController.Detail run) {
     }
 
     private final URI endpoint;
@@ -29,6 +29,10 @@ class QualityProfileDispatch {
                     || ("http".equals(this.endpoint.getScheme()) && "127.0.0.1".equals(this.endpoint.getHost()))))) {
             throw new IllegalArgumentException("Quality dispatch requires TLS or loopback and a strong worker token");
         }
+    }
+
+    boolean configured() {
+        return endpoint != null;
     }
 
     void requireConfigured() {

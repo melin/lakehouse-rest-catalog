@@ -10,21 +10,21 @@ import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import io.github.melin.lakehouse.rest.service.QualityScheduleService;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
-/** 只有部署管理员能配置巡检目标与执行主体。每次触发仍经过申请接口的实时授权。 */
+/** 合并部署配置和控制台计划。每次触发仍经过申请接口的实时授权。 */
 @Component
 @EnableScheduling
 @ConditionalOnProperty(prefix = "lakehouse.rest.quality", name = "scheduler-enabled", havingValue = "true")
 @RequiredArgsConstructor
-@EnableConfigurationProperties(QualityProfileScheduler.Settings.class)
 public class QualityProfileScheduler {
     private static final Logger log = LoggerFactory.getLogger(QualityProfileScheduler.class);
     private final Settings settings;
+    private final QualityScheduleService schedules;
     private final SchedulerLease leases;
     private final DatabaseClock clock;
     private final QualityRunController runs;
@@ -33,6 +33,10 @@ public class QualityProfileScheduler {
 
     @ConfigurationProperties("lakehouse.rest.quality")
     public record Settings(List<Job> schedules) {
+        Job configured(String tableId) {
+            return schedules.stream().filter(job -> job.tableId().equals(tableId)).findFirst().orElse(null);
+        }
+
         public Settings {
             schedules = schedules == null ? List.of() : List.copyOf(schedules);
         }
@@ -53,13 +57,21 @@ public class QualityProfileScheduler {
         }
     }
 
-    @Scheduled(fixedDelay = 30000, initialDelay = 30000)
+    @Scheduled(fixedDelayString = "${lakehouse.rest.quality.poll-ms:30000}",
+            initialDelayString = "${lakehouse.rest.quality.poll-ms:30000}")
     public void tick() {
-        if (settings.schedules().isEmpty()) return;
+        var jobs = new java.util.ArrayList<>(settings.schedules());
+        for (var row : schedules.active()) {
+            if (settings.configured(row.getTableId()) == null) {
+                jobs.add(new Job(row.getCatalog(), row.getTableId(), row.getPrincipal(), row.getIntervalMinutes()));
+            }
+        }
+        confirmed.keySet().retainAll(jobs);
+        if (jobs.isEmpty()) return;
         try (var lease = leases.acquire(SchedulerLease.CHANNEL_QUALITY)) {
             if (!lease.held()) return;
             long now = clock.nowMillis();
-            for (Job job : settings.schedules()) {
+            for (Job job : jobs) {
                 if (lease.lost()) return;
                 try {
                     RequestContext.setPrincipal(job.principal());

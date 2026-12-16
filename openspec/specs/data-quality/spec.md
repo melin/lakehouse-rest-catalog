@@ -2,7 +2,7 @@
 
 ## Purpose
 
-覆盖规则发布、批次统计、运行申请和结果回写。自动巡检依赖已配置的派发服务。当前自动巡检要求 Paimon 固定快照，批次验收覆盖完整性、有效性、批内唯一性和时效性，以及 FLAG、DROP、FAIL 和 QUARANTINE。
+覆盖规则发布、批次统计、运行申请和结果回写。自动巡检依赖已配置的派发服务。自动巡检要求 Paimon、Iceberg 固定快照或 Lance 固定版本，批次验收覆盖完整性、有效性、批内唯一性和时效性，以及 FLAG、DROP、FAIL 和 QUARANTINE。
 
 ## Requirements
 
@@ -50,12 +50,17 @@
 
 ### Requirement: 自动巡检
 
-系统 SHALL 在申请阶段校验 Paimon 目录和固定快照引用。
+系统 SHALL 在申请阶段校验 Paimon、Iceberg 的 snapshot 或 Lance 的 version 引用。
 
-#### Scenario: 已配置派发且具备权限的管理员以 profile=true 指定非 Paimon 目录或非法快照
+#### Scenario: 已配置派发且具备权限的管理员以 profile=true 指定格式不匹配或越界的版本号
 
-- **WHEN** 已配置派发且具备权限的管理员以 profile=true 指定非 Paimon 目录或非法快照
+- **WHEN** 已配置派发且具备权限的管理员以 profile=true 指定格式不匹配或越界的版本号
 - **THEN** 拒绝自动巡检申请。
+
+#### Scenario: 固定版本后追加一行
+
+- **WHEN** Iceberg 或 Lance 表从两行增加到三行后，分别巡检原版本、新版本和不存在的版本
+- **THEN** 依次统计两行、三行和返回 ERROR，主表与隔离表均无新提交。
 
 ### Requirement: 多格式质量规则和运行隔离
 
@@ -89,7 +94,26 @@
 - **WHEN** 隔离表写入后丢失响应
 - **THEN** 主表保持 NOT_STARTED，确认隔离已提交后恢复只写主表。
 
-### Requirement: 配置式定时巡检
+#### Scenario: Iceberg 和 Lance 主表提交后丢失响应
+
+- **WHEN** 隔离提交已经确认，主表写入成功但响应丢失
+- **THEN** 主表状态为 UNKNOWN。查验后仅补报主表提交引用，隔离引用保持不变，重复回写不产生新提交。
+
+### Requirement: 三格式表级巡检计划
+
+系统 SHALL 仅允许具备目标表读取权限的服务管理员维护控制台计划，使用保存者身份执行，按稳定表 ID 隔离计划。
+
+#### Scenario: 修改已被其他管理员更新的计划
+
+- **WHEN** 管理员使用旧 etag 修改或删除计划
+- **THEN** 返回 409，当前计划保持不变。
+
+#### Scenario: 同表已有部署配置
+
+- **WHEN** 管理员查看或修改该表的计划
+- **THEN** 展示只读部署配置并拒绝控制台修改。
+
+### Requirement: 定时巡检
 
 系统 SHALL 用调度租约和稳定运行 ID 对同一表、同一间隔和触发窗口去重。
 
@@ -105,3 +129,4 @@
 - 回归 · [QualityRuleContractTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/QualityRuleContractTests.java)、[DataPolicyApiTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/DataPolicyApiTests.java)、[LineageLiveServerTests](../../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/lineage/LineageLiveServerTests.scala)
 - 多格式回归 · [MultiFormatGovernanceTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/MultiFormatGovernanceTests.java)
 - 增强验收 · [QualityEnhancedTests](../../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/QualityEnhancedTests.scala)、[QualityScheduleTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/QualityScheduleTests.java)
+- Iceberg 与 Lance 实表验收 · [MultiFormatQualityLiveTests](../../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/MultiFormatQualityLiveTests.scala)、[双版本脚本](../../../scripts/e2e-lance-spark.sh)

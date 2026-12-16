@@ -14,6 +14,7 @@
 #   ./scripts/e2e-lance-spark.sh              # 默认端口 18081，3.5 与 4.1 各跑一遍
 #   SPARK_VERSIONS=4.1 ./scripts/e2e-lance-spark.sh   # 只跑 4.1
 #   SPARK_VERSIONS="4.1 3.5" ./scripts/e2e-lance-spark.sh   # 调换顺序
+#   QUALITY=1 ./scripts/e2e-lance-spark.sh    # 真实 Iceberg / Lance 质量规则、双写与对账
 #   POLICY=1 ./scripts/e2e-lance-spark.sh     # 真实 Iceberg / Lance 策略与凭据保护
 #   PORT=19091 ./scripts/e2e-lance-spark.sh   # 换端口
 #   KEEP=1 ./scripts/e2e-lance-spark.sh       # 保留服务端不退出，便于手工继续调试
@@ -36,7 +37,14 @@ set -u
 # POLICY=1 使用同一个隔离服务跑 Iceberg / Lance 策略验收，缺连接器时测试必须失败。
 TEST_CLASS=LanceCatalogLiveTests
 POLICY_ENABLED=false
-if [ "${POLICY:-0}" = 1 ]; then
+QUALITY_ENABLED=false
+if [ "${QUALITY:-0}" = 1 ] && [ "${POLICY:-0}" = 1 ]; then
+  echo "请分别运行质量验收和策略验收"
+  exit 2
+elif [ "${QUALITY:-0}" = 1 ]; then
+  TEST_CLASS=MultiFormatQualityLiveTests
+  QUALITY_ENABLED=true
+elif [ "${POLICY:-0}" = 1 ]; then
   TEST_CLASS=MultiFormatPolicyLiveTests
   POLICY_ENABLED=true
 fi
@@ -47,6 +55,14 @@ PORT=${PORT:-18081}
 # 分开跑是因为各自的 connector 构件不同（3.5 → -3.5_2.12，4.1 → -4.1_2.13）。
 SPARK_VERSIONS=${SPARK_VERSIONS:-3.5 4.1}
 BASE=http://127.0.0.1:$PORT
+QUALITY_PORT=$((PORT + 1))
+QUALITY_TOKEN=local-test-only-quality-worker-credential
+QUALITY_ARGS=()
+if [ "$QUALITY_ENABLED" = true ]; then
+  QUALITY_ARGS=(--lakehouse.rest.quality.scheduler-enabled=true --lakehouse.rest.quality.poll-ms=1000
+                --lakehouse.rest.quality.dispatch-url="http://127.0.0.1:$QUALITY_PORT/profile"
+    --lakehouse.rest.quality.dispatch-token="$QUALITY_TOKEN")
+fi
 JAR=$ROOT/lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.0.0.jar
 LOG=$(mktemp "${TMPDIR:-/tmp}/lakehouse-rest-lance-e2e.XXXXXX") || exit 1
 export JAVA_HOME=${JAVA_HOME:-/Library/Java/JavaVirtualMachines/jdk-17.jdk/Contents/Home}
@@ -64,6 +80,7 @@ echo "== 启动服务端（端口 ${PORT}，日志 ${LOG}） =="
   --spring.profiles.active=h2 \
   --server.address=127.0.0.1 \
   --lakehouse.rest.policy.enabled=true \
+  ${QUALITY_ARGS[@]+"${QUALITY_ARGS[@]}"} \
   --server.port="$PORT" \
   --lakehouse.rest.auth.enabled=true \
   --lakehouse.rest.auth.tokens[0]=root \
@@ -149,6 +166,9 @@ for version in $SPARK_VERSIONS; do
   marker=$(mktemp "${TMPDIR:-/tmp}/lakehouse-e2e.XXXXXX") || exit 1
   "$MVN" -o -pl ":lakehouse-rest-spark-$version" -am test \
     -Dsurefire.failIfNoSpecifiedTests=false \
+    -De2e.quality.port="$QUALITY_PORT" \
+    -De2e.quality.token="$QUALITY_TOKEN" \
+    -De2e.quality.live="$QUALITY_ENABLED" \
     -De2e.policy.enabled="$POLICY_ENABLED" \
     -Dtest="$TEST_CLASS" \
     -DfailIfNoTests=false \

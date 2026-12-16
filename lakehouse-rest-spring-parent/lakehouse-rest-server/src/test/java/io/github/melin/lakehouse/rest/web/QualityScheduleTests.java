@@ -30,6 +30,28 @@ import static org.mockito.Mockito.*;
 class QualityScheduleTests {
     @Autowired QualityProfileScheduler configuredScheduler;
     @Autowired SchedulerLease leases;
+    @Autowired io.github.melin.lakehouse.rest.service.QualityScheduleService schedules;
+
+    @Test
+    void editsAreConditionalAndBoundToPrincipal() {
+        RequestContext.setPrincipal("runner");
+        try {
+            assertThrows(ApiException.class, () -> schedules.change("cat", "t", null, 0, true, false));
+            schedules.change("cat", "t", null, 30, false, false);
+            var first = schedules.get("t");
+            assertEquals("runner", first.getPrincipal());
+            assertTrue(schedules.active().isEmpty());
+            assertThrows(ApiException.class, () -> schedules.change("cat", "t", null, 12, true, false));
+            schedules.change("cat", "t", first.getEtag(), 11, true, false);
+            assertEquals(11, schedules.get("t").getIntervalMinutes());
+            assertTrue(schedules.active().isEmpty(), "没有对应表的计划不得继续触发");
+            assertThrows(ApiException.class, () -> schedules.change("cat", "t", first.getEtag(), null, null, true));
+            schedules.change("cat", "t", schedules.get("t").getEtag(), null, null, true);
+            assertNull(schedules.get("t"));
+        } finally {
+            RequestContext.clear();
+        }
+    }
     @Autowired QualityRunController controller;
     @Autowired QualityRunRepository runs;
     @MockitoBean QualityProfileDispatch dispatch;
@@ -45,7 +67,7 @@ class QualityScheduleTests {
         var settings = new Settings(List.of(job));
         var clock = mock(DatabaseClock.class);
         when(clock.nowMillis()).thenReturn(300000L, 350000L, 599999L, 600000L);
-        var scheduler = new QualityProfileScheduler(settings, leases, clock, controller);
+        var scheduler = new QualityProfileScheduler(settings, schedules, leases, clock, controller);
         var table = new TableEntity();
         table.setId("orders");
         table.setName("events");
@@ -71,6 +93,16 @@ class QualityScheduleTests {
         scheduler.tick();
         verify(dispatch, times(3)).submit(any(), anyString());
         assertEquals("snapshot:8", runs.findById(job.runId(600000L)).orElseThrow().getInputRef());
+    }
+
+    @Test
+    void versionMustMatchFormatAndFitLong() {
+        QualityRunController.validateInput("ICEBERG", "snapshot:9223372036854775807");
+        QualityRunController.validateInput("LANCE", "version:1");
+        for (String invalid : List.of("version:0", "snapshot:1", "version:9223372036854775808", "version:-1")) {
+            assertThrows(ApiException.class, () -> QualityRunController.validateInput("LANCE", invalid));
+        }
+        assertThrows(ApiException.class, () -> QualityRunController.validateInput("ICEBERG", "version:1"));
     }
 
     @Test

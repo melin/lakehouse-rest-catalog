@@ -1,19 +1,39 @@
 <template>
   <section v-loading="loading" class="quality-panel">
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
-    <el-form v-if="tableId" inline @submit.prevent="queue">
-      <el-form-item label="输入版本">
-        <el-input v-model="inputRef" placeholder="例如 snapshot:12" maxlength="255" />
-      </el-form-item>
-      <el-button native-type="submit" type="primary" :disabled="!inputRef.trim()" :loading="submitting">
-        申请巡检
-      </el-button>
-      <el-button @click="load">刷新</el-button>
-    </el-form>
-    <div v-else>
-      <p>此处展示已登记的质量运行。自动巡检目前仅支持 Paimon 固定快照。</p>
-      <el-button size="small" @click="go(0)">刷新</el-button>
-    </div>
+    <el-button size="small" :disabled="busy" @click="load">刷新</el-button>
+    <template v-if="canManage">
+      <el-alert v-if="!config.dispatchConfigured" title="未配置 Spark 执行器，暂时无法派发巡检" type="warning" :closable="false" />
+      <el-form inline @submit.prevent="queue">
+        <el-form-item label="固定版本" :error="inputRef.trim() && !validInput ? '请使用示例格式和正整数编号' : ''">
+          <el-input v-model="inputRef" :placeholder="format === 'LANCE' ? 'version:12' : 'snapshot:12'" maxlength="255" />
+        </el-form-item>
+        <el-button native-type="submit" type="primary" :disabled="busy || !config.dispatchConfigured || !validInput" :loading="submitting">
+          申请巡检
+        </el-button>
+      </el-form>
+      <fieldset :disabled="busy">
+        <legend>定时巡检</legend>
+        <p v-if="!config.schedulerEnabled">服务端调度已关闭，保存的计划将在开启调度后生效。</p>
+        <p v-if="config.schedule">
+          {{ config.schedule.enabled ? '已启用' : '已暂停' }} · 每 {{ config.schedule.intervalMinutes }} 分钟 · 执行人 {{ config.schedule.principal }}
+        </p>
+        <p v-if="config.readOnly">该计划由部署配置管理。</p>
+        <template v-else>
+          <p>每个周期首次触发时锁定最新版本。保存后以当前管理员身份执行。</p>
+          <el-form inline @submit.prevent="changeSchedule(false)">
+            <el-form-item label="间隔（分钟）">
+              <el-input-number v-model="minutes" :min="1" :max="525600" :precision="0" />
+            </el-form-item>
+            <el-form-item label="启用"><el-switch v-model="enabled" /></el-form-item>
+            <el-button native-type="submit" :disabled="busy || !minutes" type="primary">{{ config.schedule ? '保存修改' : '创建计划' }}</el-button>
+            <el-popconfirm v-if="config.schedule" title="删除此巡检计划？" @confirm="changeSchedule(true)">
+              <template #reference><el-button type="danger" plain :disabled="busy">删除计划</el-button></template>
+            </el-popconfirm>
+          </el-form>
+        </template>
+      </fieldset>
+    </template>
     <el-alert v-if="handoff" title="Spark 执行器已接受巡检" type="info" :closable="false">
       <p>运行 ID {{ handoff.runId }}</p>
     </el-alert>
@@ -61,12 +81,14 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { describeError, get, post } from '@/api/client.js'
+import { describeError, get, post, put, del } from '@/api/client.js'
 
+import { validQualityInput } from './qualityInput.js'
 import { previewApi } from '@/api/preview.js'
 
 const props = defineProps({
   catalog: { type: String, required: true },
+  format: { type: String, default: 'PAIMON' },
   tableId: String,
   database: String,
   tableName: String,
@@ -74,6 +96,7 @@ const props = defineProps({
 const history = ref({ items: [], hasMore: false })
 const page = ref(0)
 const inputRef = ref('')
+const validInput = computed(() => validQualityInput(props.format, inputRef.value))
 const loading = ref(false)
 const submitting = ref(false)
 const error = ref('')
@@ -103,15 +126,59 @@ const ruleRows = computed(() => {
   })
 })
 
+const resolvedId = ref('')
+const config = ref(null)
+const enabled = ref(false)
+const minutes = ref(60)
+const saving = ref(false)
+const busy = computed(() => loading.value || saving.value || submitting.value)
+const canManage = computed(() => resolvedId.value && config.value && (!config.value.readOnly || config.value.schedule))
+
+async function changeSchedule(remove) {
+  if (busy.value || !canManage.value || config.value.readOnly) return
+  saving.value = true
+  error.value = ''
+  const params = { catalog: props.catalog, tableId: resolvedId.value }
+  const etag = config.value.schedule?.etag
+  try {
+    if (remove) {
+      await del('deleteQualitySchedule', { params: { ...params, query: { etag } } })
+    } else {
+      await put('saveQualitySchedule', { params, body: { etag, enabled: enabled.value, intervalMinutes: minutes.value } })
+    }
+    await load()
+  } catch (cause) {
+    error.value = describeError(cause)
+  } finally {
+    saving.value = false
+  }
+}
+
 async function load() {
+  if (loading.value) return
+  config.value = null
   loading.value = true
   error.value = ''
   try {
     // Iceberg 和 Lance 的协议响应没有内部 ID。同名重建后刷新必须重新定位。
     const tableId = props.tableId || (await previewApi.lookupTable(props.catalog, props.database, props.tableName)).id
+    if (tableId !== resolvedId.value) {
+      page.value = 0
+      pending.value = handoff.value = detail.value = null
+      showDetail.value = false
+      inputRef.value = ''
+      resolvedId.value = tableId
+    }
     history.value = await get('listQualityRuns', {
       params: { catalog: props.catalog, query: { tableId, page: page.value } },
     })
+    try {
+      config.value = await get('getQualitySchedule', { params: { catalog: props.catalog, tableId } })
+      enabled.value = config.value.schedule?.enabled ?? false
+      minutes.value = config.value.schedule?.intervalMinutes ?? 60
+    } catch (cause) {
+      error.value = describeError(cause)
+    }
   } catch (cause) {
     history.value = { items: [], hasMore: false }
     error.value = describeError(cause)
@@ -121,12 +188,13 @@ async function load() {
 }
 
 function go(next) {
+  if (loading.value) return
   page.value = next
   return load()
 }
 
 async function queue() {
-  if (!props.tableId || submitting.value || !inputRef.value.trim()) return
+  if (!canManage.value || busy.value || !validInput.value || !config.value.dispatchConfigured) return
   submitting.value = true
   error.value = ''
   try {
@@ -137,7 +205,7 @@ async function queue() {
     const { runId, inputRef: fixedInput, token } = pending.value
     await post('requestQualityRun', {
       params: { catalog: props.catalog },
-      body: { runId, inputRef: fixedInput, tableId: props.tableId, profile: true },
+      body: { runId, inputRef: fixedInput, tableId: resolvedId.value, profile: true },
       runToken: token,
     })
     handoff.value = { runId }
@@ -165,6 +233,7 @@ onMounted(load)
 </script>
 
 <style scoped>
+fieldset { min-width: 0; border: 1px solid var(--el-border-color); border-radius: 6px; }
 .quality-panel { display: grid; gap: 12px; }
 .quality-panel > .el-button { justify-self: start; margin-left: 0; }
 </style>

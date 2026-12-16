@@ -2,9 +2,9 @@
 
 > 现行规范与回归测试见 [数据质量](../openspec/specs/data-quality/spec.md)。
 
-> Paimon、Iceberg 和原生 Lance 均可通过管理 API 发布规则、申请普通批次运行并幂等回写结果。Iceberg 和 Lance 表详情提供运行历史与详情。控制台巡检申请（`profile=true`）仅开放给 Paimon 固定快照。
+> Paimon、Iceberg 和原生 Lance 均可通过管理 API 发布规则、申请普通批次运行并幂等回写结果。三种格式的表详情共用手动巡检、调度管理、运行历史和详情。
 
-> 已支持完整性、有效性、批内唯一性、时效性以及 FLAG、DROP、FAIL、QUARANTINE。自动巡检限定已配置派发的 Paimon 固定快照。其余维度、动作和页面按目标设计阅读。
+> 已支持完整性、有效性、批内唯一性、时效性以及 FLAG、DROP、FAIL、QUARANTINE。巡检需要配置派发服务。其余维度、动作和页面按目标设计阅读。
 
 > 外部参照：[Databricks Data Quality Management](https://www.databricks.com/discover/pages/data-quality-management)
 > 的质量维度、Constraints、Expectations 与监控。Expectations 内建 warn、drop、fail，隔离属于组合模式。
@@ -177,13 +177,13 @@ schema 版本、输入版本或批次标识、范围、引擎版本、`evaluated
 
 ### 手动巡检派发
 
-控制台提交固定 Paimon 快照 `snapshot:<id>`。服务端提交运行快照后，向
+控制台提交 Paimon 或 Iceberg 的 `snapshot:<id>`，Lance 提交 `version:<id>`。编号为正的 64 位有符号整数，全程使用字符串传输。Spark 在读取前后校验稳定表 ID，Iceberg 和 Lance 使用 VERSION AS OF。指定版本不存在或已过期时记录 ERROR，不回退到最新数据。服务端提交运行快照后，向
 `lakehouse.rest.quality.dispatch-url` 发起派发，并使用
 `lakehouse.rest.quality.dispatch-token` 认证。未配置执行器或未收到接收确认时显示 503。
 请求重试保留原运行 ID 和回写令牌。
 
 执行器通过 `spark-submit --class io.github.melin.lakehouse.rest.spark.QualityProfileWorker`
-启动，使用与受管 Spark 作业相同的 Paimon catalog 配置与依赖。进程读取
+启动，使用与受管 Spark 作业相同的对应格式 catalog 配置与依赖。进程读取
 `LAKEHOUSE_QUALITY_MANAGEMENT_URL`（以 `/api/management/v1` 结尾）、
 `LAKEHOUSE_QUALITY_API_TOKEN`（仅授予所巡检表的读取权限）、
 `LAKEHOUSE_QUALITY_DISPATCH_TOKEN`（与服务端配置一致）及
@@ -193,7 +193,7 @@ schema 版本、输入版本或批次标识、范围、引擎版本、`evaluated
 
 ### 定时巡检
 
-在服务端配置中增加以下列表并重启。调度默认关闭，开启后空列表不触发巡检。派发地址和执行器配置与手动巡检相同。
+升级服务端时应用 MySQL 或 PostgreSQL 的 V11 迁移，先更新 Spark 执行器。调度默认关闭，配置 `scheduler-enabled: true` 后重启服务端。可在表详情的「数据质量」中创建、修改、暂停、恢复或删除计划。下列 YAML 中的 schedules 列表可选，同表的部署配置优先且在控制台只读。派发地址和执行器配置与手动巡检相同。
 
 ```yaml
 lakehouse:
@@ -207,7 +207,7 @@ lakehouse:
           interval-minutes: 60
 ```
 
-每 30 秒检查一次，按数据库时间从 Unix 纪元划分固定窗口（1 至 525600 分钟）。每个窗口首次触发时固定最新 Paimon 快照，无快照时跳过。使用 `quality.profile` 租约，按表 ID、间隔和窗口生成稳定运行 ID。派发未确认时，在当前窗口下一次检查中使用相同的运行编号、原快照及回写授权重试。各副本需共用稳定的派发密钥。执行器确认后本副本不再重发。切换副本可能重复派发只读任务，目录只保存一次结果。不补跑停机期间错过的窗口。管理端暂未提供调度编辑页。
+每 30 秒检查一次，按数据库时间从 Unix 纪元划分固定窗口（1 至 525600 分钟）。每个窗口首次触发时固定最新 Paimon 或 Iceberg 快照、Lance 版本，无可用版本时跳过。使用 `quality.profile` 租约，按表 ID、间隔和窗口生成稳定运行 ID。派发未确认时，在当前窗口下一次检查中使用相同的运行编号、原快照及回写授权重试。各副本需共用稳定的派发密钥。执行器确认后本副本不再重发。切换副本可能重复派发只读任务，目录只保存一次结果。不补跑停机期间错过的窗口。暂停或删除不撤销已派发的任务。更改间隔将进入新的去重窗口。
 
 ### 6.2 覆盖与成本
 
@@ -355,13 +355,15 @@ catalog 一致。管理接口、执行申请和结果回调分别验证相应授
 
 - `GET /rules?tableId=...` 与 `GET /rules/{id}` 检查 DESCRIBE。列表按表查询。
 - `POST /rules` 创建规则。`PUT /rules/{id}` 和 `DELETE /rules/{id}` 校验 baseVersion，删除以新增停用版本归档。写操作检查服务管理员身份和 ALTER。
-- `POST /runs` 检查服务管理员身份和 SELECT，要求固定 inputRef 及 32–256 字符的 `X-Quality-Run-Token`。返回 202 和运行快照。指定 `profile=true` 时要求 Paimon 目录、`snapshot:<正整数>` 与已配置的派发服务。事务提交后派发，重放尚无结果的请求可能再次派发。
+- `POST /runs` 检查服务管理员身份和 SELECT，要求固定 inputRef 及 32–256 字符的 `X-Quality-Run-Token`。返回 202 和运行快照。指定 `profile=true` 时要求与格式匹配的固定版本与已配置的派发服务。事务提交后派发，重放尚无结果的请求可能再次派发。
 - `GET /runs` 和 `GET /runs/{id}` 查询运行历史与逐规则详情。
 - `PUT /runs/{id}/result` 验证单次运行令牌。成功结果必须覆盖快照中的全部规则版本，禁止重复、未知版本和输入行数不一致。相同结果可重放。已保存的 UNKNOWN 提交状态仅允许在执行状态、规则结果和批次统计不变时确认成 COMMITTED 或 NOT_STARTED。
 
 违规样本和指标查询仍属规划。
 
 ## 9. 控制台
+
+调度接口为 `/schedules/{tableId}`。GET 返回全局开关、派发配置状态和计划。仅服务管理员可管理计划，要求目标表 SELECT，每次触发重检权限。PUT 提交 enabled、intervalMinutes，更新时携带 etag，DELETE 使用查询参数 etag。并发修改返回 409。每张表最多一份控制台计划，执行人为最近一次保存的管理员。
 
 当前表详情页的 `TableQualityPanel.vue` 支持申请巡检、查看运行历史和逐规则详情。以下为目标交互。
 
@@ -415,8 +417,8 @@ catalog 一致。管理接口、执行申请和结果回调分别验证相应授
 
 ### 11.1 后续计划
 
-- **P2 扩展**。批内唯一性、时效与 FAIL 已接入 Spark。后续补充 Iceberg 和 Lance 的自动巡检、读画像与采样权限。
-- **P3 恢复与调度**。已接入隔离双提交、回执对账和配置式定时巡检。后续补充自动对账、流式批次幂等、调度管理页面与告警。
+- **P2 扩展**。批内唯一性、时效与 FAIL 已接入 Spark。后续补充读画像与采样权限。
+- **P3 恢复与调度**。已接入隔离双提交、回执对账和三格式定时巡检及调度管理。后续补充自动对账、流式批次幂等与告警。
 
 ### 11.2 P1 验收
 
@@ -427,6 +429,27 @@ catalog 一致。管理接口、执行申请和结果回调分别验证相应授
 5. 验证并发改规则 409、跨目录访问拒绝、普通指标读取不返回样本、执行凭据不能跨 run 上报。
 6. Spark 3.5 和 4.1 使用真实 Paimon 表跑同一组用例，核对入库数据、逐规则统计和最终提交状态。
 7. 手动巡检只读，报告范围与覆盖限制。无数据、未达标、超时和权限错误在控制台可区分。
+
+### 11.3 Iceberg 与 Lance 双目标写入验收
+
+使用 JDK 17 和已缓存的依赖，在仓库根目录执行以下命令。先完成服务端打包，再启动测试，避免运行期间覆盖同一 JAR。
+
+```bash
+mvn -o -pl :lakehouse-rest-server -am package -DskipTests -Dfrontend.skip=true
+QUALITY=1 ./scripts/e2e-lance-spark.sh
+```
+
+脚本启动本机 H2 目录服务。Spark 3.5.9、4.1.2 分别通过 Iceberg 1.11.0 和 Lance 0.8.0 的 REST 连接器创建独立源表、主表和隔离表，数据文件保存在本地临时仓库。规则由管理 API 发布，批次由 `QualityBatch.evaluateWithQuarantine` 运行。
+
+| 验收项 | 预期结果 |
+|---|---|
+| 批内唯一性、60 秒时效性和唯一性 FAIL | 每条规则各 3 行通过、2 行失败、1 行未知，去重违规 4 行。时间窗口包含两个端点，超前或过期 1 毫秒均违规。 |
+| 通过率等于 50% 阈值 | 6 行输入中，主表仅保留 ID 2 和 4，隔离 3 行，丢弃 1 行。隔离行带运行 ID 和全部命中规则 ID。 |
+| 隔离提交后丢失响应 | 主表保持未提交，查验隔离数据并确认提交引用后仅写主表。 |
+| 主表提交后丢失响应 | 查验主表后补报真实提交引用，重复上报得到同一结果。 |
+| 仅含重复键的第二批 | 通过率为零，整批 BLOCKED，两个写入器均未调用，两表提交引用与首批运行详情保持不变。 |
+
+Iceberg 使用 `current-snapshot-id`，Lance 使用详细描述中的 `version`。验收只在独占测试表上读取最新版本并核对数据，未测试并发写入。生产对账应通过运行标识或作业持久回执定位提交。脚本追加第三行后分别检查旧版本两行、新版本三行、失效版本 ERROR，随后启用控制台计划，验证定时任务读取新版本且不产生额外写入。
 
 ## 12. 风险与未决
 
