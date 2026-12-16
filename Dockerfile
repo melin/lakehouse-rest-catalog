@@ -20,9 +20,9 @@ FROM ${BASE_IMAGE}
 
 # curl 不是运行时依赖，只为两件事装：Docker 的 HEALTHCHECK，以及容器内排查
 # （kubectl exec 进容器后能直接 curl 本机端点）。Kubernetes 的探针不依赖它。
-RUN apt-get update \
+RUN command -v curl >/dev/null || (apt-get update \
     && apt-get install -y --no-install-recommends curl \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/*)
 
 WORKDIR /app
 
