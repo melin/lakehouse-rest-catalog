@@ -79,8 +79,6 @@ class GovernanceArchitectureTests {
     private static final Set<String> EXISTING_CYCLE = Set.of(
             "service.LineageService -> service.DataPolicyService",
             "service.LineageService -> service.DataPolicyService$PreviewPolicy",
-            "service.SensitivityLifecycleListener -> support.LineageRefs",
-            "service.SensitivityLifecycleListener -> support.LineageRefs$Parsed",
             "service.SensitivityPropagationService -> domain.entity.LineageColumnEdgeEntity",
             "service.SensitivityPropagationService -> domain.repo.LineageColumnEdgeRepository",
             "service.SensitivityPropagationService -> support.LineageRefs",

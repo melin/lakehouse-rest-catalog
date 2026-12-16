@@ -468,7 +468,7 @@ public class ColumnTagService {
         // 表级标签（column_name 为空串）不进分子：它不是「某一列被分类了」，
         // 而是「这张表里最敏感的一列有多敏感」——把它算成已分类列会让
         // 分母（真实的列数）与分子（列 + 表）不可比。
-        Map<String, SensitivityLevel> columnLevels = new LinkedHashMap<>();
+        Set<String> taggedColumns = new LinkedHashSet<>();
         Set<String> taggedTables = new LinkedHashSet<>();
         for (ColumnTagEntity tag : tags) {
             if (!tag.isEnabled()) {
@@ -480,14 +480,13 @@ public class ColumnTagService {
             if (ColumnRefs.isTableLevel(tag.getColumnName())) {
                 continue;
             }
-            SensitivityLevel level = tag.level();
-            columnLevels.merge(tag.getColumnRefHash(), level,
-                    (left, right) -> left == null ? right : right);
+            // 自由标签没有敏感等级，也要按列去重。等级分布单独按最高有效等级统计。
+            taggedColumns.add(tag.getColumnRefHash());
         }
 
         Map<String, Integer> byLevel = new LinkedHashMap<>();
         Map<String, Integer> bySource = new LinkedHashMap<>();
-        for (String referenceHash : columnLevels.keySet()) {
+        for (String referenceHash : taggedColumns) {
             SensitivityLevel level = highestLevel(tags, referenceHash);
             if (level != null) {
                 byLevel.merge(level.name(), 1, Integer::sum);
@@ -497,7 +496,7 @@ public class ColumnTagService {
                 bySource.merge(source.name(), 1, Integer::sum);
             }
         }
-        return new ColumnTagCoverage(columnLevels.size(), totals.totalColumns(),
+        return new ColumnTagCoverage(taggedColumns.size(), totals.totalColumns(),
                 taggedTables.size(), totals.counted(), totals.totalTables(), byLevel, bySource);
     }
 

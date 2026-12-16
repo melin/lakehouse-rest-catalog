@@ -30,7 +30,6 @@ import io.github.melin.lakehouse.rest.support.Json;
 import io.github.melin.lakehouse.rest.support.Paging;
 import io.github.melin.lakehouse.rest.support.ResourceType;
 import io.github.melin.lakehouse.rest.support.ScanTokens;
-import io.github.melin.lakehouse.rest.support.SchemaColumns;
 import io.github.melin.lakehouse.rest.scan.ScanColumn;
 import io.github.melin.lakehouse.rest.scan.ScanProtocol.ScanFinding;
 import io.github.melin.lakehouse.rest.scan.ScanProtocol.ScanItemReport;
@@ -71,9 +70,8 @@ import org.springframework.stereotype.Service;
  * 敏感数据扫描的编排（设计见 {@code docs/sensitive-data-design.md} §5.6 / §6）。
  *
  * <p><b>P1 起两条路都能跑：{@code METADATA_ONLY}（D1 + D2）与 {@code SAMPLED}
- * （再加 D3 值层）。</b>前者只读 {@code lakehouse_table.schema_doc}——零 I/O、
- * 不碰凭据、不读明文样本，因此它也是「刚接入一个 catalog、第一次想看看有什么敏感数据」
- * 时唯一能跑的路径。后者要采样读明文，走的是<a>数据预览那条只读通道</a>
+ * （再加 D3 值层）。</b>前者读取已保存的 schema 或 Lance 最新 manifest，不读明文样本。
+ * 后者要采样读明文，走的是<a>数据预览那条只读通道</a>
  * （{@link SensitivitySampler} → {@code TablePreviewService.sample}），
  * 与预览共用同一个并发池（§5.4 已拍板的口径）。
  * {@code execution=SPARK} **两条路都通**：元数据档下仍是 400（下推只读元数据的扫描没有
@@ -92,8 +90,8 @@ import org.springframework.stereotype.Service;
  * 逐列命中时先查它（§7.2）。这一条与「自动应用白名单」是一对：白名单决定
  * 「什么样的结论可以自动落」，抑制项决定「什么样的结论连提都不要提」。
  *
- * <p><b>仍然同步执行，不引入执行池。</b>{@code METADATA_ONLY} 是纯 CPU（解析 JSON），
- * 一次 catalog 扫描以毫秒到秒计；{@code SAMPLED} 变成有 I/O 的路径，但它的并发
+ * <p><b>仍然同步执行，不引入执行池。</b>Lance 元数据读取也受扫描范围与并发限制。
+ * {@code SAMPLED} 的并发
  * 由**两层**现成的闸门守住：本类的 catalog 级名额（{@code maxConcurrentScans}），
  * 以及读通道自己的 {@code MAX_CONCURRENT_PER_PRINCIPAL}（与预览共用，§5.4）。
  * 为此再引入本工程第一个生产线程池，换来的是「进程内并发闸门要自己实现」与
@@ -133,6 +131,7 @@ public class SensitivityScanService {
     private final SensitivitySampler sampler;
     private final SensitivityTagWriter tagWriter;
     private final SensitivityPropagationService propagation;
+    private final GovernanceSchemaService schemas;
     private final SensitiveTypeService typeService;
     private final SensitivitySettingsService settingsService;
     private final ExecutionClusterService clusters;
@@ -389,7 +388,7 @@ public class SensitivityScanService {
         int to = Math.min(from + size, total);
         List<ScanTableSpec> page = new ArrayList<>(Math.max(0, to - from));
         for (ResolvedTable table : tables.subList(from, to)) {
-            page.add(new ScanTableSpec(table.database(), table.table(), SchemaColumns.parse(table.schemaDoc())));
+            page.add(new ScanTableSpec(table.database(), table.table(), scanColumns(table)));
         }
         // catalog_format 一并下发：作业没有别的途径知道该用哪种 catalog 实现建会话，
         // 而猜错的症状不是报错，是「每张表都说不存在」——见 ScanJobSpec#format
@@ -791,13 +790,10 @@ public class SensitivityScanService {
 
         for (ResolvedTable candidate : tables) {
             tablesScanned++;
-            List<ScanColumn> columns = SchemaColumns.parse(candidate.schemaDoc());
+            List<ScanColumn> columns = scanColumns(candidate);
             if (columns.isEmpty()) {
-                // §6.1 的兜底：Lance 表根本不写 schema_doc，register 进来的外部表也可能还没刷新
-                // 元数据。这类表**跳过、不猜**，并单独计数——把它算成「已扫描、无敏感列」
-                // 会让覆盖率说「这张表已经看过了」，而其实一眼都没看过。
                 tablesFailed++;
-                log.info("sensitivity scan {} skipped {}.{}.{}: no parseable schema_doc",
+                log.info("sensitivity scan {} skipped {}.{}.{}: no readable schema",
                         scan.getId(), catalogName, candidate.database(), candidate.table());
                 continue;
             }
@@ -1109,7 +1105,7 @@ public class SensitivityScanService {
                 for (TableEntity entity : tableRepository.findAllByCatalogIdOrderByDatabaseIdAscNameAsc(catalogId)) {
                     resolved.add(new ResolvedTable(
                             databaseNames.getOrDefault(entity.getDatabaseId(), entity.getDatabaseId()),
-                            entity.getName(), entity.getSchemaDoc()));
+                            entity.getName(), entity));
                 }
                 return resolved;
             }
@@ -1118,7 +1114,7 @@ public class SensitivityScanService {
                 List<ResolvedTable> resolved = new ArrayList<>();
                 for (TableEntity entity : tableRepository.findAllByDatabaseIdOrderByNameAsc(databaseEntity.getId())) {
                     resolved.add(new ResolvedTable(databaseEntity.getName(), entity.getName(),
-                            entity.getSchemaDoc()));
+                            entity));
                 }
                 return resolved;
             }
@@ -1128,7 +1124,7 @@ public class SensitivityScanService {
                         .findByCatalogIdAndDatabaseIdAndName(catalogId, databaseEntity.getId(), table)
                         .orElseThrow(() -> ApiException.tableNotExist(table));
                 return List.of(new ResolvedTable(databaseEntity.getName(), entity.getName(),
-                        entity.getSchemaDoc()));
+                        entity));
             }
             default -> throw ApiException.badRequest("Unknown scope: " + scope);
         }
@@ -1339,8 +1335,19 @@ public class SensitivityScanService {
         return List.of();
     }
 
-    /** 一张待扫的表：库名 + 表名 + 元数据文档。 */
-    private record ResolvedTable(String database, String table, String schemaDoc) {
+    /** 隔离单表元数据读取失败，避免中断整个目录的扫描。 */
+    private List<ScanColumn> scanColumns(ResolvedTable table) {
+        try {
+            return schemas.scanColumns(table.entity());
+        } catch (RuntimeException error) {
+            // 未登记 manifest 或读取失败仅影响这一张表，不把存储异常中的位置和凭据写入日志。
+            log.warn("Cannot read schema for table {} ({})", table.entity().getId(),
+                    error.getClass().getSimpleName());
+            return List.of();
+        }
+    }
+
+    private record ResolvedTable(String database, String table, TableEntity entity) {
     }
 
     /** 一轮扫描的计数（与 {@code lakehouse_sensitivity_scan} 的四列一一对应）。 */

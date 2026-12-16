@@ -55,12 +55,8 @@
         <el-tab-pane label="数据预览" name="preview" />
         <el-tab-pane label="快照" name="snapshots" />
         <el-tab-pane label="文件列表" name="files" />
-        <!-- 敏感数据：本页唯一一个不靠 loadTable 结果做的页签。它的三份数据（逐列标签与覆盖率、
-             待人审条数、这张表的显式脱敏）全部来自 catalog 侧的管理 API，按三段名挂表，
-             与协议面无关；服务端识别 D1/D2 两层读的也是 `lakehouse_table.schema_doc`，
-             与 `metadata.json` 同源。Iceberg 的行过滤 / 列脱敏在 Spark 侧按 PolicyRelation
-             注入，本页没有策略编辑器（与「数据策略」页签在 Paimon 页的定位不同），
-             但「这列现在受不受保护」读得出来——读到的是服务端记的结论。 -->
+        <el-tab-pane label="数据质量" name="quality" />
+        <el-tab-pane label="数据策略" name="policy" />
         <el-tab-pane label="敏感数据" name="sensitivity" />
         <el-tab-pane label="存储优化" name="optimization" />
       </el-tabs>
@@ -392,6 +388,24 @@
             </ResourceState>
           </template>
 
+          <TableQualityPanel
+            v-else-if="tab === 'quality'"
+            :key="JSON.stringify([prefix, database, table, governanceRefresh])"
+            :catalog="prefix"
+            :database="database"
+            :table-name="table"
+          />
+
+          <TablePolicyPanel
+            v-else-if="tab === 'policy'"
+            :key="JSON.stringify([prefix, database, table, governanceRefresh])"
+            ref="policyPanel"
+            :catalog="prefix"
+            :database="database"
+            :table-name="table"
+            :columns="sensitivityColumns"
+          />
+
           <!------------------------------- 敏感数据 -------------------------------->
           <!-- 与 Paimon 表详情页**同一个组件**：两份数据来源、判据与口径完全一致，
                差别只在列骨架从哪来（那一页是 `schema.fields`，这里是 Iceberg 的
@@ -450,6 +464,8 @@ import SectionTitle from '@/components/SectionTitle.vue'
 import TablePager from '@/components/TablePager.vue'
 import TableOptimizationPanel from '@/components/TableOptimizationPanel.vue'
 import TablePreviewPanel from '@/components/TablePreviewPanel.vue'
+import TableQualityPanel from '@/components/TableQualityPanel.vue'
+import TablePolicyPanel from '@/components/TablePolicyPanel.vue'
 import TableSensitivityPanel from '@/components/TableSensitivityPanel.vue'
 import TimeText from '@/components/TimeText.vue'
 import TipNote from '@/components/TipNote.vue'
@@ -765,6 +781,9 @@ function loadOptimization() {
 }
 
 /** 敏感数据页签：同一套「攒请求 → 挂载后发」机制，理由与存储优化那处注释完全一致。 */
+const policyPanel = ref(null)
+watch(policyPanel, panel => panel?.load())
+
 const sensitivityPanel = ref(null)
 const sensitivityPending = ref(false)
 
@@ -848,7 +867,9 @@ function onTabChange(name) {
   if (name === 'preview') loadPreview()
 }
 
+const governanceRefresh = ref(0)
 function reloadAll() {
+  governanceRefresh.value++
   overview.load()
   loadedTabs.clear()
   // 刷新时把 id 与面板一起作废：数据可能已经换了快照，重新换一次 id 最省事
@@ -879,6 +900,13 @@ watch([prefix, database, table], () => {
   // 那条路径由 overview 回来后用户点刷新或切页签触发。
   if (tab.value === 'optimization') loadOptimization()
   if (tab.value === 'sensitivity') loadSensitivity()
+}, { immediate: true })
+
+watch(() => route.query.tab, requested => {
+  if (['policy', 'sensitivity', 'quality'].includes(requested)) {
+    tab.value = requested
+    onTabChange(requested)
+  }
 }, { immediate: true })
 </script>
 

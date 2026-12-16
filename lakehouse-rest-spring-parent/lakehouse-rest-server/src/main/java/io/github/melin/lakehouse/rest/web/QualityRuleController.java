@@ -9,11 +9,10 @@ import io.github.melin.lakehouse.rest.domain.repo.QualityRuleVersionRepository;
 import io.github.melin.lakehouse.rest.domain.repo.TableRepository;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos.Access;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos.ResourceType;
-import io.github.melin.lakehouse.rest.dto.TypeDtos;
 import io.github.melin.lakehouse.rest.service.AuthorizationService;
+import io.github.melin.lakehouse.rest.service.GovernanceSchemaService;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.Json;
-import io.github.melin.lakehouse.rest.support.PolicyExpressions.SchemaView;
 import io.github.melin.lakehouse.rest.support.QualityRuleContract;
 import io.github.melin.lakehouse.rest.support.QualityRuleContract.Action;
 import io.github.melin.lakehouse.rest.support.QualityRuleContract.Dimension;
@@ -36,6 +35,7 @@ public class QualityRuleController {
     private final QualityRuleVersionRepository versions;
     private final AuthorizationService authorization;
     private final Clock clock;
+    private final GovernanceSchemaService schemas;
 
     public record Publication(String tableId, String name, Integer baseVersion, Dimension dimension,
                               Action action, String severity, String column, Map<String, Object> expression,
@@ -116,12 +116,12 @@ public class QualityRuleController {
         }
     }
 
-    private static Definition definition(TableEntity table, Publication request) {
+    private Definition definition(TableEntity table, Publication request) {
         if (request.action() == null || request.severity() == null
                 || !List.of("ERROR", "WARN", "INFO").contains(request.severity())) {
             throw ApiException.badRequest("Quality rule action and severity are required");
         }
-        var schema = SchemaView.of(Json.read(table.getSchemaDoc(), TypeDtos.Schema.class));
+        var schema = schemas.resolve(table);
         return new Definition(request.dimension(), request.action(), request.severity(), request.column(),
                 QualityRuleContract.predicate(request.dimension(), request.column(), request.expression(), schema),
                 !Boolean.FALSE.equals(request.enabled()));

@@ -34,8 +34,18 @@
 - **WHEN** 删除带标签和识别发现的表
 - **THEN** 移除对应标签及发现。
 
+### Requirement: 多格式元数据扫描和标签迁移
+
+系统 SHALL 在原生 Lance 表没有本地 schema 时从最新 manifest 读取顶层列，并在跨库改名时迁移列标签。
+
+#### Scenario: 进程内元数据扫描读取不到 Lance manifest 或 manifest 损坏
+
+- **WHEN** 进程内元数据扫描读取不到 Lance manifest 或 manifest 损坏
+- **THEN** 该表计入 tablesFailed，其他表可继续扫描。
+
 ## 依据
 
 - [技术文档](../../../docs/sensitive-data-design.md)
 - 实现 · [SensitivityScanService](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivityScanService.java)、[SensitivityDecisionService](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivityDecisionService.java)、[SensitivityLifecycleListener](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivityLifecycleListener.java)
 - 回归 · [SensitivityApiTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SensitivityApiTests.java)、[SensitivityLifecycleTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SensitivityLifecycleTests.java)、[SensitivityScheduleApiTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SensitivityScheduleApiTests.java)
+- 多格式回归 · [MultiFormatGovernanceTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/MultiFormatGovernanceTests.java)

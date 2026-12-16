@@ -14,9 +14,8 @@ export const previewApi = {
   /**
    * 按名字换内部 id。
    *
-   * <p>只有一处需要它：Iceberg 表详情页按名字加载表（`LoadTableResult` 里没有内部 id），
-   * 而上面两条端点按 id 寻址。拿到 id 之后，两种格式的预览走的是**同一套**请求，
-   * 组件里没有任何格式分支。
+   * <p>Iceberg 数据预览及 Iceberg、Lance 质量历史需要用内部 ID 定位表。
+   * 此接口只做名称解析，仍需表级 SELECT 权限。
    *
    * @param {string} prefix catalog 的 prefix
    * @param {string} database 库名（多级 namespace 是点号拼接的显示名）

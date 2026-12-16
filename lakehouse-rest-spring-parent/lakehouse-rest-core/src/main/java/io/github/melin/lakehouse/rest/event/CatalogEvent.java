@@ -51,6 +51,23 @@ public record CatalogEvent(
     public static final String TARGET_ROLE = "ROLE";
     public static final String TARGET_JOB = "JOB";
 
+    /** Lance 的库名、表名均可包含点号。保留事件中明确给出的边界，避免误操作同名前缀的表。 */
+    public record TableName(String catalog, String database, String table) {}
+
+    public TableName tableName(boolean previous) {
+        Object raw = previous ? attributes.get("from") : target;
+        if (!(raw instanceof String name) || catalog == null || catalog.isBlank()) {
+            return null;
+        }
+        Object database = attributes.get(previous ? "fromDatabase" : "database");
+        int split = database instanceof String db && name.startsWith(db + ".")
+                ? db.length() : name.lastIndexOf('.');
+        if (split <= 0 || split == name.length() - 1) {
+            return null;
+        }
+        return new TableName(catalog, name.substring(0, split), name.substring(split + 1));
+    }
+
     public CatalogEvent {
         attributes = attributes == null ? Map.of() : dropNullValues(attributes);
     }

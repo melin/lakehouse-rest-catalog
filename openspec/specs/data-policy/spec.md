@@ -38,8 +38,18 @@
 - **WHEN** 用户过滤一个已脱敏的列
 - **THEN** 查询按脱敏后的值匹配，策略本身仍可读取该列原值。
 
+### Requirement: 按格式校验策略并跟随表身份
+
+系统 SHALL 在发布策略时识别 Paimon、Iceberg 和原生 Lance 的顶层列及非空约束，并在表跨库改名时迁移策略。
+
+#### Scenario: 用户对 Iceberg required 列或 Lance 非空列配置置空脱敏
+
+- **WHEN** 用户对 Iceberg required 列或 Lance 非空列配置置空脱敏
+- **THEN** 拒绝发布，已发布的合法策略在跨库改名后仍可按新名称读取，删除或注销后同名新表不继承该策略。
+
 ## 依据
 
 - [技术文档](../../../docs/row-filter-column-mask-design.md)
 - 实现 · [DataPolicyService](../../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/DataPolicyService.java)、[TagMaskBindingService](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/TagMaskBindingService.java)、[PolicyInjectionRule](../../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/policy/PolicyInjectionRule.scala)、[TagMaskExpander](../../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/TagMaskExpander.java)
 - 回归 · [DataPolicyApiTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/DataPolicyApiTests.java)、[TagMaskBindingApiTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/TagMaskBindingApiTests.java)、[PolicySparkTests](../../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/PolicySparkTests.scala)
+- 多格式回归 · [MultiFormatGovernanceTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/MultiFormatGovernanceTests.java)

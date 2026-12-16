@@ -2,6 +2,8 @@
 
 > 现行规范与回归测试见 [数据质量](../openspec/specs/data-quality/spec.md)。
 
+> Paimon、Iceberg 和原生 Lance 均可通过管理 API 发布规则、申请普通批次运行并幂等回写结果。Iceberg 和 Lance 表详情提供运行历史与详情。控制台巡检申请（`profile=true`）仅开放给 Paimon 固定快照。
+
 > 当前范围包括完整性、有效性、FLAG、DROP、运行快照与幂等回写。自动巡检限定已配置派发的 Paimon 固定快照。其余维度、动作和页面按目标设计阅读。
 
 > 外部参照：[Databricks Data Quality Management](https://www.databricks.com/discover/pages/data-quality-management)

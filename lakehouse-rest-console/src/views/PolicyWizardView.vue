@@ -274,10 +274,14 @@
       <!-- ============ 右栏：覆盖面说明 ============ -->
       <div class="pc-wizard-rail">
         <PanelCard title="这份策略能挡住什么" class="pc-gap">
-          <ul class="pc-wizard-impact">
+          <p v-if="format === LANCE" class="pc-wizard-note">
+            原生 Lance 支持发布策略，受保护表的存储凭据请求会受限。控制台未提供数据预览。
+            Spark 读取时是否执行策略需在对应连接器上验证，直接读取文件不受策略约束。
+          </p>
+          <ul v-else class="pc-wizard-impact">
             <li>
               <span>Spark 读写</span>
-              <span class="pc-ok">按策略返回（本方案覆盖）</span>
+              <span class="pc-ok">需启用策略扩展并验证连接器</span>
             </li>
             <li>
               <span>控制台数据预览</span>
@@ -297,8 +301,7 @@
             </li>
           </ul>
           <p class="pc-dim pc-wizard-note">
-            前三条是控制台自己收的口子——它们都不经过 Spark 计划，注入再正确也管不到；
-            最后一行是强制等级 L0 的边界（见总览页说明）。
+            策略发布后，请使用受限账号在实际查询引擎验证返回的行和列。
           </p>
         </PanelCard>
         <PanelCard title="就绪检查">
@@ -320,6 +323,10 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
+import { catalogFormatOf, governanceTableRoute, ICEBERG, LANCE } from '@/utils/catalogFormat.js'
+import { icebergApi, collectPages, listAllNamespaces, namespaceLabel, namespaceLevels } from '@/api/iceberg.js'
+import { collectLancePages } from '@/utils/lancePages.js'
+import { lanceApi, lanceId, lanceNameOf } from '@/api/lance.js'
 import { catalogApi } from '@/api/catalog.js'
 import { managementApi } from '@/api/management.js'
 import { policyApi } from '@/api/policy.js'
@@ -354,7 +361,10 @@ const router = useRouter()
 
 const target = reactive({ catalog: '', database: '', table: '' })
 
-const catalogs = ref([])
+const catalogRows = ref([])
+const catalogs = computed(() => catalogRows.value.map(item => item.name))
+const selected = computed(() => catalogRows.value.find(item => item.name === target.catalog))
+const format = computed(() => catalogFormatOf(selected.value))
 const databases = ref([])
 const tables = ref([])
 const catalogLoading = ref(false)
@@ -365,7 +375,7 @@ async function loadCatalogs() {
   catalogLoading.value = true
   try {
     const payload = await managementApi.listCatalogs({ page: 1, pageSize: 500 })
-    catalogs.value = (payload.catalogs || []).map((item) => item.name)
+    catalogRows.value = payload.catalogs || []
   } catch (cause) {
     notifyError(cause)
   } finally {
@@ -375,65 +385,100 @@ async function loadCatalogs() {
 
 loadCatalogs()
 
-watch(() => target.catalog, async (prefix) => {
+async function databaseNames(prefix) {
+  if (format.value === ICEBERG) return (await listAllNamespaces(prefix, { pageSize: 100 })).map(namespaceLabel)
+  if (format.value === LANCE) {
+    const names = await collectLancePages(query => lanceApi.listNamespaces(prefix, query), 'namespaces')
+    return names.map(lanceNameOf)
+  }
+  const payload = await catalogApi.listDatabases(prefix, { page: 1, pageSize: 2000 })
+  return (payload.databases || []).map(item => typeof item === 'string' ? item : item.name)
+}
+
+async function tableNames(prefix, database) {
+  if (format.value === ICEBERG) {
+    const levels = namespaceLevels(database)
+    const page = await collectPages(query => icebergApi.listTables(prefix, levels, query), 'identifiers', { pageSize: 100 })
+    return page.items.map(item => item.name)
+  }
+  if (format.value === LANCE) {
+    const id = lanceId(prefix, database)
+    const names = await collectLancePages(query => lanceApi.listTables(id, query), 'tables')
+    return names.map(lanceNameOf)
+  }
+  const payload = await catalogApi.listTables(prefix, database, { page: 1, pageSize: 2000 })
+  return (payload.tables || []).map(item => typeof item === 'string' ? item : item.name)
+}
+
+async function columnFields(prefix, database, table) {
+  if (format.value === ICEBERG) {
+    const { metadata } = await icebergApi.loadTable(prefix, namespaceLevels(database), table)
+    return metadata.schemas?.find(schema => schema['schema-id'] === metadata['current-schema-id'])?.fields
+  }
+  const detail = format.value === LANCE
+    ? await lanceApi.describeTable(lanceId(prefix, database, table), { detailed: true })
+    : await catalogApi.getTable(prefix, database, table)
+  return detail?.schema?.fields
+}
+
+watch(() => target.catalog, async (prefix, _, onCleanup) => {
+  let active = true
+  onCleanup(() => { active = false })
   databases.value = []
   tables.value = []
   target.database = ''
   target.table = ''
+  databaseLoading.value = !!prefix
   if (!prefix) return
-  databaseLoading.value = true
   try {
-    const payload = await catalogApi.listDatabases(prefix, { page: 1, pageSize: 2000 })
-    databases.value = (payload.databases || []).map((item) =>
-      typeof item === 'string' ? item : item.name)
+    const names = await databaseNames(prefix)
+    if (active) databases.value = names
   } catch (cause) {
-    notifyError(cause)
+    if (active) notifyError(cause)
   } finally {
-    databaseLoading.value = false
+    if (active) databaseLoading.value = false
   }
 })
 
-watch(() => target.database, async (database) => {
+watch(() => target.database, async (database, _, onCleanup) => {
+  let active = true
+  onCleanup(() => { active = false })
   tables.value = []
   target.table = ''
+  tableLoading.value = !!database
   if (!database || !target.catalog) return
-  tableLoading.value = true
   try {
-    const payload = await catalogApi.listTables(target.catalog, database, { page: 1, pageSize: 2000 })
-    tables.value = (payload.tables || []).map((item) =>
-      typeof item === 'string' ? item : item.name)
+    const names = await tableNames(target.catalog, database)
+    if (active) tables.value = names
   } catch (cause) {
-    notifyError(cause)
+    if (active) notifyError(cause)
   } finally {
-    tableLoading.value = false
+    if (active) tableLoading.value = false
   }
 })
 
-// ------------------------------------------------------------------ schema 与既有策略
-
 const columns = ref([])
-/** 表上已有的策略（有 = 不让在这里新建）。`detail.table` 区分「有策略」与 204。 */
 const existing = ref(null)
-
-watch(() => [target.catalog, target.database, target.table], async ([prefix, database, table]) => {
+watch(() => [target.catalog, target.database, target.table], async ([prefix, database, table], _, onCleanup) => {
+  let active = true
+  onCleanup(() => { active = false })
   columns.value = []
   existing.value = null
+  draft.conditions = []
+  draft.masks = []
+  draft.hiddenColumns = []
   if (!prefix || !database || !table) return
   try {
-    const detail = await catalogApi.getTable(prefix, database, table)
-    columns.value = (detail?.schema?.fields || []).map((field) => ({
-      name: field.name,
-      type: field.type,
-    }))
+    const [fields, policy] = await Promise.all([
+      columnFields(prefix, database, table),
+      policyApi.get(prefix, database, table),
+    ])
+    if (!active) return
+    existing.value = policy?.table ? policy : null
+    if (!fields?.length) throw new Error('当前表缺少可用列定义，请先检查表元数据。')
+    columns.value = fields.map(field => ({ name: field.name, type: field.type?.type ?? field.type }))
   } catch (cause) {
-    notifyError(cause)
-    return
-  }
-  try {
-    const policy = await policyApi.get(prefix, database, table)
-    existing.value = policy && policy.table ? policy : null
-  } catch (cause) {
-    notifyError(cause)
+    if (active) notifyError(cause)
   }
 })
 
@@ -484,16 +529,8 @@ async function publish() {
       exemptPrincipals: draft.exemptPrincipals,
       subjects: subjectMode.value === 'list' ? draft.subjects : [],
     })
-    notifySuccess(`策略已发布（v${saved?.version ?? '?'}），新查询 60 秒内生效`)
-    router.push({
-      name: 'table',
-      params: {
-        prefix: target.catalog,
-        database: target.database,
-        table: target.table,
-      },
-      query: { tab: 'policy' },
-    })
+    notifySuccess(`策略已发布（v${saved?.version ?? '?'}），请在查询引擎验证生效情况`)
+    goDetail()
   } catch (cause) {
     // 409 在这里不该出现（新建不带 baseVersion，表上确认过没策略）；
     // 若真出现，多半是并发建策略——服务端的报错会指名说明
@@ -504,15 +541,7 @@ async function publish() {
 }
 
 function goDetail() {
-  router.push({
-    name: 'table',
-    params: {
-      prefix: target.catalog,
-      database: target.database,
-      table: target.table,
-    },
-    query: { tab: 'policy' },
-  })
+  router.push(governanceTableRoute(selected.value, target.database, target.table, 'policy'))
 }
 </script>
 

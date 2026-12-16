@@ -381,7 +381,7 @@ confidence = clamp( 0.35·s_name + 0.10·s_type + 0.40·s_value + 0.10·s_dict +
 | 审计 | 服务端一条链 | 服务端「提交」+ 作业侧「实读」两条链，必须对齐，否则「谁读了明文」答不上来 |
 | 前置依赖 | 无 | 该 catalog 已配 `catalogs/{c}/execution-cluster`（复用与表优化任务同一份配置，**不引入第二套集群配置**） |
 | 失败表现 | 扫描线程异常 → 直接 `FAILED` + `error_message` | 要回读 Spark 历史取错误，`error_message` 的形状和 A 不一样 |
-| 格式覆盖 | 三格式都有 `PreviewTable` 实现 | 依赖 Spark 侧三格式 connector，Lance 要确认版本（§6.2 同一条差异） |
+| 格式覆盖 | Paimon 和 Iceberg 提供预览，原生 Lance 仅支持元数据识别 | 依赖 Spark 侧三格式 connector，Lance 要确认版本（§6.2 同一条差异） |
 
 **默认 A，理由是它不新增读路径**：`METADATA_ONLY` 恒走 A（纯元数据读，下推没有任何收益，反而多一次作业调度开销）。只有 `SAMPLED` + 范围 ≥ 整个 catalog 时才值得切 B。
 
@@ -552,19 +552,19 @@ confidence = clamp( 0.35·s_name + 0.10·s_type + 0.40·s_value + 0.10·s_dict +
 
 ## 6. 三格式支持（Paimon / Iceberg / Lance）
 
-### 6.1 元数据层：天然统一
+### 6.1 元数据层的列来源
 
-D1 / D2 只读 `lakehouse_table.schema_doc`（当前 schema 的 JSON 文档）里的列名、类型、注释——**与表格式无关**。Paimon、Iceberg 共用 `table_type` 标记，Lance 表同在这张实体里（`table_version` / `properties_json` 是 Lance 专属列）。
+D1 / D2 从 Paimon、Iceberg 的 `schema_doc` 读取列名、类型和注释。原生 Lance 表没有本地 schema 时，服务端按需校验存储位置并读取最新 manifest 的顶层列名和类型，不持久化副本。进程内扫描遇到缺失或损坏的 manifest 时计入 `tablesFailed`，继续扫描其余表。
 
-**兜底**：若某张 Lance 表 `schema_doc` 未落 schema（例如 register 进来的外部表还没刷新过元数据），扫描跳过该表并在 finding 里标 `METADATA_MISSING`，**不猜**。控制台的「覆盖率」把这类表单独计数，而不是算成「已扫描、无敏感列」。
+跨库改名后标签随表迁移，注销后同名重建不会继承原标签。覆盖率按列去重，无敏感等级的标签只计入分类列数。汇总分母仍依赖本地 schema，不能据此推断 Lance 全表覆盖率。
 
 ### 6.2 数据层：能力差异要显式降级，不要假装一样
 
 | 能力 | Paimon | Iceberg | Lance |
 |---|---|---|---|
 | `TABLESAMPLE (n PERCENT)` | 支持 | 支持 | **不支持** |
-| `LIMIT` 取头 N 行 | 支持 | 支持 | 支持 |
-| 列裁剪 | 支持 | 支持 | 支持 |
+| `LIMIT` 取头 N 行 | 支持 | 支持 | 未接入 |
+| 列裁剪 | 支持 | 支持 | 未接入 |
 
 采样策略：**当前实现恒为 `HEAD`**——采样读走数据预览那条只读通道（`SensitivitySampler` → `TablePreviewService#sample`），它按文件顺序读前 N 行，没有抽样算子，因此 finding 上的 `sampling_mode` 一律记 `HEAD`，不编一个更聪明的模式名。**头部数据偏斜是真实风险**（按时间分区的表头部全是最新一天），所以这一列必须落库、必须能在人审时看见。
 

@@ -25,7 +25,6 @@ import io.github.melin.lakehouse.rest.dto.DataPolicyDtos.ResolveResult;
 import io.github.melin.lakehouse.rest.dto.DataPolicyDtos.ResolvedPolicy;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos.Access;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos.ResourceType;
-import io.github.melin.lakehouse.rest.dto.TypeDtos;
 import io.github.melin.lakehouse.rest.event.CatalogEvent;
 import io.github.melin.lakehouse.rest.event.CatalogEventPublisher;
 import io.github.melin.lakehouse.rest.event.CatalogEventType;
@@ -101,6 +100,7 @@ public class DataPolicyService {
      * {@link #policyForPrincipal}，以及文件下载 / 分区列举的收口判据。
      */
     private final TagMaskExpander tagExpander;
+    private final GovernanceSchemaService schemas;
 
     // ------------------------------------------------------------------ 管理面：读
 
@@ -172,9 +172,7 @@ public class DataPolicyService {
             throw ApiException.badRequest("request body must not be empty");
         }
         TableEntity table = requireTableExists(catalogName, databaseName, tableName);
-        PolicyExpressions.SchemaView schema = PolicyExpressions.SchemaView.of(
-                Json.read(table.getSchemaDoc() == null ? "{}" : table.getSchemaDoc(),
-                        TypeDtos.Schema.class));
+        PolicyExpressions.SchemaView schema = schemas.resolve(table);
 
         // ---- 先解析校验，全部通过才碰存储
         PolicyExpressions.ValidatedRowFilter rowFilter = request.rowFilter() == null

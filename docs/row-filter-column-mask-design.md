@@ -2,6 +2,8 @@
 
 > 现行规范与回归测试见 [行过滤与列脱敏](../openspec/specs/data-policy/spec.md)。
 
+> 控制台可为 Paimon、Iceberg 和原生 Lance 表配置策略。发布时按当前顶层字段校验，非空列拒绝置空。原生 Lance 从最新 manifest 取列，跨库改名前按原表策略检查取票请求。配置成功仅表示目录已接受策略，Lance 引擎读路径的强制执行尚未验收。
+
 服务端校验策略表达式并解析表策略和列标签。启用 Spark 扩展时，策略行过滤读取原值，用户查询条件读取脱敏后的值。各连接器的执行范围需分别验证。
 
 > 关联文档：[`authorization.md`](authorization.md)（12 项 access 与判权链）、  

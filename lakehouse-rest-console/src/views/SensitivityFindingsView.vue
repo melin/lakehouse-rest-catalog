@@ -268,7 +268,7 @@
               >
                 {{ row.columnRef }}
               </RouterLink>
-              <!-- 拿不到格式（catalog 列表未到或已删除）或 Lance 表：照实显示成文本。
+              <!-- 拿不到格式（catalog 列表未到或已删除）：照实显示成文本。
                    画一个点了 404 的链接，比「不可点」更容易被误当成故障 -->
               <span v-else class="pc-mono pc-dim">{{ row.columnRef }}</span>
             </template>
@@ -459,7 +459,7 @@ import TipNote from '@/components/TipNote.vue'
 import { sensitivityApi } from '@/api/sensitivity.js'
 import { onConsoleRefresh, useRemotePaging } from '@/composables/index.js'
 import { session } from '@/store/session.js'
-import { ICEBERG, PAIMON, catalogFormatOf } from '@/utils/catalogFormat.js'
+import { governanceTableRoute } from '@/utils/catalogFormat.js'
 
 /**
  * 识别结果审核（人审队列的读侧，mockup `#findings`）。
@@ -498,28 +498,8 @@ const catalogName = ref(String(route.query.catalog || '') || session.state.selec
  * 「列引用」跳哪一页表详情：**三个协议面各有自己的表详情路由**。
  *
  * <p>不能一律用 `name: 'table'`——那一条是 Paimon 面的路径（`/tables/:prefix/:database/:table`），
- * 它的数据全部来自 `/databases/**` 那套端点；一张 Iceberg 表的库表名喂进去只会得到
- * 404，而界面上表现为「这条 finding 的链接坏了」，看不出是路由选错了。
- *
- * <p>判据取自 catalog 列表（`catalogFormat` 只在这一份数据里，见 `session.catalogByName`）。
- * 列表可能还没到（深链接直接进来），此时 `catalogFormatOf(null)` 回落 `PAIMON`——
- * 与服务端 `CatalogFormat.of()` 同一个方向，也是本特性引入前的默认行为。
- *
- * <p>**Lance 表没有表详情页**，这里给 `null`，模板据此把列引用显示成不可点的文本
- * （不是坏链接）。也能兜住「catalog 列表里查不到这个名字」的情况：拿不到格式就不宣称
- * 自己有跳转能力，比猜一个格式、跳过去 404 好。
- */
-function tableRouteFor(row) {
-  const catalog = session.catalogByName(row.catalog)
-  if (!catalog) return null
-  const format = catalogFormatOf(catalog)
-  if (format === PAIMON) {
-    return { name: 'table', params: { prefix: row.catalog, database: row.database, table: row.table }, query: { tab: 'sensitivity' } }
-  }
-  if (format === ICEBERG) {
-    return { name: 'icebergTable', params: { prefix: row.catalog, database: row.database, table: row.table }, query: { tab: 'sensitivity' } }
-  }
-  return null
+ * 它的数据全部来自 `/databasesfunction tableRouteFor(row) {
+  return governanceTableRoute(session.catalogByName(row.catalog), row.database, row.table, 'sensitivity')
 }
 
 const filters = reactive({ state: '', type: '', table: '' })

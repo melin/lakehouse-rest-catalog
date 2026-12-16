@@ -12,7 +12,7 @@
  * 没有 `set`、没有 `update`，编辑表单也不给入口。这里连一个可写的界面都用不上，
  * 少一个让人误以为能改的地方。
  *
- * <p>`format` 的取值只有两个，服务端的 `CatalogFormat` 是唯一权威：
+ * <p>`format` 的取值有三个，服务端的 `CatalogFormat` 是唯一权威：
  * `GET /api/console/v1/meta` 的 `enums.catalogFormats` 会把它下发过来，
  * 前端不另抄一份名单（抄了就会漂移）。本模块的 `CATALOG_FORMATS` 只是
  * **读不到元数据时**的兜底，与服务端枚举逐字一致，由
@@ -160,4 +160,14 @@ export function isLanceCatalog(value) {
  */
 export function isPaimonCatalog(value) {
   return catalogFormatOf(value) === PAIMON
+}
+
+/** 治理页跳往协议对应的表详情，Lance 路由参数为 namespace。 */
+export function governanceTableRoute(catalog, database, table, tab) {
+  if (!catalog) return null
+  const prefix = catalog.name
+  const format = catalogFormatOf(catalog)
+  const query = { tab }
+  if (format === LANCE) return { name: 'lanceTable', params: { prefix, namespace: database, table }, query }
+  return { name: format === ICEBERG ? 'icebergTable' : 'table', params: { prefix, database, table }, query }
 }

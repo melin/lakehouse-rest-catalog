@@ -34,6 +34,21 @@ public final class LanceJsonArrow {
     /** 顶层只有一个 {@code fields} 键；schema 级 metadata 我们不从 manifest 里取（它是 bytes map）。 */
     public static Map<String, Object> schema(Manifest manifest) {
         Map<Integer, List<Field>> children = new LinkedHashMap<>();
+        List<Field> roots = splitFields(manifest, children);
+        Map<String, Object> schema = new LinkedHashMap<>();
+        List<Object> jsonFields = new ArrayList<>();
+        for (Field root : roots) {
+            jsonFields.add(jsonField(root, children));
+        }
+        schema.put("fields", jsonFields);
+        return schema;
+    }
+
+    public static List<Field> roots(Manifest manifest) {
+        return splitFields(manifest, new LinkedHashMap<>());
+    }
+
+    private static List<Field> splitFields(Manifest manifest, Map<Integer, List<Field>> children) {
         List<Field> roots = new ArrayList<>();
         Set<Integer> ids = new HashSet<>();
         for (Field field : manifest.fields()) {
@@ -47,13 +62,7 @@ public final class LanceJsonArrow {
                 children.computeIfAbsent(field.parentId(), key -> new ArrayList<>()).add(field);
             }
         }
-        Map<String, Object> schema = new LinkedHashMap<>();
-        List<Object> jsonFields = new ArrayList<>();
-        for (Field root : roots) {
-            jsonFields.add(jsonField(root, children));
-        }
-        schema.put("fields", jsonFields);
-        return schema;
+        return roots;
     }
 
     /**
@@ -69,7 +78,7 @@ public final class LanceJsonArrow {
      * 就说明它不是父引用**。这条判据对两套约定都成立，也顺带容忍了父节点被删过的坏数据。
      */
     private static boolean parentIdIsRoot(Field field, Set<Integer> ids) {
-        return field.parentId() <= 0 || !ids.contains(field.parentId());
+        return field.parentId() < 0 || !ids.contains(field.parentId());
     }
 
     private static Map<String, Object> jsonField(Field field, Map<Integer, List<Field>> children) {

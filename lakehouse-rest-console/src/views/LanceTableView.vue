@@ -58,6 +58,9 @@
         <el-tab-pane label="标签" name="tags" />
         <el-tab-pane label="文件列表" name="files" />
         <el-tab-pane label="血缘" name="lineage" />
+        <el-tab-pane label="数据质量" name="quality" />
+        <el-tab-pane label="数据策略" name="policy" />
+        <el-tab-pane label="敏感数据" name="sensitivity" />
         <el-tab-pane label="存储优化" name="optimization" />
       </el-tabs>
 
@@ -388,6 +391,48 @@
             </template>
           </template>
 
+          <TableQualityPanel
+            v-else-if="tab === 'quality'"
+            :key="JSON.stringify([prefix, namespace, table, governanceRefresh])"
+            :catalog="prefix"
+            :database="namespace"
+            :table-name="table"
+          />
+
+          <template v-else-if="isGovernanceTab">
+            <ResourceState :loading="detailed.loading" :error="detailed.error" />
+            <template v-if="!detailed.loading && !detailed.error">
+              <el-alert
+                v-if="!governanceColumns.length"
+                type="warning" :closable="false" show-icon
+                :title="detailed.notice || '无法读取当前版本的列定义，请检查 manifest 后刷新。'"
+              />
+              <template v-else>
+                <TipAlert type="info" title="当前列定义来自 Lance manifest" class="pc-hint">
+                  当前版本 {{ detailed.data.version }}。请在查询引擎中验证策略是否生效。直接读取存储文件不受引擎策略约束。
+                </TipAlert>
+                <TablePolicyPanel
+                  v-if="tab === 'policy'"
+                  :key="fullId + ':policy'"
+                  ref="policyPanel"
+                  :catalog="prefix"
+                  :database="namespace"
+                  :table-name="table"
+                  :columns="governanceColumns"
+                />
+                <TableSensitivityPanel
+                  v-else
+                  :key="fullId + ':sensitivity'"
+                  ref="sensitivityPanel"
+                  :catalog="prefix"
+                  :database="namespace"
+                  :table-name="table"
+                  :columns="governanceColumns"
+                />
+              </template>
+            </template>
+          </template>
+
           <!------------------------------- 存储优化 -------------------------------->
           <!-- 与 Paimon / Iceberg 两个详情页**同一个组件**：动作名与执行流程三种格式一致，
                差别只在参数键与指标口径，而那两样都在 utils/optimization.js 与执行侧。
@@ -430,6 +475,9 @@ import PageHeader from '@/components/PageHeader.vue'
 import PanelCard from '@/components/PanelCard.vue'
 import ResourceState from '@/components/ResourceState.vue'
 import SectionTitle from '@/components/SectionTitle.vue'
+import TableQualityPanel from '@/components/TableQualityPanel.vue'
+import TablePolicyPanel from '@/components/TablePolicyPanel.vue'
+import TableSensitivityPanel from '@/components/TableSensitivityPanel.vue'
 import TableOptimizationPanel from '@/components/TableOptimizationPanel.vue'
 import TablePager from '@/components/TablePager.vue'
 import TimeText from '@/components/TimeText.vue'
@@ -508,7 +556,7 @@ const overview = useResource(async () => {
 
 const described = computed(() => overview.data.value || null)
 
-/** 详细元数据（读 manifest）：只在用户点了按钮之后才取。 */
+/** 详细元数据（读 manifest）：查看列治理页签或点击详细元数据按钮时才取。 */
 const detailed = ref({ loading: false, data: null, notice: '', error: '' })
 
 /**
@@ -533,18 +581,33 @@ const stateLabel = computed(() => {
  * `code 19`），因此这里不当错误展示，而是把那句话写进提示里——用户看到的应该是
  * 「这张表还没有数据集」，不是「读取失败」。
  */
+const isGovernanceTab = computed(() => tab.value === 'policy' || tab.value === 'sensitivity')
+const governanceColumns = computed(() => (detailed.value.data?.schema?.fields || []).map(field => ({
+  name: field.name,
+  type: field.type?.type ?? String(field.type),
+})))
+const policyPanel = ref(null)
+const sensitivityPanel = ref(null)
+watch(policyPanel, panel => panel?.load())
+watch(sensitivityPanel, panel => panel?.load())
+watch([tab, fullId, lanceCatalog], () => {
+  if (isGovernanceTab.value && lanceCatalog.value) loadDetailed()
+}, { flush: 'post' })
+
 async function loadDetailed() {
   detailed.value = { loading: true, data: null, notice: '', error: '' }
+  // 每次请求只更新自己的对象，切表或刷新后旧响应不能覆盖新表的列。
+  const current = detailed.value
   try {
-    detailed.value.data = await lanceApi.describeTable(fullId.value, { detailed: true })
+    current.data = await lanceApi.describeTable(fullId.value, { detailed: true })
   } catch (cause) {
     if (cause?.payload?.code === 19) {
-      detailed.value.notice = '这张表只有登记、还没有数据集：先由客户端写入数据，详细元数据才有内容。'
+      current.notice = '这张表只有登记、还没有数据集：先由客户端写入数据，详细元数据才有内容。'
     } else {
-      detailed.value.error = describeError(cause)
+      current.error = describeError(cause)
     }
   } finally {
-    detailed.value.loading = false
+    current.loading = false
   }
 }
 
@@ -739,11 +802,14 @@ function onTabChange(name) {
   if (name === 'optimization') loadOptimization()
 }
 
+const governanceRefresh = ref(0)
 function reloadAll() {
+  governanceRefresh.value++
   overview.load()
   loadedTabs.clear()
   // 详细元数据与版本都可能已经换了（客户端刚提交过），一起作废
   detailed.value = { loading: false, data: null, notice: '', error: '' }
+  if (isGovernanceTab.value) loadDetailed()
   onTabChange(tab.value)
   if (tab.value === 'files') loadFiles()
 }
@@ -765,6 +831,13 @@ watch([prefix, namespace, table], () => {
   // 换表后策略与历史必须重拉。面板按 props 自己拼请求，不依赖 overview，
   // 因此可以立刻发；文件页签则要等新的 location（它按 location 算根目录）
   if (tab.value === 'optimization') loadOptimization()
+}, { immediate: true })
+
+watch(() => route.query.tab, requested => {
+  if (['policy', 'sensitivity', 'quality'].includes(requested)) {
+    tab.value = requested
+    onTabChange(requested)
+  }
 }, { immediate: true })
 </script>
 

@@ -259,7 +259,7 @@ public class LanceTableService {
         table.markCreated(RequestContext.auditPrincipal(), RequestContext.now());
         tableRepository.save(table);
         events.publish(CatalogEventType.TABLE_CREATED, parsee.catalog(), CatalogEvent.TARGET_TABLE,
-                table.getName(), Map.of("format", "LANCE", "operation", "declare"));
+                parsee.schema() + "." + table.getName(), Map.of("format", "LANCE", "database", parsee.schema(), "operation", "declare"));
         return ref(parsee, table, sep(delimiter), catalog, vendCredentials);
     }
 
@@ -308,7 +308,7 @@ public class LanceTableService {
         table.setManagedVersioning(LanceVersionService.managedVersioningOf(request.properties()));
         tableRepository.save(table);
         events.publish(CatalogEventType.TABLE_REGISTERED, parsee.catalog(), CatalogEvent.TARGET_TABLE,
-                table.getName(), Map.of("format", "LANCE"));
+                parsee.schema() + "." + table.getName(), Map.of("format", "LANCE", "database", parsee.schema()));
         return ref(parsee, table, sep(delimiter), catalog, vendCredentials);
     }
 
@@ -333,7 +333,7 @@ public class LanceTableService {
         versions.deleteVersionsOfTable(table.getId());
         tableRepository.delete(table);
         events.publish(CatalogEventType.TABLE_UNREGISTERED, parsee.catalog(), CatalogEvent.TARGET_TABLE,
-                table.getName(), Map.of("format", "LANCE"));
+                parsee.schema() + "." + table.getName(), Map.of("format", "LANCE", "database", parsee.schema()));
         return response;
     }
 
@@ -376,17 +376,18 @@ public class LanceTableService {
                     parsee.catalog() + sep(delimiter) + newSchema + sep(delimiter) + newName);
         }
         String oldName = table.getName();
+        // 先用原表身份检查保护和授权。发布改名事件后旧名已查不到策略。
+        var options = support.storageOptions(catalog, table.getId(), table.getPath(),
+                List.of(parsee.schema()), oldName, vendCredentials);
         table.setName(newName);
         table.setDatabaseId(targetDatabase.getId());
         table.touch(RequestContext.auditPrincipal(), RequestContext.now());
         tableRepository.save(table);
         events.publish(CatalogEventType.TABLE_RENAMED, parsee.catalog(), CatalogEvent.TARGET_TABLE,
-                newName, Map.of("format", "LANCE", "from", oldName));
+                newSchema + "." + newName, Map.of("format", "LANCE", "database", newSchema,
+                        "from", parsee.schema() + "." + oldName, "fromDatabase", parsee.schema()));
         return new LanceDtos.TableRef(parsee.catalog() + sep(delimiter) + newSchema + sep(delimiter) + newName,
-                table.getPath(), propertiesOf(table),
-                // 判权用**改名前的身份**：赋权挂在名字上，调用方手里那条授权就是旧名上的
-                support.storageOptions(catalog, table.getId(), table.getPath(),
-                        List.of(parsee.schema()), oldName, vendCredentials));
+                table.getPath(), propertiesOf(table), options);
     }
 
     // ------------------------------------------------------------------ 内部

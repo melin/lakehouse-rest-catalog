@@ -18,8 +18,7 @@ import org.springframework.stereotype.Component;
  *   <li><b>CREATE → 不做任何事</b>：继承与否完全由上面两条决定。</li>
  * </ul>
  *
- * <p><b>为什么挂在事件上而不是改协议面</b>：DROP / RENAME 的实现在 Paimon 与 Iceberg
- * 两个协议模块里，策略实体在 core——让协议模块反向感知策略，等于把「表生命周期」
+ * <p><b>为什么挂在事件上而不是改协议面</b>：DROP / RENAME 的实现在 各协议模块里，策略实体在 core——让协议模块反向感知策略，等于把「表生命周期」
  * 这个通用概念焊死在策略上。{@code CatalogEventListener} 是唯一一个两边都够得着的
  * 位置（{@code LineageEdgeCleanupListener} 的先例）。
  *
@@ -70,7 +69,7 @@ public class DataPolicyLifecycleListener implements CatalogEventListener {
     }
 
     private void dropPolicy(CatalogEvent event) {
-        NameParts parts = parts(event);
+        var parts = event.tableName(false);
         if (parts != null) {
             policyService.onTableDropped(parts.catalog(), parts.database(), parts.table());
         }
@@ -78,14 +77,14 @@ public class DataPolicyLifecycleListener implements CatalogEventListener {
 
     /**
      * RENAME 事件：{@code target} 是<b>新</b>全名，{@code from} 属性是旧名
-     * （两个协议面的发布点都带这个属性）。{@code from} 与 {@code target} 同形——
+     * （各协议面的发布点都带这个属性）。{@code from} 与 {@code target} 同形——
      * 是 {@code db.table} 不带 catalog，所以要补上事件里的 catalog 才能凑齐
      * 策略的三段键。缺 {@code from} 的事件找不到旧策略，只能跳过并记 WARN——
      * 静默跳过会让「改名后策略没跟上」排障无门。
      */
     private void movePolicy(CatalogEvent event) {
-        NameParts from = partsWithCatalog(event, event.attributes().get("from"));
-        NameParts to = parts(event);
+        var from = event.tableName(true);
+        var to = event.tableName(false);
         if (from == null || to == null) {
             log.warn("table.renamed event without a parsable from/target, data policy not moved:"
                     + " catalog={} target={}", event.catalog(), event.target());
@@ -93,42 +92,5 @@ public class DataPolicyLifecycleListener implements CatalogEventListener {
         }
         policyService.onTableRenamed(to.catalog(), from.database(), from.table(),
                 to.database(), to.table());
-    }
-
-    /** 事件的 target 是 {@code db.table}（展示用定位符），加 catalog 才是策略的键。 */
-    private NameParts parts(CatalogEvent event) {
-        return partsWithCatalog(event, event.target());
-    }
-
-    /**
-     * 把一段定位符凑成三段名。发布点的形状是 {@code db.table}（不带 catalog，库段
-     * 自身可能多级），catalog 永远从事件的 catalog 字段补——不能从定位符里猜首段：
-     * 多级 namespace 的表，定位符首段是 namespace 而不是 catalog。
-     */
-    private NameParts partsWithCatalog(CatalogEvent event, Object ref) {
-        String raw = ref == null ? null : String.valueOf(ref);
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        String catalog = event.catalog() == null || event.catalog().isBlank()
-                ? null : event.catalog();
-        return catalog == null ? null : parseRef(catalog + "." + raw);
-    }
-
-    private NameParts parseRef(String ref) {
-        if (ref == null || ref.isBlank()) {
-            return null;
-        }
-        String[] segments = ref.split("\\.");
-        if (segments.length < 3) {
-            return null;
-        }
-        // 首段 catalog、末段表、中间全是 namespace（多级 namespace 按点号拼库，与存储名一致）
-        return new NameParts(segments[0],
-                String.join(".", java.util.Arrays.copyOfRange(segments, 1, segments.length - 1)),
-                segments[segments.length - 1]);
-    }
-
-    private record NameParts(String catalog, String database, String table) {
     }
 }

@@ -1,0 +1,206 @@
+package io.github.melin.lakehouse.rest;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+
+import io.github.melin.lakehouse.rest.domain.repo.CatalogRepository;
+import io.github.melin.lakehouse.rest.domain.repo.TableRepository;
+import io.github.melin.lakehouse.rest.lance.LanceManifestFixture;
+import io.github.melin.lakehouse.rest.lance.LanceManifestFixture.FieldSpec;
+import io.github.melin.lakehouse.rest.support.Json;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.JsonNode;
+
+@SpringBootTest(properties = {"lakehouse.rest.policy.enabled=true",
+        "spring.datasource.url=jdbc:h2:mem:multi-governance;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE"})
+@ActiveProfiles("test")
+@AutoConfigureMockMvc
+class MultiFormatGovernanceTests {
+    private static final String M = "/api/management/v1";
+    private static final String LANCE = "/lance/v1/table/gov-lance$";
+    private static final String POLICY = M + "/policies/tables/";
+    private static final String MASK = """
+            {"masks":[{"column":"email","mask":{"fn":"show_first_n","args":[2]}}]}
+            """;
+
+    @Autowired MockMvc mvc;
+    @Autowired CatalogRepository catalogs;
+    @Autowired TableRepository tables;
+    @TempDir Path warehouse;
+
+    private JsonNode call(int status, MockHttpServletRequestBuilder request, String body) throws Exception {
+        if (body != null) request.contentType(MediaType.APPLICATION_JSON).content(body);
+        var response = mvc.perform(request).andReturn().getResponse();
+        String result = response.getContentAsString();
+        assertEquals(status, response.getStatus(), result);
+        return result.isBlank() ? null : Json.readTree(result);
+    }
+
+    private void catalog(String name, String format) throws Exception {
+        call(201, post(M + "/catalogs"), """
+                {"catalog":{"type":"INTERNAL","name":"%s","catalogFormat":"%s","properties":{},
+                "storageConfigInfo":{"storageType":"FILE","allowedLocations":["%s"]}}}
+                """.formatted(name, format, warehouse.toUri()));
+    }
+
+    private String tableId(String catalog) {
+        var id = catalogs.findByPrefix(catalog).orElseThrow().getId();
+        var rows = tables.findAllByCatalogIdOrderByDatabaseIdAscNameAsc(id);
+        assertEquals(1, rows.size());
+        return rows.get(0).getId();
+    }
+
+    private void verifyPublication(String catalog) throws Exception {
+        String policy = POLICY + catalog + "/src/orders";
+        call(400, put(policy), """
+                {"masks":[{"column":"id","mask":{"fn":"replace_with_null"}}]}
+                """);
+        call(204, get(policy), null);
+        call(200, put(policy), MASK);
+        var scan = call(202, post(M + "/sensitivity-scans"), """
+                {"catalog":"%s","scope":"TABLE","database":"src","table":"orders",
+                 "mode":"METADATA_ONLY","execution":"IN_PROCESS"}
+                """.formatted(catalog));
+        var detail = call(200, get(M + "/sensitivity-scans/" + scan.get("scanId").asString()), null);
+        assertEquals(2, detail.get("columnsScanned").asInt());
+        assertEquals(0, detail.get("tablesFailed").asInt());
+        String rules = M + "/catalogs/" + catalog + "/quality/rules";
+        String rule = """
+                {"tableId":"%s","name":"email-present","dimension":"COMPLETENESS",
+                 "column":"email","severity":"WARN","action":"FLAG"}
+                """.formatted(tableId(catalog));
+        call(400, post(rules), rule.replace("\"email\"", "\"missing\""));
+        var published = call(201, post(rules), rule);
+        String runs = M + "/catalogs/" + catalog + "/quality/runs";
+        String token = UUID.randomUUID().toString();
+        String id = UUID.randomUUID().toString();
+        String request = """
+                {"runId":"%s","tableId":"%s","inputRef":"test-batch:1"}
+                """.formatted(id, tableId(catalog));
+        var accepted = call(202, post(runs).header("X-Quality-Run-Token", token), request);
+        assertEquals(1, accepted.get("rules").size());
+        String result = """
+                {"execution":"SUCCEEDED","commit":"NOT_APPLICABLE","rules":[
+                 {"ruleId":"%s","ruleVersion":1,"counts":{"passed":1,"failed":0,"unknown":0,"notApplicable":0}}]}
+                """.formatted(published.get("ruleId").asString());
+        for (int retry = 0; retry < 2; retry++) {
+            call(200, put(runs + "/" + id + "/result").header("X-Quality-Run-Token", token), result);
+        }
+        assertEquals("PASS", call(200, get(runs + "/" + id), null).get("qualityVerdict").asString());
+        call(200, put(M + "/column-tags"), """
+                {"catalog":"%s","database":"src","table":"orders","column":"email",
+                 "tagKey":"owner.team","tagValue":"finance"}
+                """.formatted(catalog));
+    }
+
+    private void verifyMoved(String catalog) throws Exception {
+        call(200, get(POLICY + catalog + "/dst/moved"), null);
+        assertEquals(1, history(catalog).size());
+        var page = call(200, get(M + "/column-tags?catalog=" + catalog), null);
+        assertEquals(1, page.path("coverage").path("classifiedColumns").asInt());
+        assertEquals(0, page.path("coverage").path("byLevel").size());
+        var tags = page.get("items");
+        assertEquals(1, tags.size());
+        assertEquals("dst", tags.get(0).get("database").asString());
+        assertEquals("moved", tags.get(0).get("table").asString());
+    }
+
+    private JsonNode history(String catalog) throws Exception {
+        return call(200, get(M + "/catalogs/" + catalog + "/quality/runs?tableId=" + tableId(catalog)), null)
+                .get("items");
+    }
+
+    private void verifyReplacement(String catalog, String oldId) throws Exception {
+        assertNotEquals(oldId, tableId(catalog));
+        assertEquals(0, history(catalog).size());
+        call(204, get(POLICY + catalog + "/dst/moved"), null);
+        assertEquals(0, call(200, get(M + "/column-tags?catalog=" + catalog), null).get("items").size());
+        assertEquals(0, call(200, get(M + "/catalogs/" + catalog
+                + "/quality/rules?tableId=" + tableId(catalog)), null).size());
+    }
+
+    @Test
+    void icebergRequiredColumnsAndCrossNamespaceRename() throws Exception {
+        String catalog = "gov-ice";
+        catalog(catalog, "ICEBERG");
+        String api = "/v1/" + catalog;
+        for (String ns : List.of("src", "dst")) {
+            call(200, post(api + "/namespaces"), "{\"namespace\":[\"" + ns + "\"]}");
+        }
+        String body = """
+                {"name":"orders","schema":{"type":"struct","schema-id":0,"fields":[
+                {"id":1,"name":"id","required":true,"type":"long"},
+                {"id":2,"name":"email","required":false,"type":"string"}]}}
+                """;
+        call(200, post(api + "/namespaces/src/tables"), body);
+        verifyPublication(catalog);
+        String original = tableId(catalog);
+        call(204, post(api + "/tables/rename"), """
+                {"source":{"namespace":["src"],"name":"orders"},
+                 "destination":{"namespace":["dst"],"name":"moved"}}
+                """);
+        assertEquals(original, tableId(catalog));
+        verifyMoved(catalog);
+        call(200, post(api + "/namespaces/dst/tables/moved/unregister"), null);
+        call(200, post(api + "/namespaces/dst/tables"), body.replace("orders", "moved"));
+        verifyReplacement(catalog, original);
+    }
+
+    @Test
+    void lanceLatestSchemaAndProtectedRename() throws Exception {
+        String catalog = "gov-lance";
+        catalog(catalog, "LANCE");
+        for (String ns : List.of("src", "dst")) {
+            call(200, post("/lance/v1/namespace/" + catalog + "$" + ns + "/create"), "{}");
+        }
+        String table = LANCE + "src$orders";
+        String location = call(200, post(table + "/declare"), "{}").get("location").asString();
+        String policy = POLICY + catalog + "/src/orders";
+        call(400, put(policy), MASK);
+        var scan = call(202, post(M + "/sensitivity-scans"), """
+                {"catalog":"gov-lance","scope":"TABLE","database":"src","table":"orders",
+                 "mode":"METADATA_ONLY","execution":"IN_PROCESS"}
+                """);
+        var detail = call(200, get(M + "/sensitivity-scans/" + scan.get("scanId").asString()), null);
+        assertEquals(1, detail.get("tablesFailed").asInt());
+        assertEquals(0, detail.get("columnsScanned").asInt());
+        Path versions = Files.createDirectories(Path.of(URI.create(location)).resolve("_versions"));
+        Files.write(versions.resolve("1.manifest"), LanceManifestFixture.truncated());
+        call(400, put(policy), MASK);
+        var id = new FieldSpec(2, "id", 1, 0, "int64", false);
+        Files.write(versions.resolve("1.manifest"), LanceManifestFixture.manifest(1, null, List.of(id), 0, 0));
+        call(400, put(policy), MASK);
+        Files.write(versions.resolve("2.manifest"), LanceManifestFixture.manifest(2, null,
+                List.of(id, LanceManifestFixture.leaf("email", 2, 0, "string")), 0, 0));
+        verifyPublication(catalog);
+        Files.write(versions.resolve("3.manifest"), LanceManifestFixture.manifest(3, null, List.of(id), 0, 0));
+        call(400, put(policy), MASK.replace("{\"masks\"", "{\"baseVersion\":1,\"masks\""));
+        assertEquals(1, call(200, get(policy), null).get("masks").size());
+        String original = tableId(catalog);
+        String rename = "{\"new_name\":\"dst$moved\"}";
+        call(403, post(table + "/rename?vend_credentials=true"), rename);
+        call(200, get(policy), null);
+        call(200, post(table + "/rename"), rename);
+        assertEquals(original, tableId(catalog));
+        verifyMoved(catalog);
+        String moved = LANCE + "dst$moved";
+        call(403, post(moved + "/describe?vend_credentials=true"), null);
+        call(200, post(moved + "/deregister"), null);
+        assertTrue(Files.exists(versions.resolve("2.manifest")));
+        call(200, post(moved + "/declare"), "{}");
+        verifyReplacement(catalog, original);
+    }
+}

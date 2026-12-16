@@ -102,22 +102,30 @@ public final class PolicyExpressions {
             return new SchemaView(Set.of(), Map.of(), Set.of());
         }
 
+        public record Column(String name, Object type, Boolean required) {}
+
         public static SchemaView of(TypeDtos.Schema schema) {
+            if (schema == null || schema.getFields() == null) return empty();
+            return fromColumns(schema.getFields().stream()
+                    .map(f -> new Column(f.getName(), f.getType(), null)).toList());
+        }
+
+        public static SchemaView fromColumns(List<Column> fields) {
+            if (fields == null || fields.isEmpty()) {
+                throw ApiException.badRequest("Table schema has no columns");
+            }
             Set<String> columns = new LinkedHashSet<>();
             Map<String, String> types = new LinkedHashMap<>();
             Set<String> required = new LinkedHashSet<>();
-            if (schema != null && schema.getFields() != null) {
-                for (TypeDtos.DataField field : schema.getFields()) {
-                    if (field == null || field.getName() == null) {
-                        continue;
-                    }
-                    columns.add(field.getName());
-                    types.put(field.getName(), categoryOf(field.getType()));
-                    if (field.getType() != null
-                            && String.valueOf(field.getType()).toUpperCase(Locale.ROOT)
-                                    .contains("NOT NULL")) {
-                        required.add(field.getName());
-                    }
+            for (Column field : fields) {
+                if (field == null || field.name() == null || field.name().isBlank()
+                        || field.type() == null || !columns.add(field.name())) {
+                    throw ApiException.badRequest("Table schema has an invalid or duplicate column");
+                }
+                types.put(field.name(), categoryOf(field.type()));
+                if (Boolean.TRUE.equals(field.required()) || (field.type() instanceof String type
+                        && type.trim().toUpperCase(Locale.ROOT).endsWith(" NOT NULL"))) {
+                    required.add(field.name());
                 }
             }
             return new SchemaView(columns, types, required);

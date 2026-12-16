@@ -84,10 +84,12 @@
             <template #default="{ row }">
               <RouterLink
                 class="pc-link pc-mono"
-                :to="{ name: 'table', params: { prefix: catalogOf(row.table), database: databaseOf(row.table), table: tableNameOf(row.table) }, query: { tab: 'policy' } }"
+                v-if="detailRoute(row)"
+                :to="detailRoute(row)"
               >
                 {{ row.table }}
               </RouterLink>
+              <span v-else>{{ row.table }}</span>
             </template>
           </el-table-column>
           <el-table-column label="行过滤" min-width="240">
@@ -148,7 +150,7 @@
           <el-table-column label="操作" width="76" fixed="right">
             <template #default="{ row }">
               <IconAction icon="View" label="试算" @click="openDryRun(row)" />
-              <IconAction icon="Edit" label="详情" type="primary" @click="openDetail(row)" />
+              <IconAction v-if="detailRoute(row)" icon="Edit" label="详情" type="primary" @click="openDetail(row)" />
             </template>
           </el-table-column>
         </el-table>
@@ -183,6 +185,8 @@ import PanelCard from '@/components/PanelCard.vue'
 import ResourceState from '@/components/ResourceState.vue'
 import TablePager from '@/components/TablePager.vue'
 import TimeText from '@/components/TimeText.vue'
+import { governanceTableRoute } from '@/utils/catalogFormat.js'
+import { session } from '@/store/session.js'
 import { policyApi } from '@/api/policy.js'
 import { describeError } from '@/api/client.js'
 import { notifyError, useEmbeddedPaging } from '@/composables/index.js'
@@ -220,7 +224,10 @@ async function load() {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  session.loadCatalogs().catch(() => null)
+  load()
+})
 
 // ------------------------------------------------------------------ 过滤与切页（先过滤再切页）
 
@@ -275,16 +282,13 @@ function tableNameOf(table) {
   return parts[parts.length - 1] || ''
 }
 
+function detailRoute(row) {
+  return governanceTableRoute(session.catalogByName(catalogOf(row.table)),
+    databaseOf(row.table), tableNameOf(row.table), 'policy')
+}
+
 function openDetail(row) {
-  router.push({
-    name: 'table',
-    params: {
-      prefix: catalogOf(row.table),
-      database: databaseOf(row.table),
-      table: tableNameOf(row.table),
-    },
-    query: { tab: 'policy' },
-  })
+  router.push(detailRoute(row))
 }
 
 function openDryRun(row) {

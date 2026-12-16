@@ -2,7 +2,6 @@ package io.github.melin.lakehouse.rest.service;
 
 import io.github.melin.lakehouse.rest.event.CatalogEvent;
 import io.github.melin.lakehouse.rest.event.CatalogEventListener;
-import io.github.melin.lakehouse.rest.support.LineageRefs;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
@@ -102,7 +101,7 @@ public class SensitivityLifecycleListener implements CatalogEventListener {
     }
 
     private void drop(CatalogEvent event) {
-        Ref ref = ref(event, event.target());
+        var ref = event.tableName(false);
         if (ref == null) {
             return;
         }
@@ -116,8 +115,8 @@ public class SensitivityLifecycleListener implements CatalogEventListener {
      * 排障无门，而那张表从此没有标签保护，看起来像是「扫不出来了」。
      */
     private void rename(CatalogEvent event) {
-        Ref from = ref(event, event.attributes().get("from"));
-        Ref to = ref(event, event.target());
+        var from = event.tableName(true);
+        var to = event.tableName(false);
         if (from == null || to == null) {
             log.warn("table.renamed event without a parsable from/target, column tags not moved:"
                     + " catalog={} target={}", event.catalog(), event.target());
@@ -141,7 +140,7 @@ public class SensitivityLifecycleListener implements CatalogEventListener {
             // 快照提交（change 为空）与 rollback-schema 走不到这里：它们不改列的集合
             return;
         }
-        Ref ref = ref(event, event.target());
+        var ref = event.tableName(false);
         if (ref == null) {
             log.warn("table.committed(alter) event without a parsable target, no lifecycle scan:"
                     + " catalog={} target={}", event.catalog(), event.target());
@@ -157,27 +156,6 @@ public class SensitivityLifecycleListener implements CatalogEventListener {
                         ref.table(), exception.getMessage());
             }
         });
-    }
-
-    /**
-     * 把一段定位符凑成三段名。
-     *
-     * <p>发布点的形状是 {@code db.table}（不带 catalog，库段自身可能多级），catalog 永远从
-     * 事件的 catalog 字段补——不能从定位符里猜首段：多级 namespace 的表，定位符首段是
-     * namespace 而不是 catalog。复用 {@link LineageRefs#parse} 而不是自己切字符串：
-     * 「首段 catalog、末段表、中间全是 namespace」这条规则在仓库里只该有一份。
-     */
-    private Ref ref(CatalogEvent event, Object raw) {
-        String text = raw == null ? null : String.valueOf(raw);
-        String catalog = event.catalog();
-        if (text == null || text.isBlank() || catalog == null || catalog.isBlank()) {
-            return null;
-        }
-        return LineageRefs.parse(catalog + "." + text)
-                .filter(parsed -> !parsed.namespace().isEmpty())
-                .map(parsed -> new Ref(parsed.catalog(),
-                        String.join(".", parsed.namespace()), parsed.table()))
-                .orElse(null);
     }
 
     /**
@@ -198,9 +176,5 @@ public class SensitivityLifecycleListener implements CatalogEventListener {
                 task.run();
             }
         });
-    }
-
-    /** 三段名。 */
-    private record Ref(String catalog, String database, String table) {
     }
 }

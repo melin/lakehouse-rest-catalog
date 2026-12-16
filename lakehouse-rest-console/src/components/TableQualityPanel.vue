@@ -1,7 +1,7 @@
 <template>
   <section v-loading="loading" class="quality-panel">
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
-    <el-form inline @submit.prevent="queue">
+    <el-form v-if="tableId" inline @submit.prevent="queue">
       <el-form-item label="输入版本">
         <el-input v-model="inputRef" placeholder="例如 snapshot:12" maxlength="255" />
       </el-form-item>
@@ -10,16 +10,20 @@
       </el-button>
       <el-button @click="load">刷新</el-button>
     </el-form>
+    <div v-else>
+      <p>此处展示已登记的质量运行。自动巡检目前仅支持 Paimon 固定快照。</p>
+      <el-button size="small" @click="go(0)">刷新</el-button>
+    </div>
     <el-alert v-if="handoff" title="Spark 执行器已接受巡检" type="info" :closable="false">
       <p>运行 ID {{ handoff.runId }}</p>
     </el-alert>
 
-    <el-table :data="history.items" empty-text="暂无巡检运行">
+    <el-table :data="history.items" empty-text="暂无质量运行">
       <el-table-column prop="inputRef" label="输入版本" />
       <el-table-column label="执行状态"><template #default="{ row }">{{ status(row.status) }}</template></el-table-column>
       <el-table-column label="质量结论"><template #default="{ row }">{{ verdict(row.qualityVerdict) }}</template></el-table-column>
       <el-table-column label="评估时间"><template #default="{ row }">{{ formatDate(row.evaluatedAt) }}</template></el-table-column>
-      <el-table-column label="操作" width="100"><template #default="{ row }">
+      <el-table-column label="操作" width="100" fixed="right"><template #default="{ row }">
         <el-button link type="primary" @click="open(row.runId)">详情</el-button>
       </template></el-table-column>
     </el-table>
@@ -51,7 +55,14 @@
 import { computed, onMounted, ref } from 'vue'
 import { describeError, get, post } from '@/api/client.js'
 
-const props = defineProps({ catalog: { type: String, required: true }, tableId: { type: String, required: true } })
+import { previewApi } from '@/api/preview.js'
+
+const props = defineProps({
+  catalog: { type: String, required: true },
+  tableId: String,
+  database: String,
+  tableName: String,
+})
 const history = ref({ items: [], hasMore: false })
 const page = ref(0)
 const inputRef = ref('')
@@ -84,10 +95,13 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
+    // Iceberg 和 Lance 的协议响应没有内部 ID。同名重建后刷新必须重新定位。
+    const tableId = props.tableId || (await previewApi.lookupTable(props.catalog, props.database, props.tableName)).id
     history.value = await get('listQualityRuns', {
-      params: { catalog: props.catalog, query: { tableId: props.tableId, page: page.value } },
+      params: { catalog: props.catalog, query: { tableId, page: page.value } },
     })
   } catch (cause) {
+    history.value = { items: [], hasMore: false }
     error.value = describeError(cause)
   } finally {
     loading.value = false
@@ -100,7 +114,7 @@ function go(next) {
 }
 
 async function queue() {
-  if (submitting.value || !inputRef.value.trim()) return
+  if (!props.tableId || submitting.value || !inputRef.value.trim()) return
   submitting.value = true
   error.value = ''
   try {

@@ -247,4 +247,13 @@ class LanceManifestReaderTests {
             assertTrue(name.compareTo(LanceVersionNaming.manifestName(version + 1, true)) > 0, name);
         }
     }
+
+    @Test
+    void aChildOfFieldZeroIsNotAGovernanceColumn() {
+        var root = new LanceManifest.Field(LanceManifest.TYPE_PARENT, "address", 0, -1, "struct", true);
+        var child = new LanceManifest.Field(LanceManifest.TYPE_LEAF, "city", 1, 0, "string", true);
+        var manifest = new LanceManifest.Manifest(1, null, List.of(root, child), 0, 0);
+        assertEquals(List.of(root), LanceJsonArrow.roots(manifest));
+        assertEquals(1, ((List<?>) LanceJsonArrow.schema(manifest).get("fields")).size());
+    }
 }

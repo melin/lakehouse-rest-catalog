@@ -361,6 +361,10 @@ EXTENSION_ENDPOINTS = {
     ("GET", "/api/management/v1/lineage/tables"): "表详情页血缘图（表级上下游，一次一跳，只读）",
     ("GET", "/api/management/v1/lineage/columns"): "表详情页血缘图的列映射视图（按目标列分组，只读）",
     ("GET", "/api/management/v1/lineage/column-edges"): "血缘图列级开关的批量列边（节点集合由调用方给，只读）",
+    # QualityRunController：结果回写仅供执行器使用。
+    ("GET", "/api/management/v1/catalogs/{catalog}/quality/runs"): "表详情页查询质量运行历史",
+    ("POST", "/api/management/v1/catalogs/{catalog}/quality/runs"): "表详情页申请质量巡检",
+    ("GET", "/api/management/v1/catalogs/{catalog}/quality/runs/{runId}"): "查看单次运行及逐规则统计",
     # 数据策略（本工程扩展，挂管理 API 基址）：行过滤 / 列脱敏 / 豁免名单 / 主体白名单，
     # 一张表最多一条。服务端实现见 DataPolicyController；设计见
     # docs/row-filter-column-mask-design.md §8.3。引擎侧（Spark 扩展与 §13 的 SQL 语句）
@@ -1366,8 +1370,7 @@ check("建命名空间的名字校验与服务端 id 段白名单一致，且挡
 #  · id 各自拼 → 命名空间那一段用了叶子名还是整串，只有请求发出去才知道，而 404 会被
 #    渲染成「这张表不存在」，表明明在列表里；
 #  · 存储优化面板不传 format → 面板按 Paimon 的键名渲染，Lance 表上每一项都点不动；
-#  · 补一个「数据预览」或「数据策略」页签 → 前者没有 PreviewFactory 实现（点了 500），
-#    后者在 Lance 读取路径上根本没有落点。
+#  · 原生 Lance 的策略列依赖详细 manifest，数据预览仍没有对应工厂。
 LANCE_TABLE_VIEW = os.path.join(CONSOLE_DIR, "src/views/LanceTableView.vue")
 ROUTER_SOURCE = read(os.path.join(CONSOLE_DIR, "src/router/index.js"))
 lance_table_view = read(LANCE_TABLE_VIEW)
@@ -1379,8 +1382,10 @@ lance_table_wiring = {
         and lance_table_view.count("lanceId(") == 1,
     "存储优化面板显式传 format=\"LANCE\"（缺省会落回 Paimon 的键名）":
         'format="LANCE"' in lance_table_view,
-    "不给「数据预览」「数据策略」页签（前者无 PreviewFactory 实现，后者无落点）":
-        'label="数据预览"' not in lance_table_view and 'label="数据策略"' not in lance_table_view,
+    "Lance 保持无预览，策略编辑使用 manifest 的顶层字段":
+        'label="数据预览"' not in lance_table_view and 'label="数据策略"' in lance_table_view
+        and '<TablePolicyPanel' in lance_table_view and 'schema?.fields' in lance_table_view
+        and ':columns="governanceColumns"' in lance_table_view,
 }
 check("Lance 表详情页自成一个页面（路由 / id 拼接 / 优化面板格式 / 不给的页签）",
       all(lance_table_wiring.values()),
@@ -3505,24 +3510,26 @@ check("两个页签都走「切到即 load」（不进 loadedTabs 的只拉一�
       f"缺少这条分支的页面：{[k for k, v in stale_guard.items() if not v]}"
       "（缺了它切回页签会永远空白，且不报错）")
 
-# --- 29.4 反向断言：Lance 表详情页**不**挂这个页签 -------------------------
-# Lance 表的 schema 是 manifest 里的 JSON Arrow 字段树，没有扁平列清单，
-# 挂上去只会得到一屏空骨架——「这张表读不到列清单」写成「这张表没有敏感列」，
-# 方向正好是反的。Paimon 侧对 Lance 表也刻意排除（同样的理由）。
-check("Lance 表详情页不挂「敏感数据」页签（它没有扁平列清单）",
-      "sensitivity" not in lance_table_view,
-      "LanceTableView 里出现了 sensitivity：那一页会渲染出空骨架")
+# --- 29.4 原生 Lance 读最新 manifest，缺少列定义时不显示空的治理面板。
+check("Lance 以 manifest 列清单加载敏感数据，Iceberg 复用策略面板",
+      'label="敏感数据"' in lance_table_view and '<TableSensitivityPanel' in lance_table_view
+      and 'v-if="!governanceColumns.length"' in lance_table_view
+      and 'watch(sensitivityPanel, panel => panel?.load())' in lance_table_view
+      and '<TablePolicyPanel' in ice_source and ':columns="sensitivityColumns"' in ice_source
+      and all('<TableQualityPanel' in view for view in (ice_source, lance_table_view)),
+      "检查 Lance 的缺失 schema 提示与按需加载，以及 Iceberg 的策略编辑器")
 
 # --- 29.5 待审队列的「列引用」按 catalog 格式选表详情路由 -------------------
 # 一张 Iceberg 表的库表名喂进 Paimon 的详情页只会得到 404，而界面上表现为
 # 「这条 finding 的链接坏了」，看不出是路由选错了。格式只存在于 catalog 列表里，
 # 因此这一页还必须自己去 loadCatalogs。
-check("待审队列按 catalog 格式选表详情路由，且拿不到格式时不画链接",
-      "'table'" in sens_findings_view and "'icebergTable'" in sens_findings_view
-      and "catalogFormatOf" in sens_findings_view
-      and "loadCatalogs" in sens_findings_view
-      and re.search(r"if \(!catalog\) return null", sens_findings_view) is not None,
-      "缺少格式分派或 catalog 列表：Iceberg 表的列引用会跳到 Paimon 详情页并 404")
+route_helper = read(os.path.join(CONSOLE_DIR, "src/utils/catalogFormat.js"))
+check("待审队列和策略总览按 catalog 格式选表详情路由，且拿不到格式时不画链接",
+      all(name in route_helper for name in ("'table'", "'icebergTable'", "'lanceTable'"))
+      and "governanceTableRoute(" in sens_findings_view and "loadCatalogs" in sens_findings_view
+      and "governanceTableRoute(" in read(os.path.join(CONSOLE_DIR, "src/views/PoliciesView.vue"))
+      and "if (!catalog) return null" in route_helper,
+      "检查治理页的三格式路由和缺失目录处理")
 
 # --- 29.6 标签清单屏接住面板按钮带过来的两个参数 ----------------------------
 # 表详情页的「手工新增标签」带 `?catalog=` + `?table=` 跳过来。不接的话，
