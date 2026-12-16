@@ -1222,7 +1222,7 @@ Iceberg 协议面落地的 9 个新列也由它产出（`catalog_format` 是
 | Secret | `ACR_USERNAME` | ACR 登录用户名，建议使用仅有目标仓库拉取和推送权限的专用账号 |
 | Secret | `ACR_PASSWORD` | 对应的镜像仓库登录密码 |
 | Variable | `ACR_REGISTRY` | 默认 `registry.cn-hangzhou.aliyuncs.com`，仅填写公网域名 |
-| Variable | `ACR_REPOSITORY` | 默认 `melin1204/lakehouse-rest-catalog`，格式为 `命名空间/仓库名` |
+| Variable | `ACR_REPOSITORY` | 默认 `melin_1204/lakehouse-rest-catalog`，格式为 `命名空间/仓库名` |
 
 推送到 `main` 或从 Actions 页面选中 `main` 手动运行会更新 `main` 镜像标签。推送 `v1.2.3`、`v1.2.3-rc.1` 等 Git 标签会发布去掉前缀 v 的版本。每次发布还会写入 `sha-<完整提交哈希>`，可用于回滚。请限制发布标签的创建权限。
 
@@ -1235,7 +1235,7 @@ Iceberg 协议面落地的 9 个新列也由它产出（`catalog_format` 是
 mvn -o -pl :lakehouse-rest-server -am clean package -DskipTests
 
 # 2. 再打镜像
-docker build -t registry.cn-hangzhou.aliyuncs.com/melin1204/lakehouse-rest-catalog:1.0.0 .
+docker build -t registry.cn-hangzhou.aliyuncs.com/melin_1204/lakehouse-rest-catalog:1.0.0 .
 ```
 
 单阶段：基础镜像是 `eclipse-temurin:17-jdk`（本地默认使用镜像源，Actions 通过 BASE_IMAGE 直接使用官方镜像），`Dockerfile` 只做三件事——
@@ -1288,7 +1288,7 @@ jar**（同一份字节），而不是镜像内按同一份源码又编一遍的
 OCI=/tmp/lakehouse-rest-server-multiarch.tar ./scripts/build-image.sh   # 导出 OCI 归档
 PLATFORMS=linux/amd64 ./scripts/build-image.sh              # 退回单平台
 # 要有别的机器能用，只能推仓库（IMAGE 需带仓库地址）
-PUSH=1 IMAGE=registry.cn-hangzhou.aliyuncs.com/melin1204/lakehouse-rest-catalog:1.0.0 ./scripts/build-image.sh
+PUSH=1 IMAGE=registry.cn-hangzhou.aliyuncs.com/melin_1204/lakehouse-rest-catalog:1.0.0 ./scripts/build-image.sh
 ```
 
 脚本只是把几条容易记错的约束固定下来，参数都是环境变量（`IMAGE` / `PLATFORMS` /

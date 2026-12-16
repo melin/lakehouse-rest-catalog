@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 45
     env:
       ACR_REGISTRY: ${{ vars.ACR_REGISTRY || 'registry.cn-hangzhou.aliyuncs.com' }}
-      ACR_REPOSITORY: ${{ vars.ACR_REPOSITORY || 'melin1204/lakehouse-rest-catalog' }}
+      ACR_REPOSITORY: ${{ vars.ACR_REPOSITORY || 'melin_1204/lakehouse-rest-catalog' }}
     steps:
       - name: 校验镜像地址和发布标签
         shell: bash

@@ -559,7 +559,7 @@ data:
 #
 # 镜像来自仓库根目录的 Dockerfile（单阶段：JRE 17 + 一个预构建的 jar）：
 #   mvn -o -pl :lakehouse-rest-server -am clean package -DskipTests
-#   docker build -t registry.cn-hangzhou.aliyuncs.com/melin1204/lakehouse-rest-catalog:1.0.0 .
+#   docker build -t registry.cn-hangzhou.aliyuncs.com/melin_1204/lakehouse-rest-catalog:1.0.0 .
 #
 # imagePullPolicy 保持 IfNotPresent 而不是 Always：tag 固定为发布版本号，
 # 滚动更新时换新 tag 自然会拉取。
@@ -606,7 +606,7 @@ spec:
         # chown 10001:10001 + chmod 0750，仅为兼容「将来若切回非 root 运行」——
         # 那时再补回 Pod/容器 securityContext，目录属主已经就绪。
         - name: prepare-warehouse
-          image: registry.cn-hangzhou.aliyuncs.com/melin1204/lakehouse-rest-catalog:1.0.0
+          image: registry.cn-hangzhou.aliyuncs.com/melin_1204/lakehouse-rest-catalog:1.0.0
           imagePullPolicy: Always
           # 复用服务端镜像，不额外引入 busybox——多一个镜像就是多一处要同步的
           # 镜像源与架构问题，而这里的命令只需要 sh + chmod + chown。
@@ -630,7 +630,7 @@ spec:
               mountPath: /data
       containers:
         - name: lakehouse-rest-server
-          image: registry.cn-hangzhou.aliyuncs.com/melin1204/lakehouse-rest-catalog:1.0.0
+          image: registry.cn-hangzhou.aliyuncs.com/melin_1204/lakehouse-rest-catalog:1.0.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

@@ -141,7 +141,7 @@ JAVA_HOME=$(/usr/libexec/java_home -v 17) mvn -pl :lakehouse-rest-server -am -Df
 ./scripts/test-server.sh -Dtest=ScanCallbackAuthTests        # 单跑一个类 / 通配
 
 # ---- 容器镜像（Dockerfile 只装 jar、不编译，见第 8 节）----
-docker build -t registry.cn-hangzhou.aliyuncs.com/melin1204/lakehouse-rest-catalog:1.0.0 .                   # 当前架构
+docker build -t registry.cn-hangzhou.aliyuncs.com/melin_1204/lakehouse-rest-catalog:1.0.0 .                   # 当前架构
 ./scripts/build-image.sh                                     # amd64 + arm64（多架构）
 
 # ---- 本地起服务（h2 profile 免 MySQL）----

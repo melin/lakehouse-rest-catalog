@@ -4,7 +4,7 @@ FROM ${BASE_IMAGE}
 # 构建方式（两个都写在这里，不只写在 README 里）：
 #
 #   mvn -o -pl :lakehouse-rest-server -am clean package -DskipTests
-#   docker buildx build -t registry.cn-hangzhou.aliyuncs.com/melin1204/lakehouse-rest-catalog:1.0.0 --platform linux/amd64 . --push
+#   docker buildx build -t registry.cn-hangzhou.aliyuncs.com/melin_1204/lakehouse-rest-catalog:1.0.0 --platform linux/amd64 . --push
 #
 # 第一条已经把控制台前端一起构建了：server POM 里的 frontend-maven-plugin 绑在
 # generate-resources，跑 npm ci + vite build 把产物写进 src/main/resources/static/console。

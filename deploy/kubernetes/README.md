@@ -74,14 +74,14 @@ kustomize 组装，一条 `kubectl apply -k` 起全套。**这一版把这些都
 
 ```bash
 mvn -o -pl :lakehouse-rest-server -am clean package -DskipTests
-docker build -t registry.cn-hangzhou.aliyuncs.com/melin1204/lakehouse-rest-catalog:1.0.0 .
+docker build -t registry.cn-hangzhou.aliyuncs.com/melin_1204/lakehouse-rest-catalog:1.0.0 .
 ```
 
 单节点集群（kind / minikube）可以直接送进节点，跳过 registry：
 
 ```bash
-kind load docker-image registry.cn-hangzhou.aliyuncs.com/melin1204/lakehouse-rest-catalog:1.0.0
-minikube image load registry.cn-hangzhou.aliyuncs.com/melin1204/lakehouse-rest-catalog:1.0.0
+kind load docker-image registry.cn-hangzhou.aliyuncs.com/melin_1204/lakehouse-rest-catalog:1.0.0
+minikube image load registry.cn-hangzhou.aliyuncs.com/melin_1204/lakehouse-rest-catalog:1.0.0
 ```
 
 多节点集群推 registry；节点架构不一致时要用多架构镜像
