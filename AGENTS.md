@@ -556,7 +556,7 @@ core / storage / server **共用同一个包树**（`io.github.melin.lakehouse.r
   `format-table` / `object-table` / `lance-table`，`utils/tableKind.js`）。`ICEBERG`
   **只属于前者**——它不在 `TABLE_KIND_LABELS` 里，拿它去比表级类型表会永远不匹配。
   判别顺序是先 catalog 后表，见 `docs/console.md` §10。
-- **没有 CI**：上面所有校验都是手工/脚本触发的，「我没跑」＝「没人跑」。
+- **镜像发布**由 `.github/workflows/publish-acr.yml` 自动执行。上述回归校验仍需单独运行。
 
 ---
 

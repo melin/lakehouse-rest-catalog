@@ -83,7 +83,7 @@ die() { echo "错误：$*" >&2; exit 1; }
 # 这种 jar 完全能启动、只是 /console/ 404——镜像打出来、推上去、部署完才会被发现。
 # 这里把它提前成构建前的失败。
 command -v unzip >/dev/null 2>&1 || die "找不到 unzip（用来确认 jar 里带控制台）"
-unzip -l "$JAR" | grep -q 'static/console/index.html' || die "$JAR 里没有 static/console/index.html —— 这个 jar 不带控制台。
+unzip -tqq "$JAR" 'BOOT-INF/classes/static/console/index.html' || die "$JAR 里没有 static/console/index.html —— 这个 jar 不带控制台。
     若打包时用了 -Dfrontend.skip=true，要先构建前端：./scripts/build-console.sh
     然后重新打包：mvn -o -pl :lakehouse-rest-server -am clean package -DskipTests
     （不带 skip 时 `mvn package` 自己会构建前端；clean 不能省：
