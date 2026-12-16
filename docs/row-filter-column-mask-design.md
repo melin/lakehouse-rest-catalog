@@ -2,7 +2,7 @@
 
 > 现行规范与回归测试见 [行过滤与列脱敏](../openspec/specs/data-policy/spec.md)。
 
-> 控制台可为 Paimon、Iceberg 和原生 Lance 表配置策略。发布时按当前顶层字段校验，非空列拒绝置空。原生 Lance 从最新 manifest 取列，跨库改名前按原表策略检查取票请求。配置成功仅表示目录已接受策略，Lance 引擎读路径的强制执行尚未验收。
+> 控制台可为 Paimon、Iceberg 和原生 Lance 表配置策略。发布时按当前顶层字段校验，非空列拒绝置空。原生 Lance 从最新 manifest 取列，跨库改名前按原表策略检查取票请求。Spark 3.5 和 4.1 的真实 Iceberg、Lance 表验收步骤及边界见 §10.3。
 
 服务端校验策略表达式并解析表策略和列标签。启用 Spark 扩展时，策略行过滤读取原值，用户查询条件读取脱敏后的值。各连接器的执行范围需分别验证。
 
@@ -827,6 +827,27 @@ CREATEFUNCTION / CREATEVIEW / LIST / SELECT / UPDATE / GRANT`），**不能自�
 
 > 第 12 条是这套东西能不能长期维护的分水岭：两版一旦漂移，症状是「同一个策略在两个集群上  
 > 给出不同的结果」，而这种差异不会报错，只会有人某天发现数对不上。
+
+### 10.3 真实 Iceberg、Lance 表验收
+
+使用 JDK 17，在仓库根目录运行以下命令。首次构建需要缓存两版 Spark、Iceberg 和 Lance 的依赖。
+
+```bash
+mvn -o -pl :lakehouse-rest-server -am package -DskipTests -Dfrontend.skip=true
+POLICY=1 ./scripts/e2e-lance-spark.sh
+```
+
+脚本启动仅监听回环地址的 H2 服务，并在两个独立 JVM 中使用 Spark 3.5.9 和 4.1.2、本地文件仓库、Iceberg 1.11.0 和 Lance 0.8.0。每版执行两个测试，任何失败或跳过都视为验收失败。管理员建表写入三行，普通用户仅获得 DESCRIBE 和 SELECT。
+
+| 检查 | 预期 |
+|---|---|
+| 策略生效前后 | 普通用户从三行变为两行。行过滤按原始地区判断，返回的地区为空，手机号只显示前四位。 |
+| SQL 与 DataFrame | 星号和 DataFrame 均排除隐藏列，显式读取、聚合、过滤隐藏列被拒绝。明文手机号谓词匹配零行，CTE、自连接和子查询不能恢复原值。 |
+| 本地别名 | Iceberg REST 使用 `spark.sql.catalog.<别名>.warehouse`，Lance REST 使用 `spark.sql.catalog.<别名>.parent` 作为服务端目录名。两者必须显式配置。 |
+| 受管会话 | 启动时设置 `spark.lakehouse.rest.policy.enforced=true`，同时提供目录模式及服务端目录名。会话改写这些目录标识时拒读。关闭强制、打开 fail-open、SQL 缓存均不能恢复明文。撤销 SELECT 后原名和别名的新查询均失败。 |
+| 存储凭据 | 管理员在策略发布前可取票。发布后 Iceberg 委派读表只返回元数据，刷新凭据返回 403。Lance 普通描述跳过签发，显式取票返回 403。 |
+
+验收覆盖通过受管 Spark 会话发起的新查询。部署方仍需限制任意代码执行、连接器和身份配置，隔离已有缓存及直接存储访问。测试使用本地文件凭据，不验证云 STS，也不会撤回已交付给客户端的凭据。
 
 ---
 

@@ -190,6 +190,9 @@ public class LanceCatalogSupport {
                                               boolean vendCredentials) {
         if (vendCredentials) {
             dataPolicyService.requireRawCredentialsAllowed(catalog.getPrefix(), String.join(".", namespace), table);
+        } else if (dataPolicyService.hasActiveProtection(catalog.getPrefix(), String.join(".", namespace), table)) {
+            // 受保护表的普通元数据请求也不应触发签发，避免透传文件系统票据或预热凭据缓存。
+            return Map.of();
         }
         // 票里要不要写权限，判据是调用者对这张表的 UPDATE（设计稿 §2.3）。
         // 只在真要下发凭据时判：{@code vend_credentials=false} 那条路只用定位信息，

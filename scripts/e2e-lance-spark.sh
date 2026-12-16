@@ -14,11 +14,12 @@
 #   ./scripts/e2e-lance-spark.sh              # 默认端口 18081，3.5 与 4.1 各跑一遍
 #   SPARK_VERSIONS=4.1 ./scripts/e2e-lance-spark.sh   # 只跑 4.1
 #   SPARK_VERSIONS="4.1 3.5" ./scripts/e2e-lance-spark.sh   # 调换顺序
+#   POLICY=1 ./scripts/e2e-lance-spark.sh     # 真实 Iceberg / Lance 策略与凭据保护
 #   PORT=19091 ./scripts/e2e-lance-spark.sh   # 换端口
 #   KEEP=1 ./scripts/e2e-lance-spark.sh       # 保留服务端不退出，便于手工继续调试
 #
 # 前置：
-#   - 已执行过 mvn -o install -DskipTests（需要 lakehouse-rest-server 的 jar）
+#   - 已执行过 mvn -o -pl :lakehouse-rest-server -am package -DskipTests -Dfrontend.skip=true（需要 lakehouse-rest-server 的 jar）
 #   - 两个版本的 bundle 已在本地仓库（0.8.0 的 3.5 与 4.1 各约 300 MB，
 #     首次联网构建会自己下；离线跑之前先 mvn dependency:get 一次）
 #
@@ -32,6 +33,14 @@
 #     warehouse 是 JVM 临时目录，落在它自己的 allowedLocations 里。
 set -u
 
+# POLICY=1 使用同一个隔离服务跑 Iceberg / Lance 策略验收，缺连接器时测试必须失败。
+TEST_CLASS=LanceCatalogLiveTests
+POLICY_ENABLED=false
+if [ "${POLICY:-0}" = 1 ]; then
+  TEST_CLASS=MultiFormatPolicyLiveTests
+  POLICY_ENABLED=true
+fi
+
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PORT=${PORT:-18081}
 # 跑哪些 Spark 版本。用例在 shared/ 下共用，两个模块编的是同一份源码；
@@ -39,20 +48,22 @@ PORT=${PORT:-18081}
 SPARK_VERSIONS=${SPARK_VERSIONS:-3.5 4.1}
 BASE=http://127.0.0.1:$PORT
 JAR=$ROOT/lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.0.0.jar
-LOG=$(mktemp -t lakehouse-rest-lance-e2e.XXXXXX.log)
+LOG=$(mktemp "${TMPDIR:-/tmp}/lakehouse-rest-lance-e2e.XXXXXX") || exit 1
 export JAVA_HOME=${JAVA_HOME:-/Library/Java/JavaVirtualMachines/jdk-17.jdk/Contents/Home}
 # 本仓库没有 Maven Wrapper（见 AGENTS.md §1），一律用系统 mvn（3.9+）
 MVN=${MVN:-mvn}
 
 if [ ! -f "$JAR" ]; then
   echo "缺少服务端 jar：$JAR"
-  echo "请先执行：mvn -o install -DskipTests"
+  echo "请先执行：mvn -o -pl :lakehouse-rest-server -am package -DskipTests -Dfrontend.skip=true"
   exit 1
 fi
 
 echo "== 启动服务端（端口 ${PORT}，日志 ${LOG}） =="
 "$JAVA_HOME/bin/java" -jar "$JAR" \
   --spring.profiles.active=h2 \
+  --server.address=127.0.0.1 \
+  --lakehouse.rest.policy.enabled=true \
   --server.port="$PORT" \
   --lakehouse.rest.auth.enabled=true \
   --lakehouse.rest.auth.tokens[0]=root \
@@ -114,7 +125,7 @@ if [ -z "${DOC_VERIFIED:-}" ]; then
   echo "  或指定：PYTHON=/path/to/python3 scripts/e2e-lance-spark.sh"
 fi
 
-echo "== 跑 Lance 端到端验收 =="
+echo "== 运行 ${TEST_CLASS} 端到端验收 =="
 # 一个类、一个会话：`LanceCatalogLiveTests` 的 7 个用例覆盖建命名空间、建表 + 写入读回、
 # SHOW TABLES 的完整 id、OPTIMIZE / VACUUM 两条维护语句、schema 不存在时报错、
 # declare 之后「只有登记」那一态、以及只读令牌被拒。
@@ -134,14 +145,24 @@ for version in $SPARK_VERSIONS; do
       ;;
   esac
   echo "-- Spark $version --"
-  "$MVN" -o -pl ":lakehouse-rest-spark-$version" test \
-    -Dtest=LanceCatalogLiveTests \
+  # -am 下游才有目标测试。防止测试类更名或被跳过时出现假成功。
+  marker=$(mktemp "${TMPDIR:-/tmp}/lakehouse-e2e.XXXXXX") || exit 1
+  "$MVN" -o -pl ":lakehouse-rest-spark-$version" -am test \
+    -Dsurefire.failIfNoSpecifiedTests=false \
+    -De2e.policy.enabled="$POLICY_ENABLED" \
+    -Dtest="$TEST_CLASS" \
     -DfailIfNoTests=false \
     -De2e.management.url="$BASE/api/management/v1" \
     -De2e.management.token=root \
     -De2e.lance.enabled=true \
     -De2e.lance.limited-token=limited
   status=$?
+  report="$ROOT/lakehouse-rest-spark/lakehouse-rest-spark-$version/target/surefire-reports/io.github.melin.lakehouse.rest.spark.$TEST_CLASS.txt"
+  if [ ! "$report" -nt "$marker" ] || ! grep -Eq 'Tests run: [1-9][0-9]*, Failures: 0, Errors: 0, Skipped: 0,' "$report"; then
+    echo "未得到本次完整的 ${TEST_CLASS} 通过报告"
+    status=1
+  fi
+  rm -f "$marker"
   if [ "$status" != "0" ]; then
     FAILED="$FAILED $version"
   fi

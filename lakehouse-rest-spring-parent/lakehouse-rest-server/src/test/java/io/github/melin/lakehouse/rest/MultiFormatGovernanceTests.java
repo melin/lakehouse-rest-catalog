@@ -197,6 +197,7 @@ class MultiFormatGovernanceTests {
         assertEquals(original, tableId(catalog));
         verifyMoved(catalog);
         String moved = LANCE + "dst$moved";
+        assertEquals(0, call(200, post(moved + "/describe"), null).path("storage_options").size());
         call(403, post(moved + "/describe?vend_credentials=true"), null);
         call(200, post(moved + "/deregister"), null);
         assertTrue(Files.exists(versions.resolve("2.manifest")));

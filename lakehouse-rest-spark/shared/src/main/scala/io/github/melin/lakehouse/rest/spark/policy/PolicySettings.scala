@@ -37,7 +37,7 @@ private[spark] object PolicySettings {
   val DEFAULT_TTL_SECONDS: Long = 0L
 
   // 受管应用在 SparkConf 锁定强制。SQL SET 仍可在开发环境开启，但不能关闭部署方的强制。
-  private def enforcedAtStartup(session: SparkSession): Boolean =
+  private[policy] def enforcedAtStartup(session: SparkSession): Boolean =
     session.sparkContext.getConf.get(ENFORCED, "false").trim.equalsIgnoreCase("true")
 
   def enforced(session: SparkSession): Boolean =

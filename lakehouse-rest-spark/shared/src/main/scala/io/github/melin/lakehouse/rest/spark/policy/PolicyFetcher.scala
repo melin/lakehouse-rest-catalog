@@ -138,8 +138,39 @@ private[spark] object PolicyRef {
    * 策略键，也不跳过。
    */
   def of(rel: DataSourceV2Relation, session: SparkSession): Option[String] = {
-    val catalog = rel.catalog.map(_.name()).getOrElse(defaultCatalog(session))
+    val catalog = rel.catalog.map { plugin =>
+      val local = plugin.name()
+      plugin.getClass.getName match {
+        case "org.apache.iceberg.spark.SparkCatalog" =>
+          restCatalog(session, local, "type", "warehouse")
+        case "org.lance.spark.LanceNamespaceSparkCatalog" =>
+          restCatalog(session, local, "impl", "parent")
+        case _ => local
+      }
+    }.getOrElse(defaultCatalog(session))
     rel.identifier.map(id => qualify(catalog, id.namespace().toSeq, id.name()))
+  }
+
+  // Spark 插件名可以只是本地别名。REST 请求以 warehouse / parent 定位服务端目录，
+  // 若按别名查询策略，不存在的目录也可能合法返回 NONE。受管会话不能用 SET 重定向这个键。
+  private def restCatalog(session: SparkSession, local: String, mode: String, target: String): String = {
+    val prefix = "spark.sql.catalog." + local + "."
+    val startup = session.sparkContext.getConf
+    val current = session.sessionState.conf.getAllConfs
+    val managed = PolicySettings.enforcedAtStartup(session)
+    def option(key: String): Option[String] = {
+      val name = prefix + key
+      val values = current.collect { case (k, v) if k.equalsIgnoreCase(name) => v }.toSet
+      val initial = startup.getOption(name)
+      if (values.size > 1 || (managed && values.headOption != initial)) {
+        throw new PolicyEnforcementException(s"Untrusted catalog setting $name during policy resolution")
+      }
+      values.headOption
+    }
+    if (!option(mode).exists(_.equalsIgnoreCase("rest"))) return local
+    option(target).filter(v => v.nonEmpty && v == v.trim && !v.exists(".,/$".contains(_)))
+      .getOrElse(throw new PolicyEnforcementException(
+        s"Cannot identify REST catalog for $local; configure $prefix$target with the server catalog name"))
   }
 
   private def defaultCatalog(session: SparkSession): String =

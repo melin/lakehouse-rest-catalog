@@ -482,6 +482,21 @@ object LiveSparkSession {
         // 而整条链是一串 `.config(...)`，中间插条件只能拆开写。折叠进来而不是
         // `if` 里再写一份 builder：两处 builder 的差异会在下一次改配置时悄悄分叉。
         val builder = lanceConfigs.foldLeft(base) { case (acc, (key, value)) => acc.config(key, value) }
+        if (sys.props.get("e2e.policy.enabled").contains("true")) {
+            // 同一服务端目录挂载为不同的 Spark 本地名，检查解析策略时能否识别真实身份。
+            builder.config("spark.lakehouse.rest.policy.enforced", "true")
+            val alias = "spark.sql.catalog.alt_" + icebergCatalog
+            builder.config(alias, "org.apache.iceberg.spark.SparkCatalog")
+                .config(alias + ".type", "rest")
+                .config(alias + ".uri", catalogUrl)
+                .config(alias + ".warehouse", icebergCatalog)
+                .config(alias + ".rest.auth.type", "oauth2")
+                .config(alias + ".token", "limited")
+            lanceConfigs.foreach { case (key, value) =>
+                builder.config(key.replace("catalog." + lanceCatalog, "catalog.alt_" + lanceCatalog),
+                    if (key.endsWith(".header.Authorization")) "Bearer limited" else value)
+            }
+        }
         val session = builder.getOrCreate()
 
         // 守住会话复用这个坑：若本进程里已经有别的 SparkSession（例如用桩服务端的
