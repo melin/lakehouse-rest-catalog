@@ -118,6 +118,12 @@ REST Management API**（RBAC 管理面）与一个 **Vue 3 管理控制台**；�
       具体的六处偏离（哪些类实际落在哪、为什么）见
       [`docs/maven-module-design.md`](docs/maven-module-design.md) §8.1。
 
+11. **Java 架构边界由 server 测试目录的 `architecture/` 检查。** ArchUnit 只作为测试依赖。
+    - `LayerArchitectureTests` 检查实体、仓储、服务、DTO 和控制器的直接依赖。控制器直接访问仓储的存量依赖按类对登记。
+    - `ProtocolIsolationTests` 按构建产物识别 core，按包检查 Paimon、Iceberg、Lance 协议隔离。保留 Maven Enforcer 对依赖树的检查。
+    - `GovernanceArchitectureTests` 检查引擎和格式隔离、扫描内核及跨业务分组的循环依赖。分组依据包名和类名前缀，新增治理能力或改名时检查 `Capability` 映射。公共基础设施和未匹配的类不参与环路计算。
+    - 存量类对消失时同步删除相应例外。新增依赖触发失败时检查调用方向，避免整包豁免或自动刷新基线。
+
 ---
 
 ## 2. 命令速查
@@ -128,6 +134,9 @@ JAVA_HOME=$(/usr/libexec/java_home -v 17) mvn -o -DskipTests clean install   # �
 JAVA_HOME=$(/usr/libexec/java_home -v 17) mvn -o -DskipTests -pl :lakehouse-rest-server -am clean package
                                                 # 只要服务端 jar（-am 会连上游 core/storage/三个协议面一起构建）
 JAVA_HOME=$(/usr/libexec/java_home -v 17) mvn -o test        # 全量测试（含前端构建，见第 8 节陷阱 8）
+JAVA_HOME=$(/usr/libexec/java_home -v 17) mvn -pl :lakehouse-rest-server -am -Dfrontend.skip=true \
+  -Dtest=LayerArchitectureTests,ProtocolIsolationTests,GovernanceArchitectureTests,ScanKernelBoundaryTests \
+  -Dsurefire.failIfNoSpecifiedTests=false test
 ./scripts/test-server.sh                                     # 只测服务端：跳过前端，约 20 分钟（推荐）
 ./scripts/test-server.sh -Dtest=ScanCallbackAuthTests        # 单跑一个类 / 通配
 
