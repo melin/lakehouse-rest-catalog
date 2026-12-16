@@ -2,7 +2,7 @@
 
 ## Purpose
 
-覆盖规则发布、批次统计、运行申请和结果回写。自动巡检依赖已配置的派发服务。当前自动巡检要求 Paimon 固定快照，批次验收覆盖完整性、有效性以及 FLAG 和 DROP。
+覆盖规则发布、批次统计、运行申请和结果回写。自动巡检依赖已配置的派发服务。当前自动巡检要求 Paimon 固定快照，批次验收覆盖完整性、有效性、批内唯一性和时效性，以及 FLAG、DROP、FAIL 和 QUARANTINE。
 
 ## Requirements
 
@@ -66,9 +66,42 @@
 - **WHEN** Iceberg 或原生 Lance 表申请普通批次运行并重复提交相同结果，随后改名并在删除或注销后同名重建
 - **THEN** 改名后仍只有一条运行记录，同名新表查不到原表的规则和运行历史。
 
+### Requirement: 批内唯一性和时效性
+
+系统 SHALL 将同一输入内重复的非空键整组判为失败，按固定评估时间和 UTC 闭区间判断时效性。
+
+#### Scenario: 空键或空时间戳
+
+- **WHEN** 唯一性键或时间戳为 NULL
+- **THEN** 对应规则记为 UNKNOWN 并计入违规，未来时间戳判为失败。
+
+### Requirement: 写入阻断与隔离
+
+系统 SHALL 在写入前检查 FAIL 阈值，未阻断时按隔离、丢弃、保留顺序分流并分别保存提交状态。
+
+#### Scenario: 边界与重叠违规
+
+- **WHEN** 通过率等于阈值且一行同时命中隔离和丢弃规则
+- **THEN** 允许写入，重叠行只进入隔离表并保留所有命中规则 ID。
+
+#### Scenario: 隔离写入结果不确定
+
+- **WHEN** 隔离表写入后丢失响应
+- **THEN** 主表保持 NOT_STARTED，确认隔离已提交后恢复只写主表。
+
+### Requirement: 配置式定时巡检
+
+系统 SHALL 用调度租约和稳定运行 ID 对同一表、同一间隔和触发窗口去重。
+
+#### Scenario: 同一窗口内重复触发
+
+- **WHEN** 首次申请后出现新快照并再次检查同一窗口
+- **THEN** 已申请的快照不变，下一窗口才重新选取最新快照。
+
 ## 依据
 
 - [技术文档](../../../docs/data-quality-design.md)
 - 实现 · [QualityRuleController](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityRuleController.java)、[QualityRunController](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityRunController.java)、[QualityRuleContract](../../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/support/QualityRuleContract.java)、[QualityBatch](../../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/QualityBatch.scala)、[QualityProfileDispatch](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityProfileDispatch.java)
 - 回归 · [QualityRuleContractTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/QualityRuleContractTests.java)、[DataPolicyApiTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/DataPolicyApiTests.java)、[LineageLiveServerTests](../../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/lineage/LineageLiveServerTests.scala)
 - 多格式回归 · [MultiFormatGovernanceTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/MultiFormatGovernanceTests.java)
+- 增强验收 · [QualityEnhancedTests](../../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/QualityEnhancedTests.scala)、[QualityScheduleTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/QualityScheduleTests.java)

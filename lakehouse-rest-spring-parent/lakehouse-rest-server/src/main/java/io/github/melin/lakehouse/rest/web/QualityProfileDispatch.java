@@ -37,6 +37,19 @@ class QualityProfileDispatch {
         }
     }
 
+    // 只保存回写令牌摘要。重启或切换副本后，可用同一派发密钥恢复本窗口的单次授权。
+    String scheduledToken(String id) {
+        requireConfigured();
+        try {
+            var mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            var utf8 = java.nio.charset.StandardCharsets.UTF_8;
+            mac.init(new javax.crypto.spec.SecretKeySpec(credential.getBytes(utf8), "HmacSHA256"));
+            return java.util.HexFormat.of().formatHex(mac.doFinal(("quality-profile:" + id).getBytes(utf8)));
+        } catch (java.security.GeneralSecurityException failure) {
+            throw new IllegalStateException("Cannot derive quality callback token", failure);
+        }
+    }
+
     void submit(Submission submission, String runToken) {
         String body = Json.write(submission);
         try {

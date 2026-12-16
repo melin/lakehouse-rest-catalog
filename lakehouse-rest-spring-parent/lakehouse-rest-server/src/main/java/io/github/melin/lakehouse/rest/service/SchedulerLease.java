@@ -95,6 +95,7 @@ public class SchedulerLease {
      * 同一条虽然靠下游幂等能兜住，但会白白放大外部调用量。
      */
     public static final String CHANNEL_OUTBOX = "side-effect.dispatch";
+    public static final String CHANNEL_QUALITY = "quality.profile";
 
     /**
      * 通道清单。新增 {@code @Scheduled} 必须在这里登记——没登记就没人给它让路，
@@ -102,7 +103,7 @@ public class SchedulerLease {
      */
     private static final List<String> CHANNELS = List.of(CHANNEL_SCAN, CHANNEL_DISPATCH,
             CHANNEL_LINEAGE, CHANNEL_SENSITIVITY_SCAN, CHANNEL_SENSITIVITY_DISPATCH,
-            CHANNEL_OUTBOX);
+            CHANNEL_OUTBOX, CHANNEL_QUALITY);
 
     /** TTL 下限：节拍调得再快，租约也不该短于 30 秒——否则网络抖动就能造成双持有。 */
     private static final Duration MIN_TTL = Duration.ofSeconds(30);
@@ -306,6 +307,7 @@ public class SchedulerLease {
             return LINEAGE_TTL;
         }
         Duration interval = switch (channel) {
+            case CHANNEL_QUALITY -> Duration.ofSeconds(30);
             case CHANNEL_SCAN -> properties.getOptimization().getScanInterval();
             // 敏感识别的调度节拍是分钟级（cron 的最小粒度），提交节拍是十秒级（决定用户
             // 看到多久的延迟）——两个通道各自按自己的节拍派生，与表优化那两个一一对应

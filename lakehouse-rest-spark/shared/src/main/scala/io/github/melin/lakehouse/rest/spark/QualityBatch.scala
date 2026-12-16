@@ -3,6 +3,8 @@ package io.github.melin.lakehouse.rest.spark
 import com.fasterxml.jackson.databind.{JsonNode, ObjectMapper}
 import org.apache.spark.sql.{Column, DataFrame}
 import org.apache.spark.sql.functions._
+import org.apache.spark.sql.expressions.Window
+import org.apache.spark.sql.types.{TimestampNTZType, TimestampType}
 import org.apache.spark.storage.StorageLevel
 
 import java.net.URI
@@ -50,22 +52,63 @@ object QualityBatch {
   }
 
   def evaluate(input: DataFrame, run: JsonNode)(append: DataFrame => String): JsonNode = {
-    assess(input, run, Some(append))
+    assess(input, run, Some(append), None)
   }
 
   /** 只读巡检报告规则命中，保留目标表与输入数据。 */
   def profile(input: DataFrame, run: JsonNode): JsonNode =
-    assess(input, run, None)
+    assess(input, run, None, None)
 
-  private def assess(input: DataFrame, run: JsonNode, append: Option[DataFrame => String]): JsonNode = {
-    require(run.path("status").asText() == "QUEUED", "Only an unexecuted run can be assessed")
+  /** 隔离目标由受信任的作业绑定，控制面规则不能指定任意数据写入位置。 */
+  def evaluateWithQuarantine(input: DataFrame, run: JsonNode)
+                            (isolate: DataFrame => String, append: DataFrame => String): JsonNode =
+    assess(input, run, Some(append), Some(isolate))
+
+  private def condition(input: DataFrame, definition: JsonNode, run: JsonNode): Column = {
+    val name = definition.path("column").asText()
+    val value = attribute(name)
+    definition.path("dimension").asText() match {
+      case "UNIQUENESS" =>
+        require(input.columns.contains(name), "Missing uniqueness key")
+        // 整组重复键均违规，不依赖分区内的行顺序。空键单列为 UNKNOWN。
+        when(value.isNotNull, count(lit(1)).over(Window.partitionBy(value)) === 1L)
+      case "TIMELINESS" =>
+        val seconds = definition.path("maxAgeSeconds").asLong()
+        require(seconds > 0 && seconds <= 315360000L && run.path("evaluatedAt").isIntegralNumber)
+        val end = java.time.Instant.ofEpochMilli(run.get("evaluatedAt").asLong())
+        val start = end.minusSeconds(seconds)
+        input.schema(name).dataType match {
+          case TimestampType => value.between(java.sql.Timestamp.from(start), java.sql.Timestamp.from(end))
+          case TimestampNTZType =>
+            def utc(ts: java.time.Instant) = java.time.LocalDateTime.ofInstant(ts, java.time.ZoneOffset.UTC)
+            value.between(utc(start), utc(end))
+          case _ => throw new IllegalArgumentException("TIMELINESS requires a timestamp column")
+        }
+      case "COMPLETENESS" | "VALIDITY" => predicate(definition.path("predicate"), input.columns.toSet)
+      case other => throw new IllegalArgumentException(s"Unsupported quality dimension: $other")
+    }
+  }
+
+  private def assess(input: DataFrame, run: JsonNode, append: Option[DataFrame => String],
+                     isolate: Option[DataFrame => String]): JsonNode = {
+    val previous = run.path("result")
+    val priorIsolation = previous.path("quarantine").path("commit").asText()
+    val resume = isolate.isDefined && previous.path("commit").asText() == "NOT_STARTED" &&
+      Set("COMMITTED", "NOT_STARTED")(priorIsolation)
+    require(run.path("status").asText() == "QUEUED" || resume, "Run already executed or requires reconciliation")
     val schemaNames = input.columns.toSeq
     val rules = run.path("rules").elements().asScala.toVector
-    // 临时列名与用户列无关，投影回原 schema 后才交给表格式 writer。
+    val actions = rules.map(_.path("definition").path("action").asText())
+    require(actions.forall(Set("FLAG", "DROP", "FAIL", "QUARANTINE")), "Unsupported quality action")
+    if (append.isDefined && actions.contains("QUARANTINE")) {
+      require(isolate.isDefined && run.path("runId").asText().nonEmpty, "An explicit quarantine writer is required")
+      require(!schemaNames.exists(n => Set("_dq_rule_ids", "_dq_run_id")(n.toLowerCase(java.util.Locale.ROOT))),
+        "Reserved quarantine metadata column")
+    }
     val suffix = java.util.UUID.randomUUID().toString.replace("-", "")
     val names = rules.indices.map(i => s"__dq_${suffix}_$i")
     val projected = input.select((schemaNames.map(attribute) ++ rules.zip(names).map { case (rule, name) =>
-      predicate(rule.path("definition").path("predicate"), schemaNames.toSet).as(name)
+      condition(input, rule.path("definition"), run).as(name)
     }): _*)
     val marked = if (append.isDefined) projected.persist(StorageLevel.MEMORY_AND_DISK) else projected
     val result = json.createObjectNode()
@@ -73,37 +116,69 @@ object QualityBatch {
     try {
       val flags = names.map(attribute)
       val violations = flags.map(value => !coalesce(value, lit(false)))
-      val anyViolation = violations.foldLeft(lit(false))(_ || _)
-      val dropViolation = rules.zip(violations).collect {
-        case (rule, violation) if rule.path("definition").path("action").asText() == "DROP" => violation
+      def matches(action: String): Column = actions.zip(violations).collect {
+        case (a, violation) if a == action => violation
       }.foldLeft(lit(false))(_ || _)
-      val aggregates = Seq(count(lit(1)), count(when(anyViolation, 1)),
-        count(when(if (append.isDefined) dropViolation else lit(false), 1))) ++ flags.flatMap { value =>
+      val quarantine = matches("QUARANTINE")
+      val drop = matches("DROP") && !quarantine
+      val aggregates = Seq(count(lit(1)), count(when(violations.foldLeft(lit(false))(_ || _), 1)),
+        count(when(drop, 1)), count(when(quarantine, 1))) ++ flags.flatMap { value =>
         Seq(count(when(value, 1)), count(when(!value, 1)), count(when(value.isNull, 1)))
       }
       val counts = marked.agg(aggregates.head, aggregates.tail: _*).head()
-      result.putObject("batch").put("inputRows", counts.getLong(0))
-        .put("violatedRows", counts.getLong(1)).put("droppedRows", counts.getLong(2))
+      var blocked = false
       rules.zipWithIndex.foreach { case (rule, index) =>
         val entry = rows.addObject().put("ruleId", rule.path("ruleId").asText())
           .put("ruleVersion", rule.path("version").asInt())
-        entry.putObject("counts").put("passed", counts.getLong(3 * index + 3))
-          .put("failed", counts.getLong(3 * index + 4))
-          .put("unknown", counts.getLong(3 * index + 5)).put("notApplicable", 0)
+        val passed = counts.getLong(3 * index + 4)
+        entry.putObject("counts").put("passed", passed).put("failed", counts.getLong(3 * index + 5))
+          .put("unknown", counts.getLong(3 * index + 6)).put("notApplicable", 0)
+        if (actions(index) == "FAIL") {
+          val rate = rule.path("definition").path("minPassRate")
+          val threshold = if (rate.isNumber) rate.decimalValue() else java.math.BigDecimal.ONE
+          blocked ||= java.math.BigDecimal.valueOf(passed)
+            .compareTo(threshold.multiply(java.math.BigDecimal.valueOf(counts.getLong(0)))) < 0
+        }
       }
+      val writing = append.isDefined && !blocked
+      val isolated = if (writing) counts.getLong(3) else 0L
+      result.putObject("batch").put("inputRows", counts.getLong(0)).put("violatedRows", counts.getLong(1))
+        .put("droppedRows", if (writing) counts.getLong(2) else 0L).put("quarantinedRows", isolated)
       result.put("execution", "SUCCEEDED")
-      append match {
-        case None => result.put("commit", "NOT_APPLICABLE")
-        case Some(write) =>
-          val output = marked.filter(!dropViolation).select(schemaNames.map(attribute): _*)
+      if (append.isEmpty) result.put("commit", "NOT_APPLICABLE")
+      else if (blocked) result.put("commit", "BLOCKED")
+      else {
+        def commit(target: com.fasterxml.jackson.databind.node.ObjectNode, write: => String): Boolean = {
           try {
-            val commit = write(output)
-            require(commit != null && commit.nonEmpty, "Target must return a commit reference")
-            result.put("commit", "COMMITTED").put("commitRef", commit)
+            val ref = write
+            require(ref != null && ref.trim.nonEmpty && ref.length <= 255)
+            target.put("commit", "COMMITTED").put("commitRef", ref)
+            true
           } catch {
-            // Writer 异常时可能已经提交，调用方可对账并补报，不能盲目重写。
-            case NonFatal(_) => result.put("commit", "UNKNOWN")
+            case NonFatal(_) =>
+              target.put("commit", "UNKNOWN")
+              false
           }
+        }
+        result.put("commit", "NOT_STARTED")
+        if (resume) {
+          // 经 HTTP 返回的较小计数会解码为 IntNode，本地聚合为 LongNode。统一数字表示再比较。
+          val current = json.readTree(result.toString)
+          val saved = json.readTree(previous.toString)
+          require(isolated > 0 && saved.path("rules") == current.path("rules")
+            && saved.path("batch") == current.path("batch"), "Reconciliation must use the same frozen input and counters")
+          if (priorIsolation == "COMMITTED") result.set[JsonNode]("quarantine", previous.get("quarantine"))
+        }
+        val ready = (resume && priorIsolation == "COMMITTED") || isolated == 0 || {
+          val hits = rules.zip(violations).map { case (rule, violation) =>
+            when(violation, lit(rule.path("ruleId").asText()))
+          }
+          val evidence = marked.filter(quarantine).select((schemaNames.map(attribute) ++ Seq(
+            lit(run.path("runId").asText()).as("_dq_run_id"),
+            filter(array(hits: _*), (id: Column) => id.isNotNull).as("_dq_rule_ids"))): _*)
+          commit(result.putObject("quarantine"), isolate.get(evidence))
+        }
+        if (ready) commit(result, append.get(marked.filter(!quarantine && !drop).select(schemaNames.map(attribute): _*)))
       }
     } finally {
       if (append.isDefined) marked.unpersist()

@@ -15,6 +15,20 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class QualityRuleContractTests {
     @Test
+    void batchDimensionsRequireMatchingColumns() {
+        var schema = new PolicyExpressions.SchemaView(Set.of("amount", "ts"),
+                Map.of("amount", PolicyExpressions.INTEGER, "ts", PolicyExpressions.TIMESTAMP), Set.of());
+        assertEquals("unique_in_batch", QualityRuleContract.predicate(
+                Dimension.UNIQUENESS, "amount", null, schema).get("op"));
+        assertEquals("within_window", QualityRuleContract.predicate(
+                Dimension.TIMELINESS, "ts", null, schema).get("op"));
+        assertThrows(ApiException.class, () -> QualityRuleContract.predicate(
+                Dimension.TIMELINESS, "amount", null, schema));
+        assertThrows(ApiException.class, () -> QualityRuleContract.predicate(
+                Dimension.UNIQUENESS, "unknown", null, schema));
+    }
+
+    @Test
     void preservesThePredicateWithoutCoalescingUnknown() {
         var schema = new PolicyExpressions.SchemaView(Set.of("amount"),
                 Map.of("amount", PolicyExpressions.INTEGER), Set.of());

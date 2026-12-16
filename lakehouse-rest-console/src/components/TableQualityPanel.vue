@@ -36,10 +36,18 @@
         <p v-if="detail.result?.batch">
           输入 {{ detail.result.batch.inputRows }} 行 · 违规 {{ detail.result.batch.violatedRows }} 行
           · 丢弃 {{ detail.result.batch.droppedRows }} 行
+          · 分配至隔离表 {{ detail.result.batch.quarantinedRows ?? 0 }} 行
         </p>
-        <p v-if="detail.result?.commit === 'UNKNOWN'">提交状态未知，等待确认。</p>
+        <p v-if="detail.result">主表 · {{ commitLabel(detail.result.commit) }} {{ detail.result.commitRef }}</p>
+        <p v-if="detail.result?.quarantine">
+          隔离表 · {{ commitLabel(detail.result.quarantine.commit) }} {{ detail.result.quarantine.commitRef }}
+        </p>
+        <p v-if="detail.result?.commit === 'UNKNOWN' || detail.result?.quarantine?.commit === 'UNKNOWN'">
+          请先核对目标表的实际提交记录，避免重复写入。
+        </p>
         <el-table :data="ruleRows" empty-text="没有适用的规则">
           <el-table-column prop="name" label="规则" />
+          <el-table-column prop="action" label="处置" width="110" />
           <el-table-column prop="version" label="版本" width="75" />
           <el-table-column prop="passed" label="通过" width="85" />
           <el-table-column prop="failed" label="失败" width="85" />
@@ -75,6 +83,10 @@ const detail = ref(null)
 const showDetail = ref(false)
 
 const status = value => ({ QUEUED: '等待执行', SUCCEEDED: '执行完成', ERROR: '执行错误' })[value] ?? value
+const commitLabel = value => ({
+  NOT_APPLICABLE: '只读巡检', NOT_STARTED: '未提交', UNKNOWN: '待核对',
+  COMMITTED: '已提交', BLOCKED: '未达到通过率阈值，整批阻断',
+})[value] ?? value
 const verdict = value => ({ PASS: '通过', FAIL: '未达标', NO_DATA: '无数据', INDETERMINATE: '待判定' })[value] ?? value
 const formatDate = value => new Date(value).toLocaleString()
 
@@ -84,7 +96,7 @@ const ruleRows = computed(() => {
     const counts = results.get(rule.ruleId)
     const evaluated = counts ? counts.passed + counts.failed + counts.unknown : 0
     return {
-      name: rule.name, version: rule.version,
+      name: rule.name, version: rule.version, action: rule.definition.action,
       passed: counts?.passed ?? '—', failed: counts?.failed ?? '—', unknown: counts?.unknown ?? '—',
       passRate: evaluated ? `${(100 * counts.passed / evaluated).toFixed(1)}%` : '—',
     }

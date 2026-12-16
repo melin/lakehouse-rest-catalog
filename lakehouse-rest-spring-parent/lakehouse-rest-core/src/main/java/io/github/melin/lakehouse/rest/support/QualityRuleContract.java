@@ -4,11 +4,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** 一期质量规则的发布校验与逐规则统计契约。 */
+/** 质量规则的发布校验与逐规则统计契约。 */
 public final class QualityRuleContract {
 
-    public enum Dimension { COMPLETENESS, VALIDITY }
-    public enum Action { FLAG, DROP }
+    public enum Dimension { COMPLETENESS, VALIDITY, UNIQUENESS, TIMELINESS }
+    public enum Action { FLAG, DROP, FAIL, QUARANTINE }
     public enum Verdict { PASS, FAIL, NO_DATA }
 
     private QualityRuleContract() {
@@ -18,6 +18,17 @@ public final class QualityRuleContract {
                                                 PolicyExpressions.SchemaView schema) {
         if (dimension == null) {
             throw ApiException.badRequest("Quality rule dimension is required");
+        }
+        if (dimension == Dimension.UNIQUENESS || dimension == Dimension.TIMELINESS) {
+            if (column == null || column.isBlank() || expression != null || !schema.columns().contains(column)
+                    || PolicyExpressions.COMPLEX.equals(schema.types().get(column))) {
+                throw ApiException.badRequest("A single existing scalar column and no expression are required");
+            }
+            if (dimension == Dimension.TIMELINESS && !PolicyExpressions.TIMESTAMP.equals(schema.types().get(column))) {
+                throw ApiException.badRequest("TIMELINESS requires a timestamp column");
+            }
+            return Map.of("op", dimension == Dimension.UNIQUENESS ? "unique_in_batch" : "within_window",
+                    "operand", Map.of("col", column));
         }
         if (dimension == Dimension.COMPLETENESS) {
             if (column == null || column.isBlank() || expression != null) {
@@ -63,6 +74,11 @@ public final class QualityRuleContract {
         List<Finding> findings = new ArrayList<>(rules.size());
         boolean drop = false;
         for (Rule rule : rules) {
+            if (rule.action() == Action.FAIL || rule.action() == Action.QUARANTINE
+                    || "unique_in_batch".equals(rule.predicate().get("op"))
+                    || "within_window".equals(rule.predicate().get("op"))) {
+                throw ApiException.badRequest("This rule requires batch evaluation");
+            }
             Object value = PolicyExpressionEvaluator.eval(rule.predicate(), row);
             if (value != null && !(value instanceof Boolean)) {
                 throw ApiException.badRequest("Quality predicate did not produce a boolean result");

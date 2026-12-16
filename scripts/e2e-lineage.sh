@@ -44,7 +44,7 @@ fi
 
 echo "== 启动服务端（端口 ${PORT}，日志 ${LOG}） =="
 "$JAVA_HOME/bin/java" -jar "$JAR" \
-  --spring.profiles.active=h2 \
+  --spring.profiles.active=h2 --server.address=127.0.0.1 \
   --server.port="$PORT" \
   --lakehouse.rest.auto-create-catalog=true \
   --lakehouse.rest.auth.enabled=true \
@@ -126,7 +126,7 @@ VERSIONS=${SPARK:-"3.5 4.1"}
 STATUS=0
 for V in $VERSIONS; do
   echo "== 血缘端到端（Spark ${V}） =="
-  "$MVN" -o -pl ":lakehouse-rest-spark-${V}" test \
+  "$MVN" -o -pl ":lakehouse-rest-spark-${V}" -am test -Dsurefire.failIfNoSpecifiedTests=false \
     -Dtest=LineageLiveServerTests \
     -DfailIfNoTests=false \
     -De2e.management.url="$BASE/api/management/v1" \

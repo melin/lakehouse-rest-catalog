@@ -388,6 +388,76 @@ class LineageLiveServerTests {
       .map(row => row.getInt(0) -> row.getInt(1)).toSeq)
   }
 
+  @Test
+  def qualityQuarantineAndFailUseSeparatePaimonCommits(): Unit = {
+    import io.github.melin.lakehouse.rest.spark.QualityBatch
+    prepare()
+    val target = s"$catalog.$database.dq_events"
+    val isolated = s"$catalog.$database.dq_rejected"
+    session.sql(s"CREATE TABLE $target (id INT, ts TIMESTAMP) USING paimon").collect()
+    session.sql(s"CREATE TABLE $isolated (id INT, ts TIMESTAMP, _dq_run_id STRING, _dq_rule_ids ARRAY<STRING>) USING paimon").collect()
+    val http = HttpClient.newHttpClient()
+    val root = url.stripSuffix("/api/management/v1")
+    val info = HttpRequest.newBuilder(URI.create(s"$root/v1/$catalog/databases/$database/tables/dq_events"))
+      .header("Authorization", "Bearer " + token).GET().build()
+    val tableId = MAPPER.readTree(http.send(info, HttpResponse.BodyHandlers.ofString()).body()).path("id").asText()
+    val base = s"$url/catalogs/$catalog/quality"
+    val client = new QualityBatch.Client(URI.create(base + "/runs"), token)
+    def publish(name: String, dimension: String, action: String, column: String, extra: String = ""): Unit = {
+      val body = s"""{"tableId":"$tableId","name":"$name","dimension":"$dimension","action":"$action",
+                    |"column":"$column","severity":"ERROR"$extra}""".stripMargin
+      val req = HttpRequest.newBuilder(URI.create(base + "/rules"))
+        .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
+        .POST(HttpRequest.BodyPublishers.ofString(body)).build()
+      val response = http.send(req, HttpResponse.BodyHandlers.ofString())
+      assertEquals(201, response.statusCode(), () => response.body())
+    }
+    publish("duplicates", "UNIQUENESS", "QUARANTINE", "id")
+    publish("recent", "TIMELINESS", "DROP", "ts", ""","maxAgeSeconds":60""")
+    publish("threshold", "UNIQUENESS", "FAIL", "id", ""","minPassRate":0.5""")
+    val id = UUID.randomUUID().toString
+    val key = UUID.randomUUID().toString
+    val run = client.request(id, tableId, "batch:quarantine", key)
+    val now = run.path("evaluatedAt").asLong()
+    val input = session.sql(s"""SELECT id, timestamp_millis($now - age) AS ts
+                               |FROM VALUES (1,0),(1,70000),(2,70000),(3,0) AS t(id,age)""".stripMargin)
+    def receipt(name: String): String = {
+      val snapshots = s"$catalog.$database.`${name}$$snapshots`"
+      "snapshot:" + session.sql(s"SELECT max(snapshot_id) FROM $snapshots").head().getLong(0)
+    }
+    // 隔离表提交后丢失响应，主表必须等待对账。
+    val partial = QualityBatch.evaluateWithQuarantine(input, run)(bad => {
+      bad.writeTo(isolated).append()
+      throw new java.io.IOException("lost response")
+    }, _ => throw new AssertionError())
+    assertEquals("NOT_STARTED", partial.path("commit").asText())
+    assertEquals("UNKNOWN", partial.at("/quarantine/commit").asText())
+    client.report(id, partial, key)
+    assertEquals(2L, session.table(isolated).count())
+    assertEquals(0L, session.table(target).count())
+    val evidence = session.sql(s"SELECT _dq_run_id, size(_dq_rule_ids) FROM $isolated ORDER BY 2").collect()
+    assertTrue(evidence.forall(_.getString(0) == id))
+    assertEquals(List(2,3), evidence.map(_.getInt(1)).toList)
+    partial.path("quarantine").asInstanceOf[com.fasterxml.jackson.databind.node.ObjectNode]
+      .put("commit", "COMMITTED").put("commitRef", receipt("dq_rejected"))
+    val confirmed = client.report(id, partial, key)
+    val completed = QualityBatch.evaluateWithQuarantine(input, confirmed)(_ => throw new AssertionError(), good => {
+      good.writeTo(target).append()
+      receipt("dq_events")
+    })
+    assertEquals("COMMITTED", completed.path("commit").asText())
+    assertEquals(client.report(id, completed, key), client.report(id, completed, key))
+    assertEquals(List(3), session.table(target).collect().map(_.getInt(0)).toList)
+    assertEquals(2L, session.table(isolated).count())
+
+    val second = UUID.randomUUID().toString
+    val blockedRun = client.request(second, tableId, "batch:blocked", key)
+    val blocked = QualityBatch.evaluateWithQuarantine(input.filter("id = 1"), blockedRun)(
+      _ => throw new AssertionError(), _ => throw new AssertionError())
+    assertEquals("BLOCKED", blocked.path("commit").asText())
+    assertEquals("FAIL", client.report(second, blocked, key).path("qualityVerdict").asText())
+  }
+
   /** 建一个一次性的库与三张表，并灌一行源数据。 */
   private def prepare(): Unit = {
     database = "lineage_e2e_" + UUID.randomUUID().toString.replace("-", "").substring(0, 10)

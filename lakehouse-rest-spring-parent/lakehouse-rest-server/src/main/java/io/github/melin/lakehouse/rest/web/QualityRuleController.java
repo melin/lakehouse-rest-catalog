@@ -16,6 +16,7 @@ import io.github.melin.lakehouse.rest.support.Json;
 import io.github.melin.lakehouse.rest.support.QualityRuleContract;
 import io.github.melin.lakehouse.rest.support.QualityRuleContract.Action;
 import io.github.melin.lakehouse.rest.support.QualityRuleContract.Dimension;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
@@ -39,11 +40,11 @@ public class QualityRuleController {
 
     public record Publication(String tableId, String name, Integer baseVersion, Dimension dimension,
                               Action action, String severity, String column, Map<String, Object> expression,
-                              Boolean enabled) {
+                              Boolean enabled, Long maxAgeSeconds, BigDecimal minPassRate) {
     }
 
     public record Definition(Dimension dimension, Action action, String severity, String column,
-                             Map<String, Object> predicate, boolean enabled) {
+                             Map<String, Object> predicate, boolean enabled, Long maxAgeSeconds, BigDecimal minPassRate) {
     }
 
     public record Rule(String ruleId, String tableId, String name, int version, Definition definition,
@@ -97,7 +98,8 @@ public class QualityRuleController {
         }
         Definition old = view(rule).definition();
         return append(id, rule.getTableId(), rule.getRuleName(), baseVersion + 1,
-                new Definition(old.dimension(), old.action(), old.severity(), old.column(), old.predicate(), false));
+                new Definition(old.dimension(), old.action(), old.severity(), old.column(), old.predicate(), false,
+                        old.maxAgeSeconds(), old.minPassRate()));
     }
 
     private Rule append(String id, String tableId, String name, int version, Definition definition) {
@@ -121,10 +123,20 @@ public class QualityRuleController {
                 || !List.of("ERROR", "WARN", "INFO").contains(request.severity())) {
             throw ApiException.badRequest("Quality rule action and severity are required");
         }
+        Long age = request.maxAgeSeconds();
+        if (request.dimension() == Dimension.TIMELINESS
+                ? age == null || age <= 0 || age > 315360000L : age != null) {
+            throw ApiException.badRequest("Only TIMELINESS requires maxAgeSeconds between 1 and 315360000");
+        }
+        BigDecimal rate = request.minPassRate();
+        if (rate != null && (request.action() != Action.FAIL || rate.signum() < 0
+                || rate.compareTo(BigDecimal.ONE) > 0 || rate.scale() > 9 || rate.scale() < -9)) {
+            throw ApiException.badRequest("Only FAIL accepts minPassRate in [0,1] with up to nine decimal places");
+        }
         var schema = schemas.resolve(table);
         return new Definition(request.dimension(), request.action(), request.severity(), request.column(),
                 QualityRuleContract.predicate(request.dimension(), request.column(), request.expression(), schema),
-                !Boolean.FALSE.equals(request.enabled()));
+                !Boolean.FALSE.equals(request.enabled()), age, rate);
     }
 
     private QualityRuleVersionEntity current(String id) {

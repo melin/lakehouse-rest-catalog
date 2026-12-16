@@ -47,26 +47,48 @@ public class QualityRunController {
     }
 
     public enum Execution { SUCCEEDED, ERROR }
-    public enum Commit { NOT_APPLICABLE, NOT_STARTED, COMMITTED, UNKNOWN }
+    public enum Commit { NOT_APPLICABLE, NOT_STARTED, COMMITTED, UNKNOWN, BLOCKED }
 
     public record RuleResult(String ruleId, int ruleVersion, RuleCounts counts) {
     }
 
-    public record BatchCounts(long inputRows, long violatedRows, long droppedRows) {
+    public record BatchCounts(long inputRows, long violatedRows, long droppedRows, Long quarantinedRows) {
         public BatchCounts {
+            if (quarantinedRows == null) quarantinedRows = 0L;
             if (inputRows < 0 || violatedRows < 0 || droppedRows < 0
-                    || violatedRows > inputRows || droppedRows > violatedRows) {
+                    || violatedRows > inputRows || droppedRows > violatedRows
+                    || quarantinedRows < 0 || quarantinedRows > violatedRows - droppedRows) {
                 throw ApiException.badRequest("Invalid quality batch counts");
             }
         }
     }
 
+    public record Quarantine(Commit commit, String commitRef) {
+    }
+
     public record Result(Execution execution, Commit commit, String commitRef, List<RuleResult> rules,
-                         BatchCounts batch) {
+                         BatchCounts batch, Quarantine quarantine) {
     }
 
     public record Detail(String runId, String tableId, String inputRef, long evaluatedAt,
                          String status, String qualityVerdict, List<QualityRuleController.Rule> rules, Result result) {
+    }
+
+    /** 由数据库时间确定触发窗口。稳定 ID 同时防止易主和重启后重复创建运行。 */
+    @Transactional
+    public boolean schedule(String catalog, String tableId, String id) {
+        var existing = runs.findById(id).orElse(null);
+        String input;
+        if (existing == null) {
+            var table = rules.requireTable(catalog, tableId, Access.SELECT);
+            Long snapshot = table.getLatestSnapshotId();
+            if (snapshot == null || snapshot < 1) return false;
+            input = "snapshot:" + snapshot;
+        } else {
+            input = existing.getInputRef();
+        }
+        request(catalog, new Request(id, tableId, input, true), dispatcher.scheduledToken(id));
+        return true;
     }
 
     @PostMapping
@@ -209,13 +231,18 @@ public class QualityRunController {
                         || (result.commit() == Commit.NOT_APPLICABLE && result.batch().droppedRows() != 0))) {
             throw ApiException.badRequest("Batch counts do not match the rule results or the run mode");
         }
-        String normalized = Json.write(new Result(result.execution(), result.commit(), result.commitRef(), ordered, result.batch()));
+        if (result.commit() != Commit.NOT_APPLICABLE && run.getRequestDigest().equals(Digests.sha256Hex(
+                Json.write(new Request(id, run.getTableId(), run.getInputRef(), true))))) {
+            throw ApiException.badRequest("A scheduled or manual profile cannot commit data");
+        }
+        QualityResultChecks.validate(snapshot, result, ordered);
+        Result canonical = new Result(result.execution(), result.commit(), result.commitRef(), ordered,
+                result.batch(), result.quarantine());
+        String normalized = Json.write(canonical);
         if (run.getResultJson() != null && !run.getResultJson().equals(normalized)) {
             Result previous = Json.read(run.getResultJson(), Result.class);
-            if (previous.commit() != Commit.UNKNOWN
-                    || (result.commit() != Commit.COMMITTED && result.commit() != Commit.NOT_STARTED)
-                    || previous.execution() != result.execution() || !previous.rules().equals(ordered)
-                    || !java.util.Objects.equals(previous.batch(), result.batch())) {
+            // 旧结果缺少新增的可选字段，按反序列化后的语义比较。
+            if (!previous.equals(canonical) && !QualityResultChecks.reconciles(previous, canonical)) {
                 throw ApiException.conflict("Quality run already has a different final result");
             }
         }
