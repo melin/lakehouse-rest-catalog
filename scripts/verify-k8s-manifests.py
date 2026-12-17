@@ -12,8 +12,8 @@ Service 的 selector 差一个标签、卷名写错、ConfigMap 里引用了 Pod
 用法：
     python3 scripts/verify-k8s-manifests.py
 
-清单已简化为**单个文件** `deploy/kubernetes/lakehouse-rest.yaml`（三个文档，
-不再用 kustomize 组装）。直接读它并按 `---` 拆成多个资源。
+直接读取应用清单 lakehouse-rest.yaml 和独立的仓库卷清单 warehouse-pvc.yaml，
+按文档拆分后检查跨文件引用。
 
 **Namespace 不在清单里**：`lakehouse-rest` 是集群级前置资源，由使用方先建。
 因此这里也不再能靠「文档里的 Namespace」推断命名空间名——`NAMESPACE` 是常量，
@@ -379,12 +379,10 @@ if os.path.exists(dockerfile):
 # ---------------------------------------------------------------------------
 print("\n§10 「简化」的形态不被悄悄回退")
 # ---------------------------------------------------------------------------
-# 这一版刻意只留一个多文档文件、只在集群里跑一个 Deployment + 一个 Service：
-# 元数据库与 warehouse 都在集群外部（后者是节点目录）。文件被拆开、资源种类变多，
-# 都会让「命名空间自己写」「apply 顺序」这些假设失效——所以把形态本身也断言住。
-ALLOWED_FILES = {"lakehouse-rest.yaml"}
+# PVC 独立管理，卸载应用不删除仓库数据。
+ALLOWED_FILES = {"lakehouse-rest.yaml", "warehouse-pvc.yaml"}
 present = {n for n in os.listdir(KDIR) if n.endswith((".yaml", ".yml"))}
-check("清单目录只有约定的单个 YAML", present == ALLOWED_FILES,
+check("应用和仓库卷使用独立清单", present == ALLOWED_FILES,
       f"多出：{sorted(present - ALLOWED_FILES)}；缺少：{sorted(ALLOWED_FILES - present)}")
 
 # 踩过的坑：`kubectl apply -f <目录>` 会**按文件名排序**逐个 apply，拆成多份时
@@ -396,22 +394,34 @@ check("清单内不含 Namespace（命名空间由使用方预先创建）",
       "Namespace" not in by_kind,
       f"发现 Namespace 对象：{[d['metadata']['name'] for d in by_kind.get('Namespace', [])]}")
 
-check("集群内只有 ConfigMap / Deployment / Service 三种对象",
-      set(by_kind) <= {"ConfigMap", "Deployment", "Service"},
+check("清单包含应用和仓库卷",
+      set(by_kind) == {"ConfigMap", "Deployment", "Service", "PersistentVolumeClaim"},
       f"实际出现：{sorted(by_kind)}")
+claim = named("PersistentVolumeClaim", "lakehouse-rest-warehouse")
+check("滚动更新允许跨节点共享仓库", claim is not None and
+      "ReadWriteMany" in claim["spec"]["accessModes"])
+server = pod_spec(named("Deployment", "lakehouse-rest-server")) if named("Deployment", "lakehouse-rest-server") else {}
+check("仓库使用独立 PVC", any(v["name"] == "warehouse" and
+      v.get("persistentVolumeClaim", {}).get("claimName") == "lakehouse-rest-warehouse"
+      for v in server.get("volumes", [])))
+check("容器内保留原仓库路径", any(m["name"] == "warehouse" and
+      m["mountPath"] == "/tmp/paimon-warehouse" for c in server.get("containers", [])
+      for m in c.get("volumeMounts", [])))
+check("不绑定特定节点", not server.get("nodeName") and
+      "kubernetes.io/hostname" not in server.get("nodeSelector", {}))
 
 dangling = []
 for kind, w in all_workloads():
     for v in pod_spec(w).get("volumes", []):
         if v.get("secret"):
             dangling.append(f"{kind}/{w['metadata']['name']} 卷 {v['name']} 引用 Secret")
-        if v.get("persistentVolumeClaim"):
-            dangling.append(f"{kind}/{w['metadata']['name']} 卷 {v['name']} 引用 PVC")
+        check(f"{kind}/{w['metadata']['name']} 卷 {v['name']} 禁止使用 hostPath",
+              "hostPath" not in v)
     for c in containers_of(pod_spec(w)):
         for e in c.get("env", []) or []:
             if (e.get("valueFrom") or {}).get("secretKeyRef"):
                 dangling.append(f"{kind}/{w['metadata']['name']} 的 {e['name']} 引用 Secret")
-check("没有残留的 Secret / PVC 引用（这两种对象已不在清单里）", not dangling,
+check("没有未声明的 Secret 引用", not dangling,
       "；".join(dangling))
 
 svcs = [s for s in by_kind.get("Service", []) if s["spec"].get("type") == "NodePort"]
@@ -446,7 +456,7 @@ check("exec 都是 {command: [...]} 形状", not bad_exec, "；".join(bad_exec))
 # ---------------------------------------------------------------------------
 print("\n§12 root initContainer 的能力与其命令匹配")
 # ---------------------------------------------------------------------------
-# hostPath 卷根由 kubelet 以 root:root 创建，主容器以 uid 10001 运行，
+# 仓库卷的权限准备在启动主容器前完成。
 # 所以有一个以 root 跑的 initContainer 负责 chmod/chown。这里的坑是：
 # securityContext 一旦 `drop: [ALL]`，root 就**只剩显式 add 的能力**——
 # 实测漏掉 FOWNER 时，`chown 10001:10001 /data` 之后的 `chmod 0750 /data`

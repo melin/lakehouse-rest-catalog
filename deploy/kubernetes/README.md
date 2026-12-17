@@ -1,61 +1,21 @@
 # Kubernetes 部署
 
-`deploy/kubernetes/` 只有一个文件 `lakehouse-rest.yaml`，里面三个文档按顺序排好：
-
-```
-1. ConfigMap     lakehouse-rest-config（application-k8s.yml，数据库连接串在这里）
-2. Deployment    lakehouse-rest-server
-3. Service       lakehouse-rest-server（NodePort 30818）
-```
-
-**Namespace 不在这个文件里**，需要先建：
+应用和仓库卷独立管理。首次部署先检查存储类，再创建 PVC 和应用。
 
 ```bash
-kubectl create namespace lakehouse-rest        # 仅在不存在时
+kubectl get storageclass longhorn
+kubectl create namespace lakehouse-rest  # 仅首次且命名空间不存在时执行
+kubectl apply -f deploy/kubernetes/warehouse-pvc.yaml
+kubectl -n lakehouse-rest get pvc lakehouse-rest-warehouse
 kubectl apply -f deploy/kubernetes/lakehouse-rest.yaml
-kubectl -n lakehouse-rest get pods -w
+kubectl -n lakehouse-rest rollout status deployment/lakehouse-rest-server
 ```
 
-命名空间是集群级前置资源，通常由平台统一创建（并附带 ResourceQuota、NetworkPolicy、
-镜像仓库凭据）。写进应用清单的代价是引入「谁先建」的顺序依赖：
-`kubectl apply -f <目录>` 会**按文件名排序**逐个 apply，`configmap.yaml` 排在
-`namespace.yaml` 前面，于是第一个对象就报
-`Error from server (NotFound): namespaces "lakehouse-rest" not found`——而 Namespace
-明明「已经创建」，只是创建在后面。现在清单里不声明它，这个顺序问题从根上消失了，
-代价是首次部署多一条命令。
+## 1. 资源和数据生命周期
 
-三个文档都必须自己写 `namespace: lakehouse-rest`（没有 kustomize 统一注入）。
-漏写的那份会落到 `default`，表现是「apply 成功但 Pod 找不到 ConfigMap」。
-
----
-
-## 1. 为什么不带数据库、卷、Secret、PDB、Ingress
-
-上一版是一套自洽清单：MySQL StatefulSet、warehouse PVC、Secret、PDB、Ingress、
-kustomize 组装，一条 `kubectl apply -k` 起全套。**这一版把这些都推到集群外部**，
-理由是这套部署的真实用法：元数据库是现成的外部实例，仓库是节点本地目录，
-入口只需要一个固定端口。
-
-| 删掉的 | 现在怎么来 |
-| --- | --- |
-| `mysql.yaml`（StatefulSet + Service） | 外部 MySQL。连接串写在 `configmap.yaml` 的 `spring.datasource.url`；建表由应用启动时的 Flyway 自动完成（见 3.4），**不需要事先执行任何 SQL** |
-| `warehouse-pvc.yaml`（PVC） | 节点本地目录 `/data/paimon-warehouse`，`hostPath` 挂进容器（单副本，Pod 重建数据不丢） |
-| `secret.yaml`（Secret） | 不做 Secret。鉴权默认关闭，数据库口令直接写在 ConfigMap 里；配置中没有任何 `${...}` 占位符 |
-| `pdb.yaml`（PodDisruptionBudget） | 单副本本来没有可用性冗余，PDB 只能二选一：`minAvailable: 1` 会卡住节点排空，`maxUnavailable: 1` 等于没有保护 |
-| `ingress.yaml`（Ingress） | Service 用 NodePort 30818，从节点 IP 直接访问，不需要 Ingress 控制器 |
-| `service.yaml` | 合并进同一个文件（Service 对象还在，只是不再单独一个文件） |
-| `namespace.yaml` | 也不在清单里。命名空间改为使用方预先创建（`kubectl create namespace lakehouse-rest`），清单只管往里放对象 |
-| `kustomization.yaml` | 不再组装。三个文档各自写 `namespace: lakehouse-rest`，单文件直接 apply |
-
-**代价说清楚**：
-
-- 没有 Secret，数据库口令是明文写在 ConfigMap 里的——任何能读 ConfigMap 的人都能看到。
-  要换回「凭据单独授权」，得加一个 Secret + 两个 `secretKeyRef`，并在配置里写回
-  `${DB_PASSWORD}`；那正是这次简化删掉的东西。
-- hostPath 把 Pod 绑在节点上：换节点部署会看不到原来的数据。要跨节点，先换对象存储。
-- 没有 PDB，节点排空时这个 Pod 直接被驱逐；没有 Ingress，只有 NodePort 一条入口。
-
----
+- `warehouse-pvc.yaml` 创建 10 GiB 的 Longhorn 共享卷声明。其他集群需预先选择支持 ReadWriteMany 的存储类。
+- `lakehouse-rest.yaml` 包含 ConfigMap、Deployment 和 NodePort Service。部署前检查外部数据库连接和镜像版本，限制对含凭据的 ConfigMap 的访问。
+- 更新或卸载应用只操作应用清单。**不要删除整个目录下的资源或命名空间**。存储类回收策略为 Delete 时，删除 PVC 可导致仓库数据被删除。数据库和仓库卷需分别备份。
 
 ## 2. 部署步骤
 
@@ -65,7 +25,7 @@ kustomize 组装，一条 `kubectl apply -k` 起全套。**这一版把这些都
 | --- | --- |
 | Kubernetes | 1.24 及以上（清单只用 `apps/v1` 与 `v1` 的稳定 API） |
 | 外部 MySQL | 8.0，库为 `lakehouse_catalog` **且该库需已存在**（`create database` 是 DBA 的活，应用不建库）。表结构不用管：启动时 Flyway 从 jar 里的 `classpath:db/migration/mysql` 自动应用 V1 基线，之后 `ddl-auto: validate` 再校验一遍，不一致则启动失败 |
-| 节点目录 | `/data/paimon-warehouse` 由清单自动创建（`DirectoryOrCreate`），属主由 initContainer 修正为 10001 |
+| 仓库卷 | 支持 RWX 的 CSI 驱动，节点已具备相应挂载能力，卷根允许设置属主和权限 |
 | 镜像 | 需先构建并让节点拿得到，见 2.2 |
 
 ### 2.2 构建镜像
@@ -102,19 +62,11 @@ spring.datasource.password: <口令>
 lakehouse.rest.default-warehouse: file:///tmp/paimon-warehouse   # 见 2.4 的路径说明
 ```
 
-### 2.4 warehouse 路径为什么还是 `/tmp/paimon-warehouse`
+### 2.4 从节点目录切换到持久卷
 
-节点上的目录是 `/data/paimon-warehouse`，容器里挂的却是 `/tmp/paimon-warehouse`。
-不是笔误：**已登记 catalog 的 warehouse 存在 MySQL 里**（`catalog.warehouse` 列），
-不随清单改。把容器内路径换掉，这些 catalog 会指向一个不存在的目录，表现为
-「表还在、数据没了」。所以容器内沿用旧路径，节点目录取个清楚的名字。
+保持容器路径 `/tmp/paimon-warehouse`，已登记的 `file://` 地址不变。`/tmp` 其余部分仍用 emptyDir。
 
-代价是这一层挂载落在 emptyDir `/tmp` 之内——`volumeMounts` 里 `/tmp` 必须排在
-`/tmp/paimon-warehouse` 之前，否则子挂载会被父挂载遮蔽，数据写进 emptyDir，
-Pod 一重建就丢。
-
-新建集群（库里没有 catalog 记录）可以把两边都改成 `/data/paimon-warehouse`，
-配置也一起改，那样更直观。
+升级前检查原 Pod 的仓库目录，包括隐藏文件。若有数据，先暂停写入、备份并迁移到独立 PVC，核对文件和权限后再切换。直接更换卷不会自动复制文件。原目录为空时可直接切换。解除旧的节点绑定并核实新 Pod 的挂载，切换后如有新写入，回退前还需同步增量。
 
 ### 2.5 应用与验证
 
@@ -146,10 +98,7 @@ curl -s http://127.0.0.1:8080/api/management/v1/catalogs
 
 ### 3.1 副本数固定为 1
 
-warehouse 是节点本地目录 + `file://` 协议。扩到 2 个副本，第二个 Pod 要么调度到
-同一节点、要么各写一份互不相干的数据（表现为「建的表时有时无」）。
-要横向扩展必须先把仓库换成对象存储（S3 / Azure Blob / GCS / 华为云 OBS / 阿里云 OSS / 腾讯云 COS），
-换成 `s3://...` 之后 `hostPath` 卷与 `prepare-warehouse` 都可以删掉。
+服务默认运行一个副本。共享卷允许滚动更新期间新旧 Pod 在不同节点同时挂载。扩容前仍需验证并发写入语义。外部引擎访问 file:// 目录时也需相同的共享挂载。
 
 ### 3.2 探针用 exec + curl，而不是 httpGet
 
@@ -158,32 +107,9 @@ warehouse 是节点本地目录 + `file://` 协议。扩到 2 个副本，第二
 「容器在跑、日志正常，但 Service 没有后端」。所以探针显式把 401/403 也算作
 「进程已经在处理请求」，与 Dockerfile 的 `HEALTHCHECK` 一致。
 
-### 3.3 hostPath 的属主要自己修
+### 3.3 仓库目录权限
 
-`hostPath` 目录由 kubelet 以 root 创建（0755），而主容器以 uid 10001 运行、
-根文件系统只读。**`fsGroup` 对 hostPath 不生效**（这是它与 PVC 的关键差别），
-所以有 `prepare-warehouse` 这个 initContainer：以 root 跑一次 `chmod 0750` +
-`chown 10001:10001`，之后主容器全程非 root。不修的话启动报「warehouse 目录不可写」。
-
-**这里有两个必须一起做对的细节**，错任一个都只在真集群里暴露：
-
-```yaml
-command: ["/bin/sh", "-c", "chmod 0750 /data && chown 10001:10001 /data"]
-securityContext:
-  runAsUser: 0
-  capabilities: {drop: [ALL], add: [CHOWN, FOWNER]}
-```
-
-- **顺序**：必须先 `chmod` 再 `chown`。`chown` 一执行，`/data` 的属主就变成 10001，
-  此时当前 fsuid 仍是 0——再 `chmod` 就是「改别人的文件」，需要 `CAP_FOWNER`。
-- **能力**：`drop: [ALL]` 之后 root 只剩显式 add 的能力。`chown` 要 `CAP_CHOWN`，
-  `chmod` 在属主不是 0 时要 `CAP_FOWNER`。只给 `CHOWN` 的后果是
-  `chmod: changing permissions of '/data': Operation not permitted`，
-  Pod 卡在 `Init:0/1`，日志里只有这一句。
-
-它复用服务端镜像而不是 busybox——多一个镜像就是多一处镜像源与架构问题，
-而这里的命令只需要 `sh` + `chmod` + `chown`。`scripts/verify-k8s-manifests.py` §12
-会按命令里出现的 `chmod`/`chown` 反查能力是否够（漏了直接红）。
+`prepare-warehouse` 挂载同一 PVC 到 `/data`，仅设置卷根权限为 0750、属主为 10001:10001。应用容器通过原仓库路径访问。
 
 ### 3.4 建表语句随 jar 走，不由部署方执行
 
@@ -249,14 +175,7 @@ mvn -o -pl :lakehouse-rest-server -am clean package -DskipTests
 python3 scripts/verify-k8s-manifests.py
 ```
 
-它直接读这一个文件（按 `---` 拆成三个资源），核对跨文件引用：selector 能否选中 Pod、
-卷名与卷定义是否对得上、`ConfigMap` 引用是否存在、**配置里的 `${...}` 是否都有
-对应环境变量**、探针端口与 containerPort 是否一致、清单引用的镜像是否都在
-Dockerfile 里有构建命令。
-
-§10 盯「简化」的形态：目录只能有这一个 YAML、**清单里不许出现 Namespace 对象**
-（命名空间由使用方预先创建）、集群内只允许 ConfigMap / Deployment / Service 三种对象、
-不允许残留 Secret / PVC 引用、Service 必须是 NodePort 30818。
+脚本检查应用和 PVC 的引用、容器挂载路径、探针、镜像与端口。第 10 组检查禁止使用 hostPath 和固定主机名，要求仓库使用独立的 RWX PVC。
 
 §11 盯 schema 里容易写错的一处：所有 `exec` 必须写成 `exec.command: [...]`。
 把命令直接挂在 `exec:` 下面（YAML 列表）能过 YAML 解析、也能过
@@ -272,26 +191,15 @@ dry-run 和 schema 校验都不会拦，只有 Pod 真的跑起来才报。
 
 ---
 
-## 5. 已验证到什么程度
+## 5. 部署验收
 
-| 项目 | 方式 | 结果 |
-| --- | --- | --- |
-| YAML 语法与跨文件引用 | `scripts/verify-k8s-manifests.py` | §1–§12 全部通过（3 个资源） |
-| API schema 能否被 apiserver 接受 | `kubectl apply --dry-run=client --validate=true -f deploy/kubernetes/lakehouse-rest.yaml` | 三件对象均通过（`--validate=true` 会拉集群 OpenAPI，`preStop.exec` 那类 schema 错误能抓到；不需要写权限，命名空间正在 Terminating 时也能跑） |
-| 配置能否被服务端解析 | 把 ConfigMap 里的 `application-k8s.yml` 原样交给服务端 | profile 生效、Hikari 连上 MySQL、`/v1/config` 返回配置的 warehouse |
-| 鉴权与授权 | 同上实例 | 无令牌 401、错误令牌 401、正确令牌 200 |
-| 端到端可用 | 同上实例 | 建库 200、建表 200、读回表列表正确、MySQL 中有对应记录 |
+检查 PVC 处于 Bound，Deployment 就绪，容器的仓库路径是独立挂载点且可读写。检查 Service 仅指向就绪的 Pod，并验证控制台和 API 鉴权响应。
 
-**Pod 真正跑起来这件事没有在本仓库验证过**：本地只有 `--dry-run=server` 这一层
-（它证明 schema 与命名空间都对，但不会调度 Pod）。首次在集群里部署时重点看三处：
-hostPath 的属主是否修好、`/tmp` 与 `/tmp/paimon-warehouse` 两层挂载的先后、
-NodePort 是否被节点防火墙放行。
-
-> 提一句代价：`--dry-run=client --validate=false` 只做 YAML 解析，抓不到 schema 级
-> 错误——`preStop.exec` 写成裸数组就是被它放过去的。要提前发现这类问题，
-> 本地要么用 `--dry-run=server`，要么靠 §11 那条断言。
-
----
+```bash
+kubectl -n lakehouse-rest get pvc,pod -o wide
+kubectl -n lakehouse-rest exec deploy/lakehouse-rest-server -c lakehouse-rest-server -- df -T /tmp/paimon-warehouse
+kubectl -n lakehouse-rest get endpointslice -l kubernetes.io/service-name=lakehouse-rest-server
+```
 
 ## 6. 常见问题
 
@@ -322,22 +230,9 @@ kubectl get namespace lakehouse-rest -o json \
 `exec: {command: [sleep, "5"]}`，不是 `exec: [sleep, "5"]`。
 `--dry-run=client --validate=false` 看不出这个错，用 `--dry-run=server` 才能提前发现。
 
-**Pod 起不来，日志报 warehouse 目录不可写**
-`prepare-warehouse` 没跑成功，或者节点上的 `/data/paimon-warehouse` 被别的
-Pod/人以别的属主占着。先确认 initContainer 的日志：
-`kubectl -n lakehouse-rest logs <pod> -c prepare-warehouse`。
-手工修：`sudo chmod 0750 /data/paimon-warehouse && sudo chown -R 10001:10001 /data/paimon-warehouse`。
+**仓库卷挂载或权限准备失败**
 
-**initContainer 报 `chmod: changing permissions of '/data': Operation not permitted`**
-两种成因，按顺序排查：
-1. `securityContext.capabilities` 只 add 了 `CHOWN`，缺 `FOWNER`——`drop: [ALL]` 之后
-   root 也只剩显式列出的能力。补上 `FOWNER`（§3.3）。
-2. 命令顺序是 `chown` 在前、`chmod` 在后：`chown` 已经把属主改成 10001，
-   随后的 `chmod` 就是在改别人的文件。调成先 `chmod` 再 `chown`。
-
-如果节点上的目录根本不允许改（NFS/CIFS 带 `root_squash`、或宿主机是
-只读挂载），那不是能力问题，`chmod` 永远会 EPERM——这种场景要把 warehouse
-换成对象存储，或改用能正常做属主管理的 PVC。
+检查 `kubectl -n lakehouse-rest describe pvc lakehouse-rest-warehouse`、Pod 事件以及 `prepare-warehouse` 日志。确认存储类可提供 RWX、目标节点具备 NFS 客户端能力，且共享卷允许设置目录权限。
 
 **表在、数据没了**
 容器内 warehouse 路径与 `catalog.warehouse` 对不上（见 2.4），或者

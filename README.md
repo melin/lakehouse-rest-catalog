@@ -1336,32 +1336,16 @@ BUILDER=mirrorb ./scripts/build-image.sh
 
 ### 8.2 Kubernetes
 
-`deploy/kubernetes/` 只有**一个文件** `lakehouse-rest.yaml`，三个文档按序排好：
-ConfigMap（服务端配置，含外部 MySQL 连接串）→ Deployment → Service。
+部署前检查 [Kubernetes 部署说明](deploy/kubernetes/README.md) 中的外部 MySQL、镜像和存储前置条件。默认使用独立 10 GiB Longhorn RWX PVC，容器仓库路径保持为 `/tmp/paimon-warehouse`。从节点目录升级时需先检查并迁移已有数据。
 
 ```bash
 kubectl create namespace lakehouse-rest        # 仅在不存在时
+kubectl apply -f deploy/kubernetes/warehouse-pvc.yaml
 kubectl apply -f deploy/kubernetes/lakehouse-rest.yaml
+kubectl -n lakehouse-rest rollout status deployment/lakehouse-rest-server
 ```
 
-**Namespace 不在清单里**：它是集群级前置资源，由使用方先建。这样也顺带消掉了
-顺序依赖——`kubectl apply -f <目录>` 按文件名排序逐个 apply，早期拆成多份时
-`configmap.yaml` 排在 `namespace.yaml` 前面，第一个对象就报
-`namespaces "lakehouse-rest" not found`，而 Namespace 其实「已经创建」，只是创建在后面。
-
-上一版那套自洽清单（MySQL StatefulSet、warehouse PVC、Secret、PDB、Ingress、
-kustomize 组装）已经简化掉：元数据库用外部实例、warehouse 用节点目录 hostPath、
-凭据直接写在 ConfigMap 里（鉴权默认关闭）、入口是 NodePort 30818。
-**外部库只需存在，表由 Pod 启动时建**（Flyway，见 2.1），部署方不用执行任何 SQL。
-完整说明在其目录下的 `README.md`，三条比较关键的取舍：
-
-- **副本数固定为 1**：warehouse 是节点本地目录 + `file://`，多副本会各写一份
-  不同的数据。要横向扩展需要先把仓库换成对象存储（服务端已支持 S3 / Azure Blob / GCS）。
-- **探针用 exec + curl 而不是 httpGet**：`httpGet` 只把 200–399 视为成功，
-  而开启鉴权后 `/v1/config` 无令牌返回 401，会让 Pod 永远不 Ready——
-  表现是「容器在跑、日志正常，但 Service 没有后端」。
-- **hostPath 的属主要自己修**：`fsGroup` 对 hostPath 不生效（这是它与 PVC 的关键差别），
-  靠一个以 root 跑的 initContainer 做一次 `chown 10001:10001`，否则启动报目录不可写。
+应用使用单副本和 NodePort 30818。更新和卸载应用时保留 PVC，避免触发底层卷回收。
 
 清单的内部一致性有脚本检查，不需要集群：
 
@@ -1371,15 +1355,7 @@ python3 scripts/verify-k8s-manifests.py
 
 它核对的是跨文件引用——selector 能否选中 Pod、卷名与卷定义是否对得上、
 **配置里的 `${...}` 是否都有对应环境变量**、探针端口与 containerPort 是否一致、
-清单引用的镜像是否都在 Dockerfile 里有构建命令；§10 另外盯住「简化」的形态
-（目录只有这一个 YAML、清单里不许出现 Namespace 对象、集群内只有三类对象、
-不允许残留 Secret / PVC 引用、Service 必须是 NodePort 30818），§11 盯
-`exec` 必须写成 `exec.command: [...]`（写成裸数组会被 apiserver 拒绝，
-而 `--dry-run=client --validate=false` 看不出来），§12 按 root initContainer 的命令
-反查 capability（`chmod` 缺 `CAP_FOWNER` 会让 Pod 卡在 Init 阶段、
-只报一句 `Operation not permitted`）。
-这些错误 `kubectl apply` 时都不会报，只在运行时表现成 Pod 一直 Pending
-或启动时报「解析不了占位符」。
+清单中的镜像与 Dockerfile 示例是否一致。脚本还会检查仓库使用独立的 RWX PVC，禁止节点目录挂载和主机名绑定。
 
 真要做 schema 级校验，用 `kubectl apply --dry-run=client --validate=true -f deploy/kubernetes/lakehouse-rest.yaml`
 （拉集群 OpenAPI 校验，不写任何东西）；要连调度与准入一起试，才用 `--dry-run=server`，

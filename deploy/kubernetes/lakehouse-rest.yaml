@@ -1,4 +1,4 @@
-# LakeHouse Catalog Server —— 整套部署只有这一个文件。
+# LakeHouse Catalog Server —— 应用清单，仓库卷由 warehouse-pvc.yaml 独立管理。
 #
 # ---------------------------------------------------------------------------
 # 本文件创建什么、不创建什么
@@ -19,6 +19,7 @@
 # 首次部署：
 #   kubectl create namespace lakehouse-rest
 # 之后每次：
+#   kubectl apply -f deploy/kubernetes/warehouse-pvc.yaml
 #   kubectl apply -f deploy/kubernetes/lakehouse-rest.yaml
 #
 # 三个对象都必须自己写 `namespace: lakehouse-rest`——不再由 kustomize 统一注入。
@@ -531,16 +532,10 @@ data:
 # LakeHouse Catalog Server —— 这两件对象就是集群里的全部工作负载与入口。
 #
 # ---------------------------------------------------------------------------
-# 与上一版相比：删掉了 mysql / warehouse-pvc / secret / pdb / ingress / namespace
-# 六份，Service 与 ConfigMap 合并进本文件。
-# ---------------------------------------------------------------------------
-# 删掉的每一份都对应一个「交给集群外部」的决定：
-#
 #   - MySQL       → 外部实例，连接串写在本文件 ConfigMap 段的 application-k8s.yml 里
 #                   （jdbc:mysql://<host>:3306/lakehouse_catalog）。集群里不再起
 #                   数据库，因此也没有「等 MySQL 就绪」的 initContainer。
-#   - warehouse   → 节点本地目录 /data/paimon-warehouse，用 hostPath 挂进来。
-#                   单副本 + 单节点目录，Pod 重建数据不丢；扩副本前必须先换对象存储。
+#   - warehouse   → 独立的 RWX PVC，滚动更新时新旧 Pod 可以跨节点挂载。
 #   - 凭据        → 不做 Secret。鉴权默认关闭，数据库口令直接写在 ConfigMap 里，
 #                   配置中没有任何 ${...} 占位符——这也是删掉 secret.yaml 的前提。
 #   - 入口        → Service 用 NodePort，集群外 http://<节点IP>:30818；集群内仍可用
@@ -550,6 +545,7 @@ data:
 #
 # 应用（命名空间需先存在，见文件头）：
 #   kubectl create namespace lakehouse-rest
+#   kubectl apply -f deploy/kubernetes/warehouse-pvc.yaml
 #   kubectl apply -f deploy/kubernetes/lakehouse-rest.yaml
 #
 # 名字的词根是 lakehouse-rest-server，镜像是 lakehouse-rest-catalog。改名字不是改一处：
@@ -574,10 +570,7 @@ metadata:
     app.kubernetes.io/name: lakehouse-rest-server
     app.kubernetes.io/component: server
 spec:
-  # 固定 1 副本，不是保守，是当前存储形态下的硬约束：
-  # warehouse 是节点本地目录 + file:// 协议，多副本若调度到不同节点会各写一份
-  # 互不相干的数据（表现为「建的表时有时无」）。要横向扩展必须先把仓库换成对象存储
-  # （S3 / Azure Blob / GCS / 阿里云 OSS / 华为云 OBS / 腾讯云 COS），服务端已支持这几种。
+  # 保持单副本，跨节点滚动更新时共享仓库卷。
   replicas: 1
   # 滚动更新时先起新 Pod 再停旧 Pod。配合 server.shutdown=graceful，
   # 更新过程中不会有请求失败。
@@ -600,11 +593,7 @@ spec:
       # 用于 preStop 的等待与 JVM 收尾。设小了会把优雅停机截断。
       terminationGracePeriodSeconds: 45
       initContainers:
-        # hostPath 目录由 kubelet 以 root 创建（0755 root:root）。本清单不再为
-        # Deployment 设置任何 securityContext，主容器与 initContainer 都直接以 root
-        # 运行，因此 /data 由 root 持有、可直接写入，无需属主修正。这里仍顺手做一次
-        # chown 10001:10001 + chmod 0750，仅为兼容「将来若切回非 root 运行」——
-        # 那时再补回 Pod/容器 securityContext，目录属主已经就绪。
+        # 设置仓库卷根目录权限，存储驱动需允许 chmod 和 chown。
         - name: prepare-warehouse
           image: registry.cn-hangzhou.aliyuncs.com/melin_1204/lakehouse-rest-catalog:1.0.0
           imagePullPolicy: Always
@@ -624,8 +613,6 @@ spec:
               chown 10001:10001 /data
               echo "warehouse 目录属主已就绪: $(ls -ld /data)"
           volumeMounts:
-            # 挂的就是主容器那份 warehouse 卷，这里的 /data 即节点上的
-            # /data/paimon-warehouse——chown 落在卷根目录上。
             - name: warehouse
               mountPath: /data
       containers:
@@ -731,9 +718,7 @@ spec:
             - name: config
               mountPath: /app/config
               readOnly: true
-            # 顺序有意为之：先挂 /tmp（emptyDir），再挂它下面的 /tmp/paimon-warehouse
-            # （hostPath）。反过来写会出现子挂载被父挂载遮蔽——表现是 warehouse
-            # 目录看起来是空的，而数据其实写进了 emptyDir，Pod 一重建就没了。
+            # 临时目录和下层持久仓库分别挂载。
             - name: tmp
               mountPath: /tmp
             - name: warehouse
@@ -744,20 +729,10 @@ spec:
             name: lakehouse-rest-config
         - name: tmp
           emptyDir: {}
-        # 表数据与 Paimon 元数据文件（schema/、snapshot/、manifest/）落在节点目录上。
-        # MySQL 里只有 catalog / namespace / table 的定义，两者都要持久化：
-        # 只保住 MySQL 会得到一堆指向不存在文件的表定义。
-        #
-        # 容器内路径**刻意仍是 /tmp/paimon-warehouse**：ConfigMap 里
-        # default-warehouse 与 initial-catalog.warehouse 都写着 file:///tmp/paimon-warehouse，
-        # 而已登记 catalog 的 warehouse 存在 MySQL 里、不随清单改。改容器内路径会让
-        # 那些 catalog 全部指向一个不存在的目录。节点上的真实目录是 /data/paimon-warehouse，
-        # 名字取得清楚一些，容器内沿用旧路径只为兼容。
+        # 保留既有 catalog 登记的 file:///tmp/paimon-warehouse。
         - name: warehouse
-          hostPath:
-            path: /data/paimon-warehouse
-            # 目录不存在时由 kubelet 以 root 创建（0755），属主由 prepare-warehouse 修正。
-            type: DirectoryOrCreate
+          persistentVolumeClaim:
+            claimName: lakehouse-rest-warehouse
 ---
 # 服务端入口。集群内的引擎（Spark / Flink 任务）走
 # lakehouse-rest-server.lakehouse-rest.svc:8080；集群外用 NodePort。

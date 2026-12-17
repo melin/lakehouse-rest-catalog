@@ -1,0 +1,13 @@
+# 独立管理仓库卷。更新或卸载应用时保留 PVC，以免触发存储类的 Delete 回收策略。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lakehouse-rest-warehouse
+  namespace: lakehouse-rest
+spec:
+  storageClassName: longhorn
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 10Gi
