@@ -80,7 +80,7 @@ done
 mvn -o -pl :lakehouse-rest-server -am -Dfrontend.skip=true -Dsurefire.failIfNoSpecifiedTests=false -Dtest=SensitivityPushScanTests,ScanCallbackAuthTests,FlywayBaselineTests,ManagementApiTests,IdentityProviderApiTests,IdentityProviderServiceTests,ConsoleAuthOidcConfigTests,ConsoleAuthEndpointTests,OidcServiceTests,TokenExchangeTests,LayerArchitectureTests,GovernanceArchitectureTests,IdentityProviderSettingsTests,LineageAuthorizationTests,LineageApiTests,PaimonPreviewReadTests,IcebergPreviewTableTests,DataPolicyApiTests,PolicyPreviewTests,PermissionManagementTests,ProtocolIsolationTests test
 ~~~
 
-控制台 npm test 160 项、npm run build 及 verify-console.py 266 项通过。Flyway 在 H2 的 MySQL、PostgreSQL 兼容模式验证，未连接真实数据库。未执行浏览器端到端、外部 IdP 或真实非空 Iceberg 快照验收。上表保留第二批历史统计，当前状态以 FRS.md 为准。
+控制台 npm test 160 项、npm run build 及 verify-console.py 266 项通过。Flyway 在 H2 的 MySQL、PostgreSQL 兼容模式验证，未连接真实数据库。该轮未执行浏览器端到端、外部 IdP 或真实非空 Iceberg 快照验收。后续见 [121965a 真实环境补验与 V12、V13 升级](p0-live-121965a.md)。上表保留第二批历史统计，当前状态以 FRS.md 为准。
 
 ## FRS-0001
 
@@ -433,7 +433,7 @@ FRS-0034 通过
 [catalog-admin · 主体管理与密钥轮换](../../openspec/specs/catalog-admin/spec.md#requirement-主体管理与密钥轮换) · [原始范围](../../docs/management-api-overview.md) · 创建、查询、停用主体及轮换客户端凭据，读取详情不回显秘密。
 
 - 实现与配置 · [PrincipalService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/PrincipalService.java)
-- 边界 · 主体服务有轮换、重置和删除接口，尚未确认独立停用语义。
+- 边界 · 停用期间拒绝已有令牌，恢复后未过期的令牌可能再次可用。
 - 场景验收 FRS-0037 · 管理员创建主体并签发客户端凭据 · 通过 · 详情隐藏凭据，轮换保留 clientId 并更换密钥。[ManagementApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ManagementApiTests.java) `principalLifecycleAndCredentials`
 - 场景验收 FRS-0037 · 轮换后验证旧密钥失效，单独核对主体停用能力 · 通过 · 原密钥不可继续使用，查询不显示客户端秘密。 [ConsoleAuthEndpointTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ConsoleAuthEndpointTests.java) `rotationRejectsTheOldSecretAndAcceptsItsReplacement`、`suspensionBlocksExistingTokensAndNewLogins`
 
@@ -736,16 +736,18 @@ FRS-0065 通过
 
 ## FRS-0068
 
-**P0 · 待验收**　服务管理员可以持久化已配置 OIDC 的开关和 scope。IdentityProviderSettingsTests 覆盖越权、非法 scope、保存、读回、冲突与恢复。issuer、密钥和声明映射仍由部署管理，未验证外部 IdP 与重启场景。
+**P0 · 已通过**　在 Keycloak 上验证部署开关、重启与在线设置。两种数据库均通过控制台保存和刷新复验。issuer、密钥和映射由部署管理。
 
 依据见[IdentityProviderController](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/IdentityProviderController.java)、[IdentityProviderService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/IdentityProviderService.java)。
 
 [sso · 身份提供方管理](../../openspec/specs/sso/spec.md#requirement-身份提供方管理) · [原始范围](../../docs/sso-catalog-identity-design.md) · 校验发现配置、保存及停用，敏感字段只写。
 
 - 实现与配置 · [IdentityProviderService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/IdentityProviderService.java)
-- 边界 · 当前控制器只有读取、探测和声明样例，未提供管理端保存或停用接口。
+- 边界 · 在线管理只开放启停、scope 与并发版本，不允许在线修改信任来源。
 - 场景验收 FRS-0068 · 管理员读取身份提供方配置并发起诊断 · 通过 · 按步骤报告配置问题，读取接口隐藏敏感值。[IdentityProviderServiceTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/IdentityProviderServiceTests.java) `unreachableIssuerFailsDiscoveryWithoutHidingConfigProblems`、`readNeverExposesAnythingButConfiguration` [IdentityProviderApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/IdentityProviderApiTests.java) `readsEffectiveConfigurationWhenOidcIsOff`、`probeClassifiesEachStepEvenWhenDisabled`
-- 场景验收 FRS-0068 · 修改外部配置并重启，验证启用与停用后的有效配置 · 待验收 · 发现结果与实际启用的配置一致，敏感值不可读回。
+- 场景验收 FRS-0068 · 修改外部配置并重启，验证启用与停用后的有效配置 · 通过 · 发现结果与实际启用的配置一致，敏感值不可读回。 [实测记录](p0-live-121965a.md#frs-0068)
+
+FRS-0068 通过
 
 ## FRS-0069
 
@@ -1022,7 +1024,7 @@ FRS-0091 通过
 
 ## FRS-0093
 
-**P0 · 待验收**　授权页和策略页共用三格式候选查询，新增原生 Lance 及单表列级 SELECT 白名单。仍需逐格式在浏览器核对级联切换、候选与实际提交载荷。
+**P0 · 已通过**　Chrome 逐级选择 Paimon、Iceberg、Lance 库表列，核对实际授权载荷及重启后清单。
 
 依据见[PermissionsView.vue](../../lakehouse-rest-console/src/views/PermissionsView.vue)、[PrincipalRolesView.vue](../../lakehouse-rest-console/src/views/PrincipalRolesView.vue)。
 
@@ -1030,7 +1032,9 @@ FRS-0091 通过
 
 - 实现与配置 · [PermissionsView.vue](../../lakehouse-rest-console/src/views/PermissionsView.vue)
 - 场景验收 FRS-0093 · 为主体装配角色并访问多级命名空间 · 通过 · 按角色和命名空间匹配授权。[ManagementApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ManagementApiTests.java) `principalRoleLifecycleAndAssignment` [PermissionManagementTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/PermissionManagementTests.java) `namespaceGrantMatchesMultiLevelNamespace`、`roleGrantResolvesThroughPrincipalRole`
-- 场景验收 FRS-0093 · 三格式逐级选择库表列并核对候选对象 · 待验收 · 可选资源与当前目录和层级一致。
+- 场景验收 FRS-0093 · 三格式逐级选择库表列并核对候选对象 · 通过 · 可选资源与当前目录和层级一致。 [实测记录](p0-live-121965a.md#frs-0093)
+
+FRS-0093 通过
 
 ## FRS-0094
 
@@ -1082,7 +1086,7 @@ FRS-0091 通过
 
 ## FRS-0098
 
-**P0 · 待验收**　Paimon 和 Iceberg 快照面板按指定 ID 查询数据文件名、大小和物理记录数。要求开启文件浏览、具有 SELECT 且表未受保护。已验证本地 Paimon 两次提交、Iceberg 空表及无效快照、受保护表拒绝。仍需非空 Iceberg 快照及浏览器数据访问配置核验。
+**P0 · 已通过**　Chrome 查看 Paimon 和 Iceberg 各两次真实提交的数据文件，核对数据访问页与规则查询。受保护表限制沿用已通过的独立场景。
 
 依据见[ConsoleFileController](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/ConsoleFileController.java)、[CatalogFileService](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/CatalogFileService.java)、[TableView.vue](../../lakehouse-rest-console/src/views/TableView.vue)。
 
@@ -1090,7 +1094,9 @@ FRS-0091 通过
 
 - 实现与配置 · [CatalogFileService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/CatalogFileService.java)
 - 场景验收 FRS-0098 · 读取表文件或下载受保护表数据 · 通过 · 文件浏览限制在表范围，受保护表禁止直接下载。[CatalogFileEndpointTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/CatalogFileEndpointTests.java) `tableFilesEndpointIsRootedAtTheTableDirectory` [DataPolicyApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/DataPolicyApiTests.java) `previewAndDownloadAreBlockedForProtectedTable`
-- 场景验收 FRS-0098 · 核对指定快照的文件及数据访问配置显示 · 待验收 · 文件列表对应指定快照，受保护数据不能直接下载。
+- 场景验收 FRS-0098 · 核对指定快照的文件及数据访问配置显示 · 通过 · 文件列表对应指定快照，受保护数据不能直接下载。 [实测记录](p0-live-121965a.md#frs-0098)
+
+FRS-0098 通过
 
 ## FRS-0099
 

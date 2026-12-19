@@ -76,7 +76,7 @@
 | FRS-0065 | console-auth | [密码与客户端登录](openspec/specs/console-auth/spec.md#requirement-密码与客户端登录) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0065) |
 | FRS-0066 | console-auth | [OIDC 授权码登录](openspec/specs/console-auth/spec.md#requirement-oidc-授权码登录) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0066) |
 | FRS-0067 | console-auth | [登出和路由守卫](openspec/specs/console-auth/spec.md#requirement-登出和路由守卫) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0067) |
-| FRS-0068 | sso | [身份提供方管理](openspec/specs/sso/spec.md#requirement-身份提供方管理) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0068) |
+| FRS-0068 | sso | [身份提供方管理](openspec/specs/sso/spec.md#requirement-身份提供方管理) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0068) |
 | FRS-0069 | sso | [首次登录与身份绑定](openspec/specs/sso/spec.md#requirement-首次登录与身份绑定) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0069) |
 | FRS-0070 | sso | [组到角色同步](openspec/specs/sso/spec.md#requirement-组到角色同步) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0070) |
 | FRS-0071 | storage | [允许位置与存储策略](openspec/specs/storage/spec.md#requirement-允许位置与存储策略) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0071) |
@@ -101,12 +101,12 @@
 | FRS-0090 | console | [控制台托管与连接自检](openspec/specs/console/spec.md#requirement-控制台托管与连接自检) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0090) |
 | FRS-0091 | console | [目录创建与编辑](openspec/specs/console/spec.md#requirement-目录创建与编辑) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0091) |
 | FRS-0092 | console | [三格式目录浏览](openspec/specs/console/spec.md#requirement-三格式目录浏览) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0092) |
-| FRS-0093 | console | [授权管理与候选对象](openspec/specs/console/spec.md#requirement-授权管理与候选对象) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0093) |
+| FRS-0093 | console | [授权管理与候选对象](openspec/specs/console/spec.md#requirement-授权管理与候选对象) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0093) |
 | FRS-0094 | console | [列表自动刷新](openspec/specs/console/spec.md#requirement-列表自动刷新) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0094) |
 | FRS-0095 | console-catalog | [目录配置及并发编辑](openspec/specs/console-catalog/spec.md#requirement-目录配置及并发编辑) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0095) |
 | FRS-0096 | console-catalog | [只读仓库文件浏览](openspec/specs/console-catalog/spec.md#requirement-只读仓库文件浏览) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0096) |
 | FRS-0097 | console-table | [表详情与操作保护](openspec/specs/console-table/spec.md#requirement-表详情与操作保护) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0097) |
-| FRS-0098 | console-table | [表文件和数据访问](openspec/specs/console-table/spec.md#requirement-表文件和数据访问) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0098) |
+| FRS-0098 | console-table | [表文件和数据访问](openspec/specs/console-table/spec.md#requirement-表文件和数据访问) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0098) |
 | FRS-0099 | preview | [预览读取器](openspec/specs/preview/spec.md#requirement-预览读取器) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0099) |
 | FRS-0100 | preview | [分区过滤与采样](openspec/specs/preview/spec.md#requirement-分区过滤与采样) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0100) |
 | FRS-0101 | preview | [游标和读取上限](openspec/specs/preview/spec.md#requirement-游标和读取上限) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0101) |
@@ -207,7 +207,7 @@
 
 **初次复核的实现缺口（6）**
 
-后续修复中，FRS-0116、FRS-0110、FRS-0037 已通过全部场景。FRS-0068 仅开放部署范围内的启停和 scope 更新，待外部配置重启验证。FRS-0093、FRS-0098 已补功能，待三格式授权界面、非空 Iceberg 快照与数据访问配置验收。详见[本轮回归记录](docs/frs/acceptance.md#p0-修复回归)。
+初次复核发现的六项功能缺口已全部通过对应场景。FRS-0116、FRS-0110、FRS-0037 见[定向回归](docs/frs/acceptance.md#p0-修复回归)。FRS-0068、FRS-0093、FRS-0098 及 V12、V13 升级见[真实环境补验](docs/frs/p0-live-121965a.md)。其余 P0 范围与证据项仍按下列清单跟踪。
 
 - [FRS-0037 主体管理与密钥轮换](docs/frs/acceptance.md#frs-0037)、[FRS-0068 身份提供方管理](docs/frs/acceptance.md#frs-0068)、[FRS-0093 授权管理与候选对象](docs/frs/acceptance.md#frs-0093)、[FRS-0098 表文件和数据访问](docs/frs/acceptance.md#frs-0098)、[FRS-0110 扫描回调](docs/frs/acceptance.md#frs-0110)
 - [FRS-0116 上下游图与列可见性](docs/frs/acceptance.md#frs-0116)
