@@ -23,6 +23,13 @@ import org.springframework.transaction.annotation.Transactional;
  */
 public interface SchedulerLeaseRepository extends JpaRepository<SchedulerLeaseEntity, String> {
 
+    /** 只插入。并发初始化时不能通过 merge 覆盖另一副本刚拿到的租约。 */
+    @Modifying
+    @Transactional
+    @Query(value = "insert into lakehouse_scheduler_lease (name, fencing_token, updated_at)"
+            + " values (:channel, 0, :now)", nativeQuery = true)
+    int insertChannel(@Param("channel") String channel, @Param("now") long now);
+
     /**
      * 抢：我本来不持有（无主或别人持有）且它已过期。
      *

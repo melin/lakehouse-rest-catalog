@@ -90,13 +90,12 @@ public class SideEffectOutboxDispatcher {
                 log.warn("stop outbox delivery: lease {} was taken over", scope.channel());
                 return;
             }
-            if (repository.claim(row.getId(), now) != 1) {
+            if (repository.claim(row.getId(), row.getAttempt(), now) != 1) {
                 // 另一条消费者已经拿走了：跳过，不是错误
                 continue;
             }
             try {
-                outbox.deliver(row);
-                repository.markDelivered(row.getId(), SideEffectOutboxEntity.CONFIRMED, now);
+                outbox.deliverAndConfirm(row, row.getAttempt() + 1, now);
             } catch (RuntimeException exception) {
                 reschedule(row, now, exception);
             }
@@ -113,13 +112,13 @@ public class SideEffectOutboxDispatcher {
         int attempt = row.getAttempt() + 1;
         String error = truncate(cause.getMessage(), 1000);
         if (attempt >= MAX_ATTEMPTS) {
-            repository.markFailed(row.getId(), error, now);
+            repository.markFailed(row.getId(), attempt, error, now);
             log.error("side effect {} failed after {} attempts, giving up: {}",
                     row.getIdempotencyKey(), attempt, error);
             return;
         }
         long delay = Math.min(BACKOFF_MAX_MILLIS, BACKOFF_BASE_MILLIS << Math.min(attempt - 1, 10));
-        repository.reschedule(row.getId(), now + delay, error, now);
+        repository.reschedule(row.getId(), attempt, now + delay, error, now);
         log.warn("side effect {} delivery failed (attempt {}), retry in {} ms: {}",
                 row.getIdempotencyKey(), attempt, delay, error);
     }

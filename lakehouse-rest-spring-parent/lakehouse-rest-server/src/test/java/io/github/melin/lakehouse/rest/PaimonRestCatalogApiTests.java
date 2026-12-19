@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
+import io.github.melin.lakehouse.rest.dto.SensitivityDtos.ColumnTagUpsertRequest;
+import io.github.melin.lakehouse.rest.service.ColumnTagService;
 import io.github.melin.lakehouse.rest.domain.entity.TableSnapshotEntity;
 import io.github.melin.lakehouse.rest.domain.repo.TableSnapshotRepository;
 import io.github.melin.lakehouse.rest.paimon.dto.BranchDtos;
@@ -43,6 +45,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.apache.paimon.predicate.PredicateBuilder;
+import org.apache.paimon.types.DataTypes;
+import org.apache.paimon.types.RowType;
+import org.apache.paimon.utils.JsonSerdeUtil;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -75,6 +81,8 @@ class PaimonRestCatalogApiTests {
     private PartitionService partitionService;
     @Autowired
     private TagService tagService;
+    @Autowired
+    private ColumnTagService columnTags;
     @Autowired
     private BranchService branchService;
     @Autowired
@@ -262,6 +270,14 @@ class PaimonRestCatalogApiTests {
         assertThrows(ApiException.class, () -> tableService.rollback(PREFIX, database, "orders",
                 new TableDtos.RollbackTableRequest(Map.of("type", "tag", "tagName", "missing"), null)));
 
+        var governance = columnTags.upsert(new ColumnTagUpsertRequest(
+                PREFIX, database, "orders", "id", "v1", "classification", null, true, null), "root");
+        branchService.drop(PREFIX, database, "orders", "dev2");
+        tagService.delete(PREFIX, database, "orders", "v1");
+        assertTrue(branchService.list(PREFIX, database, "orders").branches().isEmpty());
+        assertTrue(tagService.list(PREFIX, database, "orders", null, null, null).tags().isEmpty());
+        assertEquals("v1", columnTags.get(governance.id()).tagKey());
+
         // schema 回滚到版本 0
         long schemaIdBeforeRollback = tableService.get(PREFIX, database, "orders").schemaId();
         tableService.rollbackSchema(PREFIX, database, "orders", new TableDtos.RollbackSchemaRequest(0L));
@@ -271,6 +287,106 @@ class PaimonRestCatalogApiTests {
         assertEquals(3, rolledBack.schema().getFields().size());
         assertEquals("name", rolledBack.schema().getFields().get(1).getName());
         assertNotNull(rolledBack.updatedAt());
+    }
+
+    @Test
+    void databasePagesStayInsideCatalog() {
+        String other = "it_page_other";
+        for (String db : List.of("db_c", "db_b", "db_a")) {
+            databaseService.create(other, new DatabaseDtos.CreateDatabaseRequest(db, Map.of()));
+        }
+        createDatabase("db_a");
+        createDatabase("db_only_in_default");
+        var page = databaseService.list(other, 2, null, null, null);
+        assertEquals(List.of("db_a", "db_b"), page.databases());
+        assertNotNull(page.nextPageToken());
+        var last = databaseService.list(other, 2, page.nextPageToken(), null, null);
+        assertEquals(List.of("db_c"), last.databases());
+        assertNull(last.nextPageToken());
+    }
+
+    @Test
+    void sameBaseOnlyOneSnapshotWins() throws Exception {
+        String db = "it_race";
+        createDatabase(db);
+        tableService.create(PREFIX, db, new TableDtos.CreateTableRequest(
+                new CommonDtos.Identifier(db, "events"), ordersSchema()));
+        var table = tableService.get(PREFIX, db, "events");
+        java.util.function.BiFunction<Long, String, Boolean> commit = (id, uuid) -> {
+            var snapshot = new TableDtos.Snapshot(3, uuid, id, table.schemaId(), "base", "delta", null, null,
+                    "writer", id.toString(), "APPEND", System.currentTimeMillis(),
+                    Map.of(), id, 1L, 0L, null, null);
+            return tableService.commit(PREFIX, db, "events",
+                    new TableDtos.CommitTableRequest(table.id(), id == 1L ? null : "base", snapshot, null)).success();
+        };
+        assertTrue(commit.apply(1L, "base"));
+        var start = new java.util.concurrent.CyclicBarrier(2);
+        var workers = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var one = workers.submit(() -> { start.await(); return commit.apply(2L, "one"); });
+            var two = workers.submit(() -> { start.await(); return commit.apply(2L, "two"); });
+            boolean first = one.get(20, java.util.concurrent.TimeUnit.SECONDS);
+            assertTrue(first != two.get(20, java.util.concurrent.TimeUnit.SECONDS));
+            var latest = tableService.getTableSnapshot(PREFIX, db, "events").snapshot().snapshot();
+            assertEquals(first ? "one" : "two", latest.uuid());
+            assertEquals(2L, latest.id());
+            var reloaded = tableService.get(PREFIX, db, "events");
+            assertEquals(table.schemaId(), reloaded.schemaId());
+            assertEquals("id", reloaded.schema().getFields().get(0).getName());
+        } finally {
+            workers.shutdownNow();
+        }
+    }
+
+    @Test
+    void partitionFilterUsesTypedKeysBeforePagination() {
+        String db = "it_filter";
+        createDatabase(db);
+        TypeDtos.Schema schema = new TypeDtos.Schema();
+        schema.getFields().add(field(0, "value", "STRING"));
+        schema.getFields().add(field(1, "p", "INT"));
+        schema.getPartitionKeys().add("p");
+        schema.getOptions().put("partition.default-name", "missing");
+        tableService.create(PREFIX, db, new TableDtos.CreateTableRequest(
+                new CommonDtos.Identifier(db, "events"), schema));
+        PredicateBuilder builder = new PredicateBuilder(RowType.of(
+                new org.apache.paimon.types.DataType[]{DataTypes.INT()}, new String[]{"p"}));
+        var predicate = PredicateBuilder.or(PredicateBuilder.and(builder.greaterThan(0, 2),
+                builder.lessOrEqual(0, 12)), builder.isNull(0));
+        String filter = JsonSerdeUtil.toFlatJson(predicate);
+        for (String invalid : List.of("{}", "not-json", filter + " {}", filter.replace("\"p\"", "\"value\""),
+                filter.replace("\"INT\"", "\"BIGINT\""), filter.replace("\"index\":0", "\"index\":1"))) {
+            assertEquals(400, assertThrows(ApiException.class, () -> partitionService.listByFilter(PREFIX, db,
+                    "events", new PartitionDtos.ListPartitionsByFilterRequest(invalid, null, 1, null))).getStatus());
+        }
+        for (String p : List.of("1", "2", "10", "12", "13", "missing")) {
+            long rows = p.equals("missing") ? 0 : Long.parseLong(p);
+            var stats = new PartitionDtos.PartitionStatistics(Map.of("p", p), rows, 1L, 1L, 1L, 1);
+            partitionService.create(PREFIX, db, "events", new PartitionDtos.CreatePartitionsRequest(
+                    List.of(Map.of("p", p)), false, List.of(stats), true, null));
+        }
+        var found = new LinkedHashMap<String, Long>();
+        String token = null;
+        do {
+            var page = partitionService.listByFilter(PREFIX, db, "events",
+                    new PartitionDtos.ListPartitionsByFilterRequest(filter, null, 1, token));
+            assertEquals(1, page.partitions().size());
+            var part = page.partitions().get(0);
+            assertNull(found.put(part.spec().get("p").toString(), part.recordCount()));
+            token = page.nextPageToken();
+        } while (token != null);
+        assertEquals(Map.of("10", 10L, "12", 12L, "missing", 0L), found);
+        assertEquals(2, partitionService.listByFilter(PREFIX, db, "events",
+                new PartitionDtos.ListPartitionsByFilterRequest(filter, "p=1%", 10, null)).partitions().size());
+        var exact = partitionService.listByFilter(PREFIX, db, "events",
+                new PartitionDtos.ListPartitionsByFilterRequest(JsonSerdeUtil.toFlatJson(builder.equal(0, 2)),
+                        null, 10, null));
+        assertEquals(List.of("2"), exact.partitions().stream().map(p -> p.spec().get("p")).toList());
+        var none = partitionService.listByFilter(PREFIX, db, "events",
+                new PartitionDtos.ListPartitionsByFilterRequest(filter, "p=2", 1, null));
+        assertTrue(none.partitions().isEmpty());
+        assertNull(none.nextPageToken());
+        assertEquals(6, partitionService.listByFilter(PREFIX, db, "events", null).partitions().size());
     }
 
     @Test
@@ -476,6 +592,15 @@ class PaimonRestCatalogApiTests {
                 new CommonDtos.Identifier(database, "orders_view_v2")));
         assertEquals(List.of("orders_view_v2"), viewService.list(PREFIX, database, null, null, null, null, null).views());
 
+        assertEquals(404, assertThrows(ApiException.class,
+                () -> viewService.get(PREFIX, database, "orders_view")).getStatus());
+        viewService.alter(PREFIX, database, "orders_view_v2", new ViewDtos.AlterViewRequest(List.of(
+                change("action", "updateDialect", "dialect", "spark", "query", "SELECT 2"))));
+        assertEquals("SELECT 2", viewService.get(PREFIX, database, "orders_view_v2").schema().getDialects().get("spark"));
+        viewService.drop(PREFIX, database, "orders_view_v2");
+        assertEquals(404, assertThrows(ApiException.class,
+                () -> viewService.drop(PREFIX, database, "orders_view_v2")).getStatus());
+
         // 函数
         Map<String, Object> definitions = new LinkedHashMap<>();
         definitions.put("default", Map.of("type", "sql", "definition", "a + b"));
@@ -499,10 +624,26 @@ class PaimonRestCatalogApiTests {
         assertThrows(ApiException.class, () -> functionService.alter(PREFIX, database, "add_one",
                 new FunctionDtos.AlterFunctionRequest(List.of(change("action", "dropDefinition", "name", "nope")))));
 
+        functionService.alter(PREFIX, database, "add_one", new FunctionDtos.AlterFunctionRequest(List.of(
+                change("action", "updateDefinition", "name", "default",
+                        "definition", Map.of("type", "sql", "definition", "a + 1")),
+                change("action", "dropDefinition", "name", "spark"))));
+        assertEquals(Map.of("default", Map.of("type", "sql", "definition", "a + 1")),
+                functionService.get(PREFIX, database, "add_one").definitions());
+        functionService.drop(PREFIX, database, "add_one");
+        assertEquals(404, assertThrows(ApiException.class, () -> functionService.get(PREFIX, database, "add_one")).getStatus());
+        assertEquals(404, assertThrows(ApiException.class, () -> functionService.drop(PREFIX, database, "add_one")).getStatus());
+
         // 消费者
         consumerService.reset(PREFIX, database, "orders",
                 new ConsumerDtos.ResetConsumerRequest("c1", 5L));
-        assertEquals(1, consumerService.list(PREFIX, database, "orders", null, null).consumers().size());
+        consumerService.reset(PREFIX, database, "orders", new ConsumerDtos.ResetConsumerRequest("c2", 3L));
+        consumerService.reset(PREFIX, database, "orders", new ConsumerDtos.ResetConsumerRequest("c1", 9L));
+        assertEquals(List.of(new ConsumerDtos.ConsumerInfo("c1", 9L), new ConsumerDtos.ConsumerInfo("c2", 3L)),
+                consumerService.list(PREFIX, database, "orders", null, null).consumers());
+        consumerService.reset(PREFIX, database, "orders", new ConsumerDtos.ResetConsumerRequest("c2", null));
+        assertEquals(List.of(new ConsumerDtos.ConsumerInfo("c1", 9L)),
+                consumerService.list(PREFIX, database, "orders", null, null).consumers());
         consumerService.reset(PREFIX, database, "orders",
                 new ConsumerDtos.ResetConsumerRequest("c1", null));
         assertTrue(consumerService.list(PREFIX, database, "orders", null, null).consumers().isEmpty());
@@ -543,6 +684,15 @@ class PaimonRestCatalogApiTests {
         assertEquals(List.of("sales_model"),
                 semanticViewService.list(PREFIX, database, null, null).semanticViews());
 
+        for (String bad : new String[]{null, "", "  "}) {
+            for (var invalid : List.of(new SemanticViewDtos.SemanticViewDefinition(bad, "content"),
+                    new SemanticViewDtos.SemanticViewDefinition("ossie-yaml", bad))) {
+                assertEquals(400, assertThrows(ApiException.class, () -> semanticViewService.upsert(PREFIX,
+                        database, "sales_model", new SemanticViewDtos.UpsertSemanticViewRequest(invalid))).getStatus());
+                assertEquals("model: sales_v2",
+                        semanticViewService.get(PREFIX, database, "sales_model").definition().content());
+            }
+        }
         // 超过 1 MiB -> 413，且不落库
         String tooLarge = "x".repeat(1048577);
         ApiException tooLargeError = assertThrows(ApiException.class, () -> semanticViewService.upsert(
@@ -816,6 +966,38 @@ class PaimonRestCatalogApiTests {
                 "外部表不会往数据目录里写 schema-0");
         assertEquals(List.of("path", "name", "length", "mtime", "atime", "owner"),
                 object.schema().getFields().stream().map(TypeDtos.DataField::getName).toList());
+
+        for (String kind : List.of("format-table", "lance-table")) {
+            String name = kind.startsWith("format") ? "csv" : "vectors";
+            var external = tableSchema(kind, kind.startsWith("format") ? "csv" : null,
+                    List.of(field(0, "id", "BIGINT")));
+            external.getOptions().put("path", objectDir + "/" + name);
+            tableService.create(PREFIX, database, new TableDtos.CreateTableRequest(
+                    new CommonDtos.Identifier(database, name), external));
+            var loaded = tableService.get(PREFIX, database, name);
+            assertTrue(loaded.isExternal());
+            assertEquals(objectDir + "/" + name, loaded.path());
+            external.getOptions().put("path", "file:///tmp/outside-catalog/" + name);
+            var denied = new CommonDtos.Identifier(database, "outside_" + name);
+            assertEquals(400, assertThrows(ApiException.class, () -> tableService.create(PREFIX, database,
+                    new TableDtos.CreateTableRequest(denied, external))).getStatus());
+            assertEquals(404, assertThrows(ApiException.class,
+                    () -> tableService.get(PREFIX, database, "outside_" + name)).getStatus());
+        }
+        var managed = ordersSchema();
+        managed.getOptions().put("path", "file:///tmp/outside-catalog/ignored");
+        tableService.create(PREFIX, database, new TableDtos.CreateTableRequest(
+                new CommonDtos.Identifier(database, "managed"), managed));
+        var nativeTable = tableService.get(PREFIX, database, "managed");
+        assertFalse(nativeTable.isExternal());
+        assertTrue(nativeTable.path().endsWith("/" + database + ".db/managed"));
+        var registered = new CommonDtos.Identifier(database, "registered");
+        assertEquals(400, assertThrows(ApiException.class, () -> tableService.register(PREFIX, database,
+                new TableDtos.RegisterTableRequest(registered, "file:///tmp/outside-catalog"))).getStatus());
+        assertEquals(404, assertThrows(ApiException.class,
+                () -> tableService.get(PREFIX, database, "registered")).getStatus());
+        tableService.register(PREFIX, database, new TableDtos.RegisterTableRequest(registered, objectDir + "/data"));
+        assertTrue(tableService.get(PREFIX, database, "registered").isExternal());
 
         // 位置给空白等于没给：照旧用目录分配的位置，也照旧是内部表（schema-0 会写进去）
         TypeDtos.Schema blankPath = tableSchema("format-table", "csv", List.of(field(0, "id", "BIGINT")));

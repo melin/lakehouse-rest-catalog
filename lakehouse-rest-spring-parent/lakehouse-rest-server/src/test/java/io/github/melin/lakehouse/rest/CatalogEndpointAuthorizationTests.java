@@ -18,7 +18,12 @@ import io.github.melin.lakehouse.rest.dto.PermissionDtos.Access;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos.ResourceType;
 import io.github.melin.lakehouse.rest.service.AuthorizationService;
 import io.github.melin.lakehouse.rest.support.ApiException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
@@ -214,6 +219,54 @@ class CatalogEndpointAuthorizationTests {
     }
 
     // ------------------------------------------------------------------ 映射表完整性
+
+    @Test
+    void paimonAndManagementOperationsMatchPublishedScope() throws Exception {
+        Set<Endpoint> routes = new HashSet<>();
+        for (RequestMappingInfo mapping : handlerMapping.getHandlerMethods().keySet()) {
+            for (String pattern : mapping.getPatternValues()) {
+                for (RequestMethod method : mapping.getMethodsCondition().getMethods()) {
+                    routes.add(new Endpoint(method.name(), normalized(pattern)));
+                }
+            }
+        }
+        Set<Endpoint> catalog = operations("rest-catalog-open-api-paimon.yaml");
+        assertEquals(60, catalog.size());
+        catalog.removeAll(routes);
+        assertTrue(catalog.isEmpty(), "Missing Paimon operations: " + catalog);
+
+        Set<Endpoint> management = operations("rest-management-open-api.yaml");
+        assertEquals(10, management.size());
+        management.removeAll(routes);
+        String labels = "/v1/{}/labels/{}/{}";
+        String policies = "/v1/{}/databases/{}/tables/{}/policies";
+        assertEquals(Set.of(new Endpoint("GET", labels), new Endpoint("GET", labels + "/{}"),
+                new Endpoint("POST", labels + "/{}"), new Endpoint("DELETE", labels + "/{}"),
+                new Endpoint("GET", policies), new Endpoint("POST", policies),
+                new Endpoint("POST", policies + "/drop")), management);
+    }
+
+    private static Set<Endpoint> operations(String file) throws Exception {
+        Path dir = Path.of("").toAbsolutePath();
+        while (dir != null && !Files.isRegularFile(dir.resolve("spec").resolve(file))) {
+            dir = dir.getParent();
+        }
+        assertNotNull(dir, file);
+        try (var input = Files.newInputStream(dir.resolve("spec").resolve(file))) {
+            var yaml = new org.yaml.snakeyaml.Yaml(new org.yaml.snakeyaml.constructor.SafeConstructor(
+                    new org.yaml.snakeyaml.LoaderOptions()));
+            Map<String, Map<String, Map<String, Object>>> document = yaml.load(input);
+            Set<Endpoint> result = new HashSet<>();
+            document.get("paths").forEach((path, item) -> item.keySet().stream()
+                    .filter(key -> Set.of("get", "post", "put", "delete", "patch", "head", "options", "trace").contains(key))
+                    .forEach(key -> result.add(new Endpoint(key.toUpperCase(Locale.ROOT), normalized(path)))));
+            return result;
+        }
+    }
+
+    private static String normalized(String path) {
+        return path.replaceAll("\\{[^}]+}", "{}");
+    }
 
     @Test
     void everyCatalogEndpointPassesWithSufficientPrivileges() throws Exception {

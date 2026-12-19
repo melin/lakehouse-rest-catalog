@@ -32,6 +32,22 @@ class LineageExtractorTests {
   private val session: SparkSession = SharedTestSession.session
   private val extractor = new LineageExtractor(session)
 
+  @Test
+  def duplicateAliasesUseExpressionIdsAndOpaqueOutputsStayUnresolved(): Unit = {
+    val aliases = extract("INSERT INTO lineage_db.t2 (x,y) SELECT l.a AS v, r.b AS v " +
+      "FROM lineage_db.s l CROSS JOIN lineage_db.u r")
+    assertEquals(Seq("spark_catalog.lineage_db.s" -> "a"), sourcesOf(columnsOf(aliases)("x")))
+    assertEquals(Seq("spark_catalog.lineage_db.u" -> "b"), sourcesOf(columnsOf(aliases)("y")))
+
+    // 只分析 TRANSFORM，不执行外部命令。脚本可能任意重排输出，不能按同名列猜来源。
+    val query = "INSERT INTO lineage_db.t2 (x,y) SELECT l.a, r.a FROM lineage_db.s l CROSS JOIN " +
+      "(SELECT TRANSFORM (b) USING 'cat' AS (a INT) FROM lineage_db.u) r"
+    val columns = columnsOf(extractor.extract(analyze(query), Some(query)).get)
+    assertEquals(Seq("spark_catalog.lineage_db.s" -> "a"), sourcesOf(columns("x")))
+    assertTrue(sourcesOf(columns("y")).isEmpty)
+    assertEquals("UNRESOLVED", columns("y").kind)
+  }
+
   // ------------------------------------------------------------------ 插入：目标列对齐
 
   @Test

@@ -468,6 +468,28 @@ class ExecutionClusterApiTests {
     }
 
     @Test
+    void scanTimeoutAndSharedConcurrencyIncludeBothEndpoints() throws Exception {
+        createCatalog(CATALOG);
+        int version = json(200, "PUT", path(), selfHostedBody("paimon-opt")).get("entityVersion").asInt();
+        for (int[] limits : List.of(new int[]{1, 300}, new int[]{50, 86400},
+                new int[]{0, 300}, new int[]{51, 300}, new int[]{1, 299}, new int[]{1, 86401})) {
+            boolean valid = (limits[0] == 1 && limits[1] == 300) || (limits[0] == 50 && limits[1] == 86400);
+            var result = json(valid ? 200 : 400, "PUT", path(), """
+                    {"clusterType":"SELF_HOSTED","entityVersion":%d,"namespace":"paimon-opt",
+                     "image":"registry.example.com/x:1","callbackBaseUrl":"http://a.b",
+                     "maxConcurrentJobs":%d,"scanJobTimeoutSeconds":%d}
+                    """.formatted(version, limits[0], limits[1]));
+            if (valid) {
+                version = result.get("entityVersion").asInt();
+            }
+            var row = stored();
+            assertEquals(version, row.getEntityVersion());
+            assertEquals(valid ? limits[0] : 50, row.getMaxConcurrentJobs());
+            assertEquals(valid ? limits[1] : 86400, row.getScanJobTimeoutSeconds());
+        }
+    }
+
+    @Test
     void scanSparkConfDropsKeysOutsideTheWhitelist() throws Exception {
         createCatalog(CATALOG);
         JsonNode created = json(200, "PUT", path(), selfHostedBody("paimon-opt"));

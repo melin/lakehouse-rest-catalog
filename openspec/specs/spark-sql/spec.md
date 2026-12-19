@@ -64,6 +64,7 @@ Spark管理语句的适用范围包括主体与角色 DDL、角色和资源 DCL�
 
 ## 依据
 
+- [第三批真实表读写与血缘验收](../../../docs/frs/p1-warehouse-acceptance.md#frs-0084)
 - [ManagementSqlParsingTests.scala](../../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/ManagementSqlParsingTests.scala)
 - [ManagementSqlExecutionTests.scala](../../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/ManagementSqlExecutionTests.scala)
 - [ManagementSparkExtensions.scala](../../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/ManagementSparkExtensions.scala)

@@ -100,6 +100,18 @@ class ManagementApiTests {
         // 1 GET /catalogs
         assertTrue(json(200, "GET", M + "/catalogs", null).get("catalogs").isArray());
 
+        var before = json(200, "GET", M + "/catalogs", null).get("catalogs");
+        for (String[] invalid : List.of(new String[]{" ", "file:///tmp/unused", "catalog.name"},
+                new String[]{"~reserved", "file:///tmp/unused", "reserved"},
+                new String[]{"bad-wh", " ", "allowedLocations"})) {
+            JsonNode error = json(400, "POST", M + "/catalogs", """
+                    {"catalog":{"type":"INTERNAL","name":"%s",
+                    "storageConfigInfo":{"storageType":"FILE","allowedLocations":["%s"]}}}
+                    """.formatted(invalid[0], invalid[1]));
+            assertTrue(error.path("message").asString().contains(invalid[2]), error.toString());
+        }
+        assertEquals(before, json(200, "GET", M + "/catalogs", null).get("catalogs"));
+
         // 2 POST /catalogs
         JsonNode created = json(201, "POST", M + "/catalogs", """
                 {"catalog":{"type":"INTERNAL","name":"%s","properties":{"owner":"qa"},
@@ -271,6 +283,38 @@ class ManagementApiTests {
         // 10 DELETE /principals/{p}
         json(204, "DELETE", M + "/principals/mgmt-alice", null);
         json(404, "DELETE", M + "/principals/mgmt-alice", null);
+    }
+
+    @Test
+    @Order(5)
+    void partitionPredicateRoundTripsThroughRest() throws Exception {
+        String db = "/v1/" + CATALOG + "/databases";
+        json(200, "POST", db, "{\"name\":\"filtered\"}");
+        String tables = db + "/filtered/tables";
+        json(200, "POST", tables, """
+                {"identifier":{"database":"filtered","object":"items"},
+                 "schema":{"fields":[{"id":0,"name":"p","type":"INT"},{"id":1,"name":"day","type":"DATE"}],
+                 "partitionKeys":["day","p"],"options":{"bucket":"1"}}}
+                """);
+        String partitions = tables + "/items/partitions";
+        json(200, "POST", partitions, """
+                {"partitionSpecs":[{"p":"2","day":"2025-01-01"},{"p":"10","day":"2025-01-01"},
+                                    {"p":"10","day":"2025-01-02"}]}
+                """);
+        var type = org.apache.paimon.types.RowType.of(
+                new org.apache.paimon.types.DataType[]{org.apache.paimon.types.DataTypes.DATE(),
+                        org.apache.paimon.types.DataTypes.INT()}, new String[]{"day", "p"});
+        var b = new org.apache.paimon.predicate.PredicateBuilder(type);
+        int day = (int) java.time.LocalDate.parse("2025-01-01").toEpochDay();
+        var filter = org.apache.paimon.predicate.PredicateBuilder.and(b.equal(0, day), b.greaterThan(1, 2));
+        var request = new org.apache.paimon.rest.requests.ListPartitionsByFilterRequest(
+                org.apache.paimon.utils.JsonSerdeUtil.toFlatJson(filter), null, 5, null);
+        JsonNode results = json(200, "POST", partitions + "/list-by-filter",
+                org.apache.paimon.utils.JsonSerdeUtil.toFlatJson(request)).get("partitions");
+        assertEquals(1, results.size());
+        assertEquals("10", results.at("/0/spec/p").asString());
+        assertEquals("2025-01-01", results.at("/0/spec/day").asString());
+        json(400, "POST", partitions + "/list-by-filter", "{\"filter\":\"bad\"}");
     }
 
     @Test

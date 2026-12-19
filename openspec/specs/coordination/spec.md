@@ -8,7 +8,7 @@
 
 ### Requirement: 多实例调度
 
-系统 SHALL 通过互斥调度和过期提交检查协调多个实例。
+系统 SHALL 通过互斥调度和过期提交检查协调多个实例。通道初始化只能新增缺失行，不得覆盖已有租约和栅栏值。多个副本并发初始化相同的内置数据时，唯一键冲突或死锁导致事务回滚后，在新事务中重新读取并补齐一次。重试仍失败时报告启动错误。
 
 #### Scenario: 调度器争抢同一批次且旧提交稍后返回
 
@@ -36,7 +36,7 @@
 
 ### Requirement: 外部副作用幂等
 
-系统 SHALL 按业务键去重并对交付失败执行退避重试。
+系统 SHALL 按业务键去重并对交付失败执行退避重试。启用事件 outbox 时，领取时须核对尝试次数与到期时间，确认、退避和失败更新仅对当前领取次数有效。投递确认与本地数据库审计在同一事务提交。外部监听器可能收到重放，须按稳定的 eventId 去重。
 
 #### Scenario: 重复投递业务键或外部交付失败
 
@@ -50,6 +50,8 @@
 
 ## 依据
 
+- [双库升级与双 JVM 验收](../../../docs/frs/p1-coordination-acceptance.md)
+- [CoordinationLiveTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/CoordinationLiveTests.java)
 - [OptimizationApiTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/OptimizationApiTests.java)
 - [OptimizationDispatcher.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/OptimizationDispatcher.java)
 - [SchedulerLease.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SchedulerLease.java)

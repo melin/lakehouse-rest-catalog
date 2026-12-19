@@ -126,6 +126,7 @@ VERSIONS=${SPARK:-"3.5 4.1"}
 STATUS=0
 for V in $VERSIONS; do
   echo "== 血缘端到端（Spark ${V}） =="
+  marker=$(mktemp "${TMPDIR:-/tmp}/lineage-check.XXXXXX") || exit 1
   "$MVN" -o -pl ":lakehouse-rest-spark-${V}" -am test -Dsurefire.failIfNoSpecifiedTests=false \
     -Dtest=LineageLiveServerTests \
     -DfailIfNoTests=false \
@@ -136,6 +137,12 @@ for V in $VERSIONS; do
     -De2e.quality.token="$QUALITY_TOKEN" \
     -De2e.lineage.enabled=true
   rc=$?
+  report="$ROOT/lakehouse-rest-spark/lakehouse-rest-spark-$V/target/surefire-reports/io.github.melin.lakehouse.rest.spark.lineage.LineageLiveServerTests.txt"
+  if [[ ! "$report" -nt "$marker" ]] || ! grep -Eq 'Tests run: [1-9][0-9]*, Failures: 0, Errors: 0, Skipped: 0,' "$report"; then
+    echo "Spark $V 缺少本轮完整的血缘验收报告"
+    rc=1
+  fi
+  rm -f "$marker"
   if [ "$rc" != "0" ]; then
     STATUS=$rc
     echo "== Spark ${V} 失败；服务端日志尾部 =="

@@ -1,6 +1,7 @@
 package io.github.melin.lakehouse.rest.service;
 
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
+import io.github.melin.lakehouse.rest.config.SeedTransaction;
 import io.github.melin.lakehouse.rest.domain.entity.SensitiveTypeEntity;
 import io.github.melin.lakehouse.rest.domain.repo.SensitiveTypeRepository;
 import io.github.melin.lakehouse.rest.support.BuiltinSensitiveTypes;
@@ -10,7 +11,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 把内置敏感类型 seed 进库里（设计见 {@code docs/sensitive-data-design.md} §4.1）。
@@ -37,7 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 这一个管的是「识别能力有没有装上」，失败只让扫描扫不出东西。混在一起之后
  * 「seed 失败」与「默认 catalog 没建出来」在日志里长得一样，而处置完全不同。
  *
- * <p>整个 {@code run} 在一个事务里：内置类型是「要么都在、要么都不在」的一批，
+ * <p>每次 {@code seed} 在一个事务里：内置类型是「要么都在、要么都不在」的一批，
  * 中途失败留下半批会让「为什么只认得身份证、认不出手机号」需要逐个查库才能回答。
  */
 @Slf4j
@@ -59,9 +59,14 @@ public class SensitiveTypeInitializer implements ApplicationRunner {
     private final SensitiveTypeRepository repository;
     private final Clock clock;
 
+    private final SeedTransaction seedTransaction;
+
     @Override
-    @Transactional
     public void run(ApplicationArguments args) {
+        seedTransaction.run(this::seed);
+    }
+
+    private void seed() {
         if (!properties.getSensitivity().isSeedBuiltinTypes()) {
             // 这一条是 WARN 而不是 INFO：关掉之后一次扫描跑不出任何结论（候选类型表为空），
             // 而失败表现是「扫完了什么都没发现」，与「这张表真的没有敏感数据」一模一样。

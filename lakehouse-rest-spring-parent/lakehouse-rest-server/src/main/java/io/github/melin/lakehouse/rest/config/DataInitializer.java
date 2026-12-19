@@ -27,7 +27,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 启动时预置 catalog 与 database，并在开启授权时预置自举链路。
@@ -53,9 +52,14 @@ public class DataInitializer implements ApplicationRunner {
     private final PrincipalRoleAssignmentRepository principalRoleAssignmentRepository;
     private final PermissionAssignmentRepository permissionAssignmentRepository;
 
+    private final SeedTransaction seedTransaction;
+
     @Override
-    @Transactional
     public void run(ApplicationArguments args) {
+        seedTransaction.run(this::seed);
+    }
+
+    private void seed() {
         warnAboutAuthConfiguration();
 
         String prefix = properties.getInitialCatalog().getPrefix();

@@ -34,21 +34,21 @@ public interface SideEffectOutboxRepository extends JpaRepository<SideEffectOutb
     /**
      * 抢一条：{@code NEW → SENDING}，同时 {@code attempt + 1}。
      *
-     * <p>条件里带 {@code status = 'NEW'}：两条消费者（或两个副本）同时捞到同一行时，
-     * 只有一个能改到 1 行。这是「至多一次投递」的唯一保证，别把它挪到 Java 里判断。
+     * <p>同时核对读取时的次数和到期时间，防止旧消费者抢走已经回收或退避的同一行。
      */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Transactional
     @Query("update SideEffectOutboxEntity o set o.status = 'SENDING', o.attempt = o.attempt + 1,"
-            + " o.updatedAt = :now where o.id = :id and o.status = 'NEW'")
-    int claim(@Param("id") String id, @Param("now") long now);
+            + " o.updatedAt = :now where o.id = :id and o.status = 'NEW'"
+            + " and o.attempt = :previous and o.nextRetryAt <= :now")
+    int claim(@Param("id") String id, @Param("previous") int previous, @Param("now") long now);
 
     /** 投递完成：{@code SENDING → SENT}（下游不要求确认）或直接 {@code CONFIRMED}。 */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Transactional
     @Query("update SideEffectOutboxEntity o set o.status = :status, o.updatedAt = :now, o.lastError = null"
-            + " where o.id = :id and o.status = 'SENDING'")
-    int markDelivered(@Param("id") String id, @Param("status") String status, @Param("now") long now);
+            + " where o.id = :id and o.status = 'SENDING' and o.attempt = :attempt")
+    int markDelivered(@Param("id") String id, @Param("attempt") int attempt, @Param("status") String status, @Param("now") long now);
 
     /**
      * 退避重排：{@code SENDING → NEW}，写下次可投递时刻与失败原因。
@@ -59,8 +59,8 @@ public interface SideEffectOutboxRepository extends JpaRepository<SideEffectOutb
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Transactional
     @Query("update SideEffectOutboxEntity o set o.status = 'NEW', o.nextRetryAt = :next,"
-            + " o.lastError = :error, o.updatedAt = :now where o.id = :id and o.status = 'SENDING'")
-    int reschedule(@Param("id") String id, @Param("next") long next,
+            + " o.lastError = :error, o.updatedAt = :now where o.id = :id and o.status = 'SENDING' and o.attempt = :attempt")
+    int reschedule(@Param("id") String id, @Param("attempt") int attempt, @Param("next") long next,
                    @Param("error") String error, @Param("now") long now);
 
     /**
@@ -73,8 +73,8 @@ public interface SideEffectOutboxRepository extends JpaRepository<SideEffectOutb
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Transactional
     @Query("update SideEffectOutboxEntity o set o.status = 'FAILED', o.lastError = :error,"
-            + " o.updatedAt = :now where o.id = :id and o.status = 'SENDING'")
-    int markFailed(@Param("id") String id, @Param("error") String error, @Param("now") long now);
+            + " o.updatedAt = :now where o.id = :id and o.status = 'SENDING' and o.attempt = :attempt")
+    int markFailed(@Param("id") String id, @Param("attempt") int attempt, @Param("error") String error, @Param("now") long now);
 
     /**
      * 回收「投递中但超时」的行（消费者被 kill 在 {@code SENDING} 上）。

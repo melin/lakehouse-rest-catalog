@@ -45,6 +45,7 @@ Spark目录接入的适用范围包括Paimon 实表读写、Iceberg 实表读写
 
 ## 依据
 
+- [第三批真实表读写与血缘验收](../../../docs/frs/p1-warehouse-acceptance.md#frs-0085)
 - [PaimonTableDdlTests.scala](../../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/PaimonTableDdlTests.scala)
 - [TableService.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/TableService.java)
 - [IcebergTableDdlTests.scala](../../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/IcebergTableDdlTests.scala)

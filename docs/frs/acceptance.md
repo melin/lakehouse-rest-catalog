@@ -331,14 +331,14 @@ FRS-0026 通过
 
 ## FRS-0027
 
-**其余模块 · 缺验收证据**　按运行保存列边，查询时应用当前隐藏列。旧记录不回退到累计边已有断言。
-
-补本基线两版 Spark 连续写入后首次运行的精确列边集合。依据见[LineageService](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/LineageService.java)、[LineageLiveServerTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/lineage/LineageLiveServerTests.scala)、[LineageApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/LineageApiTests.java)。
+**P1 · 通过**　[第三批验收记录](p1-warehouse-acceptance.md#frs-0027)。
 
 [lineage · 运行快照](../../openspec/specs/lineage/spec.md#requirement-运行快照)
 
-- 场景验收 FRS-0027 · INSERT 后执行 MERGE 并再次写入，再查看首次运行 · 待验收 · 需确认首次运行的列边保持独立，按当前可见性返回。
+- 场景验收 FRS-0027 · INSERT 后执行 MERGE 并再次写入，再查看首次运行 · 通过 · LineageLiveServerTests 按运行 ID 重查 INSERT、MERGE 和追加写入。历史列边不随写入改变，隐藏 amount 后首次运行与 MERGE 均只向受限读者展示可见列。
 - 场景验收 FRS-0027 · 查询缺少快照的存量运行 · 通过 · 返回 LEGACY_UNAVAILABLE，禁止用累计列边补齐。 [LineageApiTests.oldRunDoesNotFallBackToCurrentColumnEdges](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/LineageApiTests.java)
+
+FRS-0027 通过
 
 ## FRS-0028
 
@@ -404,27 +404,27 @@ FRS-0034 通过
 
 ## FRS-0035
 
-**其余模块 · 缺验收证据**　名称作为前缀，创建时校验空白、保留前缀、重复项及存储配置。
-
-补非法名称、重复前缀和不合法仓库的逐项响应与无残留记录。依据见[ManagementCatalogService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/ManagementCatalogService.java)、[StorageConfigs](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/support/StorageConfigs.java)。
+**P1 · 通过**　[第一批验收记录](p1-catalog-acceptance.md#frs-0035)。
 
 [catalog-admin · 目录生命周期](../../openspec/specs/catalog-admin/spec.md#requirement-目录生命周期) · [原始范围](../../docs/management-api-overview.md) · 创建时校验格式、名称、前缀和仓库位置，修改不得切换格式，删除检查依赖。
 
 - 实现与配置 · [ManagementCatalogService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/ManagementCatalogService.java)
 - 场景验收 FRS-0035 · 创建目录后尝试切换格式或删除目录 · 通过 · 保留原格式并按依赖关系清理目录对象和授权。[ManagementApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ManagementApiTests.java) `catalogLifecycleAndVersioning`、`deletionSemantics`、`deletingCatalogCascadesDatabasesAndPermissions`、`catalogFormatDrivesProtocolSelection`
-- 场景验收 FRS-0035 · 逐项提交非法名称、重复前缀和仓库地址，核对拒绝原因 · 待验收 · 不合法的目录定义不能落库。
+- 场景验收 FRS-0035 · 逐项提交非法名称、重复前缀和仓库地址，核对拒绝原因 · 通过 · 空白名称、保留前缀、空白仓库位置返回 400，目录列表不变。重复前缀返回 409。 `ManagementApiTests.catalogLifecycleAndVersioning`
+
+FRS-0035 通过
 
 ## FRS-0036
 
-**其余模块 · 缺验收证据**　已有两格式新表默认属性和显式覆盖测试。
-
-修改目录默认值后同时回读原表与新表，检查原表属性保持。依据见[PaimonRestCatalogApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/PaimonRestCatalogApiTests.java)、[IcebergRestCatalogApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/IcebergRestCatalogApiTests.java)、[ManagementCatalogService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/ManagementCatalogService.java)。
+**P1 · 通过**　[第一批验收记录](p1-catalog-acceptance.md#frs-0036)。
 
 [catalog-admin · 目录属性与默认值](../../openspec/specs/catalog-admin/spec.md#requirement-目录属性与默认值) · [原始范围](../../docs/management-api-overview.md) · 更新 table-default.* 后仅新表继承，显式属性覆盖默认值。
 
 - 实现与配置 · [ManagementCatalogService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/ManagementCatalogService.java)
 - 场景验收 FRS-0036 · 目录配置 table-default.* 后创建 Paimon 和 Iceberg 表 · 通过 · 新表采用目录默认值，显式设置优先。[PaimonRestCatalogApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/PaimonRestCatalogApiTests.java) `catalogTableDefaultsApplyToNewPaimonTables` [IcebergRestCatalogApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/IcebergRestCatalogApiTests.java) `tableDefaultsApplyToNewIcebergTables`
-- 场景验收 FRS-0036 · 修改默认值后重读存量表并对照新表 · 待验收 · 仅后续新表继承修改后的默认值。
+- 场景验收 FRS-0036 · 修改默认值后重读存量表并对照新表 · 通过 · Paimon 旧表不受新默认值影响，显式属性优先。Iceberg 修改默认压缩后，旧表仍为 zstd，新表使用 gzip。 `PaimonRestCatalogApiTests.catalogTableDefaultsApplyToNewPaimonTables`、`IcebergRestCatalogApiTests.tableDefaultsApplyToNewIcebergTables`
+
+FRS-0036 通过
 
 ## FRS-0037
 
@@ -452,111 +452,111 @@ FRS-0038 通过
 
 ## FRS-0039
 
-**其余模块 · 缺验收证据**　列库使用目录范围与分页逻辑，已有修改及级联删除证据。
-
-补跨页无遗漏、末页及另一目录同名数据库的对照。依据见[DatabaseService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/DatabaseService.java)、[Paging](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/support/Paging.java)。
+**P1 · 通过**　[第一批验收记录](p1-catalog-acceptance.md#frs-0039)。
 
 [paimon · 配置发现与数据库管理](../../openspec/specs/paimon/spec.md#requirement-配置发现与数据库管理) · [原始范围](../../docs/catalog-api-endpoints.md) · 按 warehouse 发现前缀，验证库的分页、修改及级联删除边界。
 
 - 实现与配置 · [DatabaseService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/DatabaseService.java)
 - 场景验收 FRS-0039 · 客户端发现目录后修改库属性并删除库 · 通过 · 返回前缀，区分更新、删除和缺失的键，级联清理库内对象。[PaimonRestCatalogApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/PaimonRestCatalogApiTests.java) `configExposesPrefixForClientBootstrap`、`databaseAlterReportsRemovedUpdatedAndMissingKeys`、`databaseDropCascadesToContainedObjects`
-- 场景验收 FRS-0039 · 跨页列库并核对边界及目录隔离 · 待验收 · 分页结果无遗漏且仅含当前目录的数据库。
+- 场景验收 FRS-0039 · 跨页列库并核对边界及目录隔离 · 通过 · 两个目录含同名库。按每页 2 条读取三个库，末页令牌为空，其他目录独有库未混入。 `PaimonRestCatalogApiTests.databasePagesStayInsideCatalog`
+
+FRS-0039 通过
 
 ## FRS-0040
 
-**其余模块 · 缺验收证据**　创建和注册有位置范围检查。现有非原生表路径断言未覆盖各类型。
-
-按原生、格式、对象、目录内 Lance 表核对托管路径与外部越界。依据见[TableService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/TableService.java)、[Paths](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/support/Paths.java)。
+**P1 · 通过**　[第一批验收记录](p1-catalog-acceptance.md#frs-0040)。
 
 [paimon · 表类型与位置](../../openspec/specs/paimon/spec.md#requirement-表类型与位置) · [原始范围](../../docs/catalog-api-endpoints.md) · 区分原生表、格式表、对象表和 Paimon 下的 Lance 表，校验托管与外部路径。
 
 - 实现与配置 · [TableService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/TableService.java)
 - 场景验收 FRS-0040 · 在 Paimon 目录创建非原生表并指定路径 · 通过 · 保留表类型与客户端指定的位置。[PaimonRestCatalogApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/PaimonRestCatalogApiTests.java) `createTableWithNonPaimonFormats`、`nonPaimonTableHonoursClientPathAsItsLocation`
-- 场景验收 FRS-0040 · 逐类对照托管路径、外部路径和越界拒绝结果 · 待验收 · 按表类型选择托管或指定位置并执行允许位置检查。
+- 场景验收 FRS-0040 · 逐类对照托管路径、外部路径和越界拒绝结果 · 通过 · 原生表按模板分配位置，注册外部表检查允许路径。Format、Object、Lance 表使用允许的外部位置，越界创建返回 400。 `PaimonRestCatalogApiTests.nonPaimonTableHonoursClientPathAsItsLocation`、`createTableWithNonPaimonFormats`
+
+FRS-0040 通过
 
 ## FRS-0041
 
-**其余模块 · 缺验收证据**　提交会校验表身份和基础快照，结构、快照物化已有单独证据。
-
-补同基线并发冲突后重新加载的快照与结构版本。依据见[TableService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/TableService.java)、[TableMetadataService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/TableMetadataService.java)。
+**P1 · 通过**　[第一批验收记录](p1-catalog-acceptance.md#frs-0041)。
 
 [paimon · 表结构与快照提交](../../openspec/specs/paimon/spec.md#requirement-表结构与快照提交) · [原始范围](../../docs/catalog-api-endpoints.md) · 验证 schema 演进、快照提交、冲突及重新加载的一致性。
 
 - 实现与配置 · [TableService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/TableService.java)
 - 场景验收 FRS-0041 · 变更结构、回滚并提交快照 · 通过 · 追加新的 schema 文件并写入快照及最新指针。[PaimonRestCatalogApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/PaimonRestCatalogApiTests.java) `tableLifecycleCoversSchemaChangesSnapshotsAndTags` [TableMetadataMaterializationTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/TableMetadataMaterializationTests.java) `alteringSchemaAppendsTheNextSchemaFile`、`rollingBackSchemaWritesTheOldContentUnderANewId`、`committingASnapshotWritesTheSnapshotFileAndLatestHint`
-- 场景验收 FRS-0041 · 并发提交冲突后重新加载结构和快照 · 待验收 · 冲突请求不覆盖成功提交的版本。
+- 场景验收 FRS-0041 · 并发提交冲突后重新加载结构和快照 · 通过 · 两个线程以同一基础 UUID 提交快照 2，只有一方成功，重读 UUID 与胜方一致，表结构不变。另验证快照文件和最新指针。 `PaimonRestCatalogApiTests.sameBaseOnlyOneSnapshotWins`、`TableMetadataMaterializationTests`
+
+FRS-0041 通过
 
 ## FRS-0042
 
-**其余模块 · 实现缺口**　listByFilter 明确不解析通用 filter 表达式，仅有名称等收窄逻辑。
-
-补表达式求值或明确拒绝不支持的条件，不能以名称匹配通过通用过滤场景。依据见[PartitionService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/PartitionService.java)。
+**P1 · 通过**　[第一批验收记录](p1-catalog-acceptance.md#frs-0042)。
 
 [paimon · 分区与统计](../../openspec/specs/paimon/spec.md#requirement-分区与统计) · [原始范围](../../docs/catalog-api-endpoints.md) · 按表查询分区，核对变更、过滤和统计结果。
 
 - 实现与配置 · [PartitionService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/PartitionService.java)
 - 场景验收 FRS-0042 · 连续提交分区与文件变更 · 通过 · 分区和快照统计按变更累积。[PaimonRestCatalogApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/PaimonRestCatalogApiTests.java) `partitionLifecycleAndStatisticsAccumulate`、`snapshotFileStatisticsAccumulateAcrossCommits`
-- 场景验收 FRS-0042 · 带分区过滤条件查询并对照实际命中集合 · 待验收 · 仅返回符合过滤条件的分区及对应统计。
+- 场景验收 FRS-0042 · 带分区过滤条件查询并对照实际命中集合 · 通过 · 按 INT 比较 2 < p ≤ 12 或空值，单页一条依次核对完整命中集及行数。真实客户端请求体经 MockMvc 验证 DATE、INT 多列组合与分区键顺序。非法条件返回 400。 `PaimonRestCatalogApiTests.partitionFilterUsesTypedKeysBeforePagination`、`ManagementApiTests.partitionPredicateRoundTripsThroughRest`
+
+FRS-0042 通过
 
 ## FRS-0043
 
-**其余模块 · 缺验收证据**　分支 drop、快照标签 delete 与治理标签分别处理。
-
-补删除后的引用查询以及同名治理标签仍在的断言。依据见[BranchService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/BranchService.java)、[TagService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/TagService.java)、[ColumnTagService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/ColumnTagService.java)。
+**P1 · 通过**　[第一批验收记录](p1-catalog-acceptance.md#frs-0043)。
 
 [paimon · 分支与快照标签](../../openspec/specs/paimon/spec.md#requirement-分支与快照标签) · [原始范围](../../docs/catalog-api-endpoints.md) · 验证引用的创建、读取和删除，不与治理标签混用。
 
 - 实现与配置 · [BranchService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/BranchService.java)
 - 场景验收 FRS-0043 · 对已有快照创建标签及分支 · 通过 · 按表返回对应的快照引用和分支名。[PaimonRestCatalogApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/PaimonRestCatalogApiTests.java) `tableLifecycleCoversSchemaChangesSnapshotsAndTags`
-- 场景验收 FRS-0043 · 删除分支和快照标签，核对治理标签独立保留 · 待验收 · 删除引用不改变治理标签。
+- 场景验收 FRS-0043 · 删除分支和快照标签，核对治理标签独立保留 · 通过 · 删除分支与快照标签后，两类引用列表为空，同名治理标签仍可按 ID 读取。 `PaimonRestCatalogApiTests.tableLifecycleCoversSchemaChangesSnapshotsAndTags`
+
+FRS-0043 通过
 
 ## FRS-0044
 
-**其余模块 · 缺验收证据**　reset 按表 ID 和消费者 ID 查找，分别更新下一个快照位置。
-
-交替推进两个消费者，再重置其中一个核对另一方。依据见[ConsumerService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/ConsumerService.java)。
+**P1 · 通过**　[第一批验收记录](p1-catalog-acceptance.md#frs-0044)。
 
 [paimon · 消费者进度](../../openspec/specs/paimon/spec.md#requirement-消费者进度) · [原始范围](../../docs/catalog-api-endpoints.md) · 按表保存并读取消费位置，隔离不同消费者。
 
 - 实现与配置 · [ConsumerService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/ConsumerService.java)
 - 场景验收 FRS-0044 · 登记、列举并删除消费者 · 通过 · 可列出已登记消费者并在删除后移出列表。[PaimonRestCatalogApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/PaimonRestCatalogApiTests.java) `viewsFunctionsConsumersAndCredentials`
-- 场景验收 FRS-0044 · 交替推进两个消费者的位置并验证相互隔离 · 待验收 · 各消费者仅返回自己的进度。
+- 场景验收 FRS-0044 · 交替推进两个消费者的位置并验证相互隔离 · 通过 · 交替推进两个消费者，删除其中一条后另一条仍指向快照 9。 `PaimonRestCatalogApiTests.viewsFunctionsConsumersAndCredentials`
+
+FRS-0044 通过
 
 ## FRS-0045
 
-**其余模块 · 范围待确认**　视图有 rename，函数提供定义增改删和对象删除，未见同等的函数改名接口。
-
-确认函数改名是待支持操作还是应明确拒绝，分资源核对替换和旧名响应。依据见[ViewService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/ViewService.java)、[FunctionService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/FunctionService.java)。
+**P1 · 通过**　[第一批验收记录](p1-catalog-acceptance.md#frs-0045)。
 
 [paimon · 视图与函数](../../openspec/specs/paimon/spec.md#requirement-视图与函数) · [原始范围](../../docs/catalog-api-endpoints.md) · 覆盖定义的创建、列举、替换、改名及删除边界。
 
 - 实现与配置 · [ViewService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/ViewService.java)、[FunctionService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/FunctionService.java)
 - 场景验收 FRS-0045 · 在库内定义视图和函数 · 通过 · 可经相应资源接口查询已登记对象。[PaimonRestCatalogApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/PaimonRestCatalogApiTests.java) `viewsFunctionsConsumersAndCredentials`
-- 场景验收 FRS-0045 · 分别执行替换、改名和删除，复查旧名及重复请求 · 待验收 · 对象清单反映已生效的定义和名称，失效名称不可继续读取。
+- 场景验收 FRS-0045 · 更新视图方言并改名，替换函数定义，删除两类对象后重复请求 · 通过 · 视图改名后旧名 404，新名可更新方言。函数原名更新及删除定义，重建冲突 409，重复删除视图或函数返回 404。函数改名不在当前协议内。 `PaimonRestCatalogApiTests.viewsFunctionsConsumersAndCredentials`
+
+FRS-0045 通过
 
 ## FRS-0046
 
-**其余模块 · 缺验收证据**　upsert 对 format 和 content 分别检查空值与空白。现有报告主要验证大小和重复更新。
-
-补无效输入后原定义保持的读回记录。依据见[SemanticViewService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/SemanticViewService.java)。
+**P1 · 通过**　[第一批验收记录](p1-catalog-acceptance.md#frs-0046)。
 
 [paimon · 实验性语义视图](../../openspec/specs/paimon/spec.md#requirement-实验性语义视图) · [原始范围](../../docs/catalog-api-endpoints.md) · 按 format 与 content 保存和读取，校验空值与大小，不承诺解析指标。
 
 - 实现与配置 · [SemanticViewService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/SemanticViewService.java)
 - 场景验收 FRS-0046 · 重复写入语义视图或提交过大内容 · 通过 · 按名称更新 format 和 content，拒绝超限正文，接口只保存定义。[PaimonRestCatalogApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/PaimonRestCatalogApiTests.java) `semanticViewsAreUpsertedAndSizeLimited`
-- 场景验收 FRS-0046 · 分别提交空格式、空内容和空白字符串 · 待验收 · 无效定义不覆盖已保存的内容。
+- 场景验收 FRS-0046 · 分别提交空格式、空内容和空白字符串 · 通过 · 格式或内容分别为 null、空串、空白时返回 400，原有语义视图内容保持不变。 `PaimonRestCatalogApiTests.semanticViewsAreUpsertedAndSizeLimited`
+
+FRS-0046 通过
 
 ## FRS-0047
 
-**其余模块 · 缺验收证据**　托管表结构、快照与最新指针已有物化测试。
-
-补独立引擎从实际仓库重开并读取数据文件。依据见[TableMetadataService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/TableMetadataService.java)、[TableMetadataMaterializationTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/TableMetadataMaterializationTests.java)。
+**P1 · 通过**　[第三批验收记录](p1-warehouse-acceptance.md#frs-0047)。
 
 [materialization · 托管表物化](../../openspec/specs/materialization/spec.md#requirement-托管表物化) · [原始范围](../../docs/spark-paimon-rest-e2e.md) · 引擎建表后校验仓库内 schema、快照及数据文件可读，定位物化失败。
 
 - 实现与配置 · [TableMetadataService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/TableMetadataService.java)
 - 场景验收 FRS-0047 · 创建托管表、登记外表或缺失 FileIO 实现 · 通过 · 托管表写出初始结构与提交的快照，外表文件保持原样，记录物化异常。[TableMetadataMaterializationTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/TableMetadataMaterializationTests.java) `creatingAnInternalTableWritesSchemaZero`、`registeredExternalTableIsNotTouched`、`committingASnapshotWritesTheSnapshotFileAndLatestHint`、`missingFileIoImplementationIsRecordedInsteadOfFailingTheRequest`
-- 场景验收 FRS-0047 · 由真实引擎重开仓库读取数据文件 · 待验收 · 可从已物化的元数据定位并读取写入的行。
+- 场景验收 FRS-0047 · 由真实引擎重开仓库读取数据文件 · 通过 · WarehouseLiveTests 在新 JVM 读取 snapshot/LATEST、快照与 schema 文件，检查分桶数据文件，并通过 REST 重读两行。
+
+FRS-0047 通过
 
 ## FRS-0048
 
@@ -596,27 +596,27 @@ FRS-0051 通过
 
 ## FRS-0052
 
-**其余模块 · 缺验收证据**　函数只提供 list、load，视图有独立生命周期。
-
-补未支持操作的协议响应与原定义不变证据。依据见[IcebergFunctionService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergFunctionService.java)、[IcebergViewService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergViewService.java)。
+**P1 · 通过**　[第一批验收记录](p1-catalog-acceptance.md#frs-0052)。
 
 [iceberg · 视图与函数投影](../../openspec/specs/iceberg/spec.md#requirement-视图与函数投影) · [原始范围](../../docs/iceberg-rest-catalog-design.md) · 按协议测试视图生命周期和只读函数映射，拒绝未支持的操作。
 
 - 实现与配置 · [IcebergViewService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergViewService.java)、[IcebergFunctionService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergFunctionService.java)
 - 场景验收 FRS-0052 · 管理视图并读取已有函数 · 通过 · 可管理视图定义，按 Iceberg 结构投影函数。[IcebergRestCatalogApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/IcebergRestCatalogApiTests.java) `viewLifecycle`、`functionsAreProjectOntoTheIcebergShape`
-- 场景验收 FRS-0052 · 核对函数只读边界和未支持操作的响应 · 待验收 · 仅暴露已声明的只读函数映射。
+- 场景验收 FRS-0052 · 核对函数只读边界和未支持操作的响应 · 通过 · 视图可管理。函数仅支持列举和加载，对单函数路径 POST、DELETE 均返回 405，重新加载 UUID 不变。 `IcebergRestCatalogApiTests.functionsAreProjectOntoTheIcebergShape`、`viewLifecycle`
+
+FRS-0052 通过
 
 ## FRS-0053
 
-**其余模块 · 缺验收证据**　已覆盖分区文件聚合与空集合，界面有快照和统计入口。
-
-在同一真实表的两个快照核对界面与文件统计。依据见[IcebergPartitions](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/preview/IcebergPartitions.java)、[IcebergTableView.vue](../../lakehouse-rest-console/src/views/IcebergTableView.vue)。
+**P1 · 通过**　[第三批验收记录](p1-warehouse-acceptance.md#frs-0053)。
 
 [iceberg · 分区与统计展示](../../openspec/specs/iceberg/spec.md#requirement-分区与统计展示) · [原始范围](../../docs/iceberg-rest-catalog-design.md) · 核验分区、快照和元数据统计与实际表一致。
 
 - 实现与配置 · [IcebergPartitions.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/preview/IcebergPartitions.java)
 - 场景验收 FRS-0053 · 按分区汇总当前快照中的数据文件 · 通过 · 按分区返回文件数、字节数和记录数，处理空文件集合。[IcebergPartitionsTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/iceberg/preview/IcebergPartitionsTests.java) `identityPartitionAggregatesFilesBytesAndRecords`、`dayTransformShowsADateInsteadOfADayCount`、`noFilesMeansNoPartitions`、`multiFieldPartitionKeepsFieldOrderInTheKey`
-- 场景验收 FRS-0053 · 切换真实快照并对照控制台与元数据统计 · 待验收 · 统计与选定快照的实际文件一致。
+- 场景验收 FRS-0053 · 切换真实快照并对照控制台与元数据统计 · 通过 · WarehouseLiveTests 逐文件核对 Iceberg 原生清单。控制台 API 客户端切换快照 1、2、1，记录数、文件数和字节数均与选中快照相符。
+
+FRS-0053 通过
 
 ## FRS-0054
 
@@ -629,15 +629,15 @@ FRS-0054 通过
 
 ## FRS-0055
 
-**其余模块 · 缺验收证据**　声明阶段和写入清单后的描述行为有接口证据。
-
-补原生客户端真实落盘、重新打开和数据回读。依据见[LanceTableService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-lance/src/main/java/io/github/melin/lakehouse/rest/lance/service/LanceTableService.java)、[LanceVersionApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/lance/LanceVersionApiTests.java)。
+**P1 · 通过**　[第三批验收记录](p1-warehouse-acceptance.md#frs-0055)。
 
 [lance · 表声明与客户端建表](../../openspec/specs/lance/spec.md#requirement-表声明与客户端建表) · [原始范围](../../docs/lance-rest-catalog-design.md) · 声明返回合法位置，客户端落盘后详细描述能读到实际元数据。
 
 - 实现与配置 · [LanceTableService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-lance/src/main/java/io/github/melin/lakehouse/rest/lance/service/LanceTableService.java)
 - 场景验收 FRS-0055 · 分别在声明后和写出清单后请求详细描述 · 通过 · 声明返回位置，未落盘时拒绝详细描述，落盘后读取最新清单。[LanceRestCatalogApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/lance/LanceRestCatalogApiTests.java) `declareDescribeAndDropRegistration` [LanceVersionApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/lance/LanceVersionApiTests.java) `detailedMetadataIsRefusedWhileTheTableIsOnlyDeclared`、`detailedMetadataComesFromTheLatestManifest`
-- 场景验收 FRS-0055 · 用原生客户端完成建表和数据重读 · 待验收 · 详细描述与已写出的数据集一致。
+- 场景验收 FRS-0055 · 用原生客户端完成建表和数据重读 · 通过 · LanceCatalogLiveTests 使用真实 Lance Spark 客户端建表和落盘，核对详细描述与原生 Dataset 版本、行数及 Spark 读回值。
+
+FRS-0055 通过
 
 ## FRS-0056
 
@@ -650,16 +650,16 @@ FRS-0056 通过
 
 ## FRS-0057
 
-**其余模块 · 范围待确认**　已有标签读取和服务端拒写断言。原生客户端维护标签与 REST 写标签范围不同。
-
-按当前场景补客户端改删后的版本定位。若要求 REST 写入则需开发。依据见[LanceTagService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-lance/src/main/java/io/github/melin/lakehouse/rest/lance/service/LanceTagService.java)、[LanceTagApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/lance/LanceTagApiTests.java)。
+**P1 · 通过**　[第一批验收记录](p1-catalog-acceptance.md#frs-0057)。
 
 [lance · 表标签与版本引用](../../openspec/specs/lance/spec.md#requirement-表标签与版本引用) · [原始范围](../../docs/lance-rest-catalog-design.md) · 核对创建、查询、更新和删除标签时的版本定位。
 
 - 实现与配置 · [LanceTagService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-lance/src/main/java/io/github/melin/lakehouse/rest/lance/service/LanceTagService.java)
 - 边界 · REST 写操作明确不支持，客户端维护与服务端写入分开跟踪。
 - 场景验收 FRS-0057 · 分页查询客户端写入的标签并请求标签写操作 · 通过 · 可读取引用版本，服务端拒绝写标签。[LanceTagApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/lance/LanceTagApiTests.java) `listsTheTagsTheClientWroteIntoTheDataset`、`reportsTheVersionATagPointsTo`、`pagesThroughTags`、`tagWritesStayUnsupported`
-- 场景验收 FRS-0057 · 通过客户端创建、更新和删除标签后重查版本，服务端写接口当前不支持 · 待验收 · 查询反映客户端维护的版本指向，已删除标签不可再解析。
+- 场景验收 FRS-0057 · 通过客户端创建、更新和删除标签后重查版本，服务端写接口当前不支持 · 通过 · 两版 Spark 建表并插入数据，原生 Dataset.tags 创建指向版本 1 的标签，再移动至当前版本。REST 列表与单查一致，删除后列表无标签且单查 404。REST 三个写操作均返回 406、code 0。 `LanceCatalogLiveTests.nativeTagsAreResolvedAfterMoveAndDelete`、`LanceTagApiTests.tagWritesStayUnsupported`
+
+FRS-0057 通过
 
 ## FRS-0058
 
@@ -937,77 +937,77 @@ FRS-0083 通过
 
 ## FRS-0084
 
-**其余模块 · 缺验收证据**　单扩展管理路由、原生透传与异常转换已有执行证据。
-
-补多扩展加载顺序互换的查询及错误路径。依据见[ManagementSparkExtensions](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/ManagementSparkExtensions.scala)、[ManagementSqlExecutionTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/ManagementSqlExecutionTests.scala)。
+**P1 · 通过**　[第三批验收记录](p1-warehouse-acceptance.md#frs-0084)。
 
 [spark-sql · 扩展加载与路由](../../openspec/specs/spark-sql/spec.md#requirement-扩展加载与路由) · [原始范围](../../docs/spark-sql-extension.md) · 验证多扩展组合、目录解析、异常转换及普通 Spark SQL 透传。
 
 - 实现与配置 · [ManagementSparkExtensions.scala](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/ManagementSparkExtensions.scala)
 - 场景验收 FRS-0084 · 扩展接收管理语句与原生查询 · 通过 · 管理语句路由至目标目录并报告错误，普通 SQL 保留原生解析。[ManagementSqlExecutionTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/ManagementSqlExecutionTests.scala) `theExtensionIsLoadedAndTargetsTheCompiledSparkVersion`、`nativeSqlIsUnaffectedAndDoesNotTouchTheManagementApi`、`nativeShowStatementsStillTakeTheNativePath`、`serverSideDenialSurfacesAsAManagementApiException`、`malformedManagementSqlIsReportedByTheNativeParser`
-- 场景验收 FRS-0084 · 调整扩展装载顺序验证多个扩展共存 · 待验收 · 管理扩展与原生解析均按目标目录生效。
+- 场景验收 FRS-0084 · 调整扩展装载顺序验证多个扩展共存 · 通过 · WarehouseLiveTests 先加载管理扩展，再在新 JVM 改为先加载原生扩展。两版同会话核对仅 Paimon 目录有指定角色授权，Iceberg 数据仍可正常读取。
+
+FRS-0084 通过
 
 ## FRS-0085
 
-**其余模块 · 缺验收证据**　两版 Spark 均跳过 Paimon DDL 类。
-
-补独立服务的建库、建表、分区写入与新会话读取。依据见[PaimonTableDdlTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/PaimonTableDdlTests.scala)、[TableService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/TableService.java)。
+**P1 · 通过**　[第三批验收记录](p1-warehouse-acceptance.md#frs-0085)。
 
 [spark-connector · Paimon 实表读写](../../openspec/specs/spark-connector/spec.md#requirement-paimon-实表读写) · [原始范围](../../docs/spark-paimon-rest-e2e.md) · Spark 3.5 和 4.1 分别建库建表、写入、查询并核对元数据。
 
 - 实现与配置 · [TableService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/TableService.java)
 - 边界 · 两版 DDL 测试均跳过。
-- 场景验收 FRS-0085 · Spark 3.5 与 4.1 通过 REST 创建并写入 Paimon 表 · 待验收 · 可回读分区表数据并核对主键元数据。[PaimonTableDdlTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/PaimonTableDdlTests.scala) `partitionedAppendTableRoundTripsThroughServer`、`primaryKeyTableIsDeclaredThroughTableProperty`、`createTableAsSelectWritesDataAndReadsItBack`、`insertIntoPartitionedKeyTableIsReadable`（本轮缺少执行证据）
-- 场景验收 FRS-0085 · 独立服务建库并在新会话重读仓库 · 待验收 · 新会话读到先前写入的行。
+- 场景验收 FRS-0085 · Spark 3.5 与 4.1 通过 REST 创建并写入 Paimon 表 · 通过 · WarehouseLiveTests 使用 REST 创建联合主键分区表并连续写两批。新 JVM 读回更新值和第二分区，服务端主键为 id、dt，分区键为 dt。
+- 场景验收 FRS-0085 · 独立服务建库并在新会话重读仓库 · 通过 · WarehouseLiveTests 使用 REST 创建联合主键分区表并连续写两批。新 JVM 读回更新值和第二分区，服务端主键为 id、dt，分区键为 dt。
+
+FRS-0085 通过
 
 ## FRS-0086
 
-**其余模块 · 缺验收证据**　两版 Spark 均跳过 Iceberg DDL 类。
-
-补 REST 建表、插入、快照与读取结果。依据见[IcebergTableDdlTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/IcebergTableDdlTests.scala)、[IcebergTableService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergTableService.java)。
+**P1 · 通过**　[第三批验收记录](p1-warehouse-acceptance.md#frs-0086)。
 
 [spark-connector · Iceberg 实表读写](../../openspec/specs/spark-connector/spec.md#requirement-iceberg-实表读写) · [原始范围](../../docs/spark-iceberg-rest-e2e.md) · 两版本分别经 REST Catalog 完成 DDL、写入和快照读取。
 
 - 实现与配置 · [IcebergTableService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergTableService.java)
 - 边界 · 两版 DDL 测试均跳过。
-- 场景验收 FRS-0086 · Spark 3.5 与 4.1 在 REST 命名空间建表并插入数据 · 待验收 · 能读取写入结果并检查快照和分区变换。[IcebergTableDdlTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/IcebergTableDdlTests.scala) `namespaceAndPartitionedTableRoundTripThroughServer`、`insertWritesSnapshotsAndIsReadable`、`partitionTransformLandsInTheSpec`（本轮缺少执行证据）
+- 场景验收 FRS-0086 · Spark 3.5 与 4.1 在 REST 命名空间建表并插入数据 · 通过 · WarehouseLiveTests 在 Iceberg REST 目录按天分区，连续两次从 Paimon 写入，重读行集并核对两次提交和 day 变换。
+
+FRS-0086 通过
 
 ## FRS-0087
 
-**其余模块 · 缺验收证据**　Live 类包含建表、维护和缺失命名空间场景，上轮被排除。
-
-补两版本真实读写与未支持操作前后状态。依据见[LanceCatalogLiveTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/LanceCatalogLiveTests.scala)、[LanceTableService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-lance/src/main/java/io/github/melin/lakehouse/rest/lance/service/LanceTableService.java)。
+**P1 · 通过**　[第三批验收记录](p1-warehouse-acceptance.md#frs-0087)。
 
 [spark-connector · Lance 实表读写](../../openspec/specs/spark-connector/spec.md#requirement-lance-实表读写) · [原始范围](../../docs/spark-lance-rest-e2e.md) · 两版本核对客户端建表、读写、维护语句和不支持操作。
 
 - 实现与配置 · [LanceTableService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-lance/src/main/java/io/github/melin/lakehouse/rest/lance/service/LanceTableService.java)
 - 边界 · Live 类未运行。
-- 场景验收 FRS-0087 · Spark 3.5 与 4.1 连接运行中的 Lance 目录 · 待验收 · 能建表读写并执行维护语句，缺失命名空间时报错。[LanceCatalogLiveTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/LanceCatalogLiveTests.scala) `createNamespaceAppearsInBothListings`、`createTableInsertAndReadBack`、`optimizeAndVacuumRunWithTheRenderedStatementShape`、`createTableInMissingNamespaceFails`（本轮缺少执行证据）
-- 场景验收 FRS-0087 · 对 Lance 执行未支持操作并重读已有数据 · 待验收 · 不支持的操作明确失败且不修改数据。
+- 场景验收 FRS-0087 · Spark 3.5 与 4.1 连接运行中的 Lance 目录 · 通过 · LanceCatalogLiveTests 实测建表、读写、OPTIMIZE、VACUUM 和缺库失败。不支持的 DropTable 返回 406，Spark 加列失败，重读结构、值和版本未变化。Spark DROP TABLE 解除登记后原生数据集仍可读。
+- 场景验收 FRS-0087 · 对 Lance 执行未支持操作并重读已有数据 · 通过 · LanceCatalogLiveTests 实测建表、读写、OPTIMIZE、VACUUM 和缺库失败。不支持的 DropTable 返回 406，Spark 加列失败，重读结构、值和版本未变化。Spark DROP TABLE 解除登记后原生数据集仍可读。
+
+FRS-0087 通过
 
 ## FRS-0088
 
-**其余模块 · 缺验收证据**　已有 REST 配置与主键更新用例，Flink 两版实际执行均为零。
-
-补 1.20、2.3 的主键覆盖结果和服务端元数据。依据见[LakehouseRestFlinkCatalogs](../../lakehouse-rest-flink/shared/src/main/java/io/github/melin/lakehouse/rest/flink/LakehouseRestFlinkCatalogs.java)、[PaimonFlinkSqlTests](../../lakehouse-rest-flink/shared/src/test/java/io/github/melin/lakehouse/rest/flink/PaimonFlinkSqlTests.java)。
+**P1 · 通过**　[第三批验收记录](p1-warehouse-acceptance.md#frs-0088)。
 
 [flink · Flink 连接 Paimon](../../openspec/specs/flink/spec.md#requirement-flink-连接-paimon) · [原始范围](../../docs/flink-rest-catalog.md) · 按支持的版本验证 metastore 配置、主键表及读写。
 
 - 实现与配置 · [LakehouseRestFlinkCatalogs.java](../../lakehouse-rest-flink/shared/src/main/java/io/github/melin/lakehouse/rest/flink/LakehouseRestFlinkCatalogs.java)
 - 边界 · 两版均未执行 SQL 用例。
-- 场景验收 FRS-0088 · Flink 1.20 和 2.3 使用 REST metastore 写入相同主键 · 待验收 · 查询返回更新后的行，服务端保存主键信息。[PaimonFlinkSqlTests.java](../../lakehouse-rest-flink/shared/src/test/java/io/github/melin/lakehouse/rest/flink/PaimonFlinkSqlTests.java) `writesAndReadsRows`、`primaryKeyUpdateReplacesExistingRow`、`serverStoresPrimaryKeyMetadata`（本轮缺少执行证据）
+- 场景验收 FRS-0088 · Flink 1.20 和 2.3 使用 REST metastore 写入相同主键 · 通过 · PaimonFlinkSqlTests 两版各执行 3 项，主键覆写后行数不变，重查更新值和服务端主键。
+
+FRS-0088 通过
 
 ## FRS-0089
 
-**其余模块 · 缺验收证据**　已有 Iceberg 连接和连续写入用例，两个版本均无执行结果。
-
-补两版 SQL 第二批可见性与目录元数据。依据见[LakehouseRestFlinkCatalogs](../../lakehouse-rest-flink/shared/src/main/java/io/github/melin/lakehouse/rest/flink/LakehouseRestFlinkCatalogs.java)、[IcebergFlinkSqlTests](../../lakehouse-rest-flink/shared/src/test/java/io/github/melin/lakehouse/rest/flink/IcebergFlinkSqlTests.java)。
+**P1 · 通过**　[第三批验收记录](p1-warehouse-acceptance.md#frs-0089)。
 
 [flink · Flink 连接 Iceberg](../../openspec/specs/flink/spec.md#requirement-flink-连接-iceberg) · [原始范围](../../docs/flink-rest-catalog.md) · 按支持的版本验证 catalog-type、命名空间及 SQL 读写。
 
 - 实现与配置 · [LakehouseRestFlinkCatalogs.java](../../lakehouse-rest-flink/shared/src/main/java/io/github/melin/lakehouse/rest/flink/LakehouseRestFlinkCatalogs.java)
 - 边界 · 两版均未执行 SQL 用例。
-- 场景验收 FRS-0089 · Flink 1.20 和 2.3 使用 Iceberg REST 目录连续写入 · 待验收 · 可见第二批数据并在服务端查询对应元数据。[IcebergFlinkSqlTests.java](../../lakehouse-rest-flink/shared/src/test/java/io/github/melin/lakehouse/rest/flink/IcebergFlinkSqlTests.java) `writesAndReadsRows`、`secondBatchIsVisible`、`serverStoresIcebergMetadata`（本轮缺少执行证据）
+- 场景验收 FRS-0089 · Flink 1.20 和 2.3 使用 Iceberg REST 目录连续写入 · 通过 · IcebergFlinkSqlTests 两版各执行 3 项，连续提交后读到第四行，对照服务端当前快照、父快照和两次记录数。
+
+FRS-0089 通过
 
 ## FRS-0090
 
@@ -1265,39 +1265,39 @@ FRS-0112 通过
 
 ## FRS-0113
 
-**其余模块 · 缺验收证据**　已有 INSERT 和 MERGE 计划断言。
-
-补两版 Spark 覆盖写入的实际目标、来源及目录标识。依据见[LineageExtractor](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/lineage/LineageExtractor.scala)、[LineageLiveServerTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/lineage/LineageLiveServerTests.scala)。
+**P1 · 通过**　[第三批验收记录](p1-warehouse-acceptance.md#frs-0113)。
 
 [lineage · Spark 读写关系采集](../../openspec/specs/lineage/spec.md#requirement-spark-读写关系采集) · [原始范围](../../docs/lineage-design.md) · 按引擎版本核对 INSERT、MERGE、覆盖写入和目录标识。
 
 - 实现与配置 · [LineageExtractor.scala](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/lineage/LineageExtractor.scala)
 - 场景验收 FRS-0113 · Spark 分析 INSERT、多目标写入和 MERGE · 通过 · 提取写入目标及赋值依赖，保留目录和多层命名空间。[LineageExtractorTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/lineage/LineageExtractorTests.scala) `insertSelectStarMapsEveryColumnByPosition`、`multiInsertReportsEveryTarget`、`mergeUnionsAssignmentsFromAllBranchesAndTracesTargetOldValues` [LineageRefsTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/support/LineageRefsTests.java) `parsesCatalogNamespaceAndTable`、`multiLevelNamespaceStaysOneNamespace`
-- 场景验收 FRS-0113 · 两版本以真实覆盖写入对照服务端运行记录 · 待验收 · 写入目标和来源与实际执行语句一致。
+- 场景验收 FRS-0113 · 两版本以真实覆盖写入对照服务端运行记录 · 通过 · LineageLiveServerTests 按覆盖写运行 ID 核对目标、列来源和落盘行，累计表图同时保留首次 VALUES 追加边和覆盖边。
+
+FRS-0113 通过
 
 ## FRS-0114
 
-**其余模块 · 缺验收证据**　已有集合、表达式、子查询与列预算降级证据。
-
-补同名别名和无法归因算子降级时无虚构列边的结果。依据见[LineageExtractor](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/lineage/LineageExtractor.scala)、[LineageExtractorTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/lineage/LineageExtractorTests.scala)。
+**P1 · 通过**　[第三批验收记录](p1-warehouse-acceptance.md#frs-0114)。
 
 [lineage · 列依赖解析](../../openspec/specs/lineage/spec.md#requirement-列依赖解析) · [原始范围](../../docs/lineage-design.md) · 验证别名、表达式、子查询、集合运算和无法归因时的降级。
 
 - 实现与配置 · [LineageExtractor.scala](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/lineage/LineageExtractor.scala)
 - 场景验收 FRS-0114 · 分析 UNION、CTE、多列运算和标量子查询 · 通过 · 按位置合并集合来源，保留表达式和子查询依赖，超出列预算降级。[LineageExtractorTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/lineage/LineageExtractorTests.scala) `unionZipsPositionallySoOneColumnHasTwoSources`、`cteIsInlinedBeforeWalking`、`expressionOverTwoColumnsIsDerived`、`tooManyColumnsIsDowngradedToTableLevel`、`scalarSubqueryContributesToOutputColumnLineage`
-- 场景验收 FRS-0114 · 增加别名冲突及无法归因的算子，确认无虚构列边 · 待验收 · 无法定位来源时保守降级。
+- 场景验收 FRS-0114 · 增加别名冲突及无法归因的算子，确认无虚构列边 · 通过 · LineageExtractorTests 使用同名输出别名区分左右来源。仅分析 TRANSFORM，未知输出为 UNRESOLVED 且无虚构来源，另一列仍有明确来源。
+
+FRS-0114 通过
 
 ## FRS-0115
 
-**其余模块 · 缺验收证据**　上报异步入队并有限重试，已有队满和失败测试。
-
-补超时下主作业结束及重试运行 ID 对照。依据见[LineageReporter](../../lakehouse-rest-spark/lakehouse-rest-spark-common/src/main/java/io/github/melin/lakehouse/rest/spark/lineage/LineageReporter.java)、[LineageReporterTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/lineage/LineageReporterTests.scala)。
+**P1 · 通过**　[第三批验收记录](p1-warehouse-acceptance.md#frs-0115)。
 
 [lineage · 异步上报与故障隔离](../../openspec/specs/lineage/spec.md#requirement-异步上报与故障隔离) · [原始范围](../../docs/lineage-design.md) · 上报超时不影响主作业，重试保留运行标识。
 
 - 实现与配置 · [LineageReporter.java](../../lakehouse-rest-spark/lakehouse-rest-spark-common/src/main/java/io/github/melin/lakehouse/rest/spark/lineage/LineageReporter.java)
 - 场景验收 FRS-0115 · 上报端失败、队列满或关闭 · 通过 · 有限重试，队列满时放弃入队，关闭时处理已接受的任务。[LineageReporterTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/lineage/LineageReporterTests.scala) `closeFlushesEverythingThatWasAccepted`、`aFailingIngestorIsRetriedTwiceAndThenCounted`、`aFullQueueDropsInsteadOfBlockingTheDriver`、`offerAfterCloseIsRejectedQuietly`
-- 场景验收 FRS-0115 · 注入超时并检查主作业结果和所有重试的运行标识 · 待验收 · 主作业可独立结束，重试沿用原运行标识。
+- 场景验收 FRS-0115 · 注入超时并检查主作业结果和所有重试的运行标识 · 通过 · LineageReporterTests 在发送线程阻塞期间完成真实 Spark count，两次模拟超时后第三次成功，三次运行 ID 相同。
+
+FRS-0115 通过
 
 ## FRS-0116
 
@@ -1396,15 +1396,15 @@ FRS-0123 通过
 
 ## FRS-0131
 
-**其余模块 · 缺验收证据**　扫描共享 maxConcurrentJobs 范围 1 至 50，扫描超时范围 300 至 86400 秒。
-
-补上下界及相邻非法值的接口结果。依据见[ExecutionClusterService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/exec/ExecutionClusterService.java)、[ExecutionClusterApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ExecutionClusterApiTests.java)。
+**P1 · 通过**　[第二批验收记录](p1-coordination-acceptance.md#frs-0131)。
 
 [execution-cluster · 扫描策略与参数控制](../../openspec/specs/execution-cluster/spec.md#requirement-扫描策略与参数控制) · [原始范围](../../docs/catalog-execution-cluster-design.md) · 校验执行方式、并发、超时、Spark 参数白名单及目录列表摘要。
 
 - 实现与配置 · [ExecutionClusterService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/exec/ExecutionClusterService.java)
 - 场景验收 FRS-0131 · 更新扫描策略和 Spark 参数后查询目录列表 · 通过 · 校验策略参数，过滤非白名单键，区分省略与显式清空，返回执行摘要。[ExecutionClusterApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ExecutionClusterApiTests.java) `catalogListCarriesTheExecutionClusterSummary`、`omittedScanStrategyKeepsTheColumnDefaults`、`scanStrategyIsValidatedWithItsOwnRanges`、`scanSparkConfDropsKeysOutsideTheWhitelist`、`sparkConfIsClearedByAnExplicitEmptyString`
-- 场景验收 FRS-0131 · 逐项复核并发和超时上下限 · 待验收 · 拒绝超出允许范围的调度参数。
+- 场景验收 FRS-0131 · 逐项复核并发和超时上下限 · 通过 · ExecutionClusterApiTests 核对并发 1、50 和超时 300、86400 秒，四个相邻越界值均返回 400，配置及版本不变。
+
+FRS-0131 通过
 
 ## FRS-0132
 
@@ -1453,51 +1453,51 @@ FRS-0133 通过
 
 ## FRS-0136
 
-**其余模块 · 缺验收证据**　已有单测试环境下的租约互斥和过期提交测试。
-
-补两个副本争抢与接管后实际集群任务数。依据见[OptimizationDispatcher](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/OptimizationDispatcher.java)、[OptimizationApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/OptimizationApiTests.java)。
+**P1 · 通过**　[第二批验收记录](p1-coordination-acceptance.md#frs-0136)。
 
 [coordination · 多实例调度](../../openspec/specs/coordination/spec.md#requirement-多实例调度) · [原始范围](../../docs/optimization-multi-instance-design.md) · 多副本同时调度时限定批次唯一性，故障接管后核对实际作业。
 
 - 实现与配置 · [OptimizationDispatcher.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/OptimizationDispatcher.java)
 - 场景验收 FRS-0136 · 调度器争抢同一批次且旧提交稍后返回 · 通过 · 调度租约互斥，过期提交不能覆盖当前结果。[OptimizationApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/OptimizationApiTests.java) `schedulerMergesDueTablesIntoSingleBatch`、`submissionLeaseFencingDropsStaleWriteBack`、`schedulerLeaseIsExclusiveAndReleasable`
-- 场景验收 FRS-0136 · 两个服务副本同时调度并故障切换，核对实际任务数量 · 待验收 · 同一调度窗口不重复创建有效批次。
+- 场景验收 FRS-0136 · 两个服务副本同时调度并故障切换，核对实际任务数量 · 通过 · CoordinationLiveTests 中两个 JVM 共用数据库，同窗只建一批，接管后累计两批、两个明细。测试提交器逐次记录派发，每个批次只提交一次。
+
+FRS-0136 通过
 
 ## FRS-0137
 
-**其余模块 · 缺验收证据**　申请与心跳依赖数据库时钟和条件更新，释放路径允许时钟回退。
-
-补数据库正常与不可用时的续租、失效及旧持有者停止推进记录。依据见[SchedulerLease](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SchedulerLease.java)、[DatabaseClock](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/support/DatabaseClock.java)。
+**P1 · 通过**　[第二批验收记录](p1-coordination-acceptance.md#frs-0137)。
 
 [coordination · 租约与失效接管](../../openspec/specs/coordination/spec.md#requirement-租约与失效接管) · [原始范围](../../docs/lease-fencing-idempotency-design.md) · 按数据库时间申请、续约、释放，旧持有者失效后停止推进。
 
 - 实现与配置 · [SchedulerLease.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SchedulerLease.java)
 - 场景验收 FRS-0137 · 租约易主后原持有者继续回报 · 通过 · 以当前租约及栅栏标记判定有效性，拒绝旧回报。[OptimizationApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/OptimizationApiTests.java) `submissionLeaseFencingDropsStaleWriteBack`、`staleReportIsRejectedByFence`、`schedulerLeaseIsExclusiveAndReleasable`
-- 场景验收 FRS-0137 · 对照数据库时钟实测申请、续期、释放和失效 · 待验收 · 按数据库时间判断租约，失效持有者停止推进。
+- 场景验收 FRS-0137 · 对照数据库时钟实测申请、续期、释放和失效 · 通过 · CoordinationLiveTests 使用数据库时钟观察 30 秒租约、自动续期、持有者退出和接管，旧持有者续约与释放均影响零行。
+
+FRS-0137 通过
 
 ## FRS-0138
 
-**其余模块 · 缺验收证据**　已有业务键幂等、重试退避与投递测试。
-
-补事务提交后和外部确认前分别中断的恢复结果。依据见[SideEffectOutbox](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SideEffectOutbox.java)、[SideEffectOutboxDispatcher](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SideEffectOutboxDispatcher.java)。
+**P1 · 通过**　[第二批验收记录](p1-coordination-acceptance.md#frs-0138)。
 
 [coordination · 外部副作用幂等](../../openspec/specs/coordination/spec.md#requirement-外部副作用幂等) · [原始范围](../../docs/lease-fencing-idempotency-design.md) · 验证事务提交与外部提交之间崩溃、重放和投递结果收敛。
 
 - 实现与配置 · [SideEffectOutbox.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SideEffectOutbox.java)
 - 场景验收 FRS-0138 · 重复投递业务键或外部交付失败 · 通过 · 按业务键去重，成功后记录交付，失败退避重试。[SideEffectOutboxTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SideEffectOutboxTests.java) `enqueueIsIdempotentByBusinessKey`、`deliveryPublishesTheEventAndConfirms`、`failedDeliveryBacksOffAndEventuallyGivesUp`
-- 场景验收 FRS-0138 · 在事务提交与外部执行之间强制中断，重启核对最终副作用 · 待验收 · 重新投递收敛到同一业务结果。
+- 场景验收 FRS-0138 · 在事务提交与外部执行之间强制中断，重启核对最终副作用 · 通过 · CoordinationLiveTests 覆盖提交后未投递、外部成功未确认两处中断。三次尝试收敛到两份按 eventId 去重的文件和两条审计。SideEffectOutboxTests 验证旧领取次数不能覆盖新领取。
+
+FRS-0138 通过
 
 ## FRS-0139
 
-**其余模块 · 缺验收证据**　同步监听按订阅过滤并捕获运行异常，数据库审计与事务相关。
-
-分别核对提交与回滚后的持久化记录、失败监听器及后续监听器。同步日志与事务记录分开判断。依据见[CatalogEventPublisher](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/event/CatalogEventPublisher.java)、[AuditEventPersistListener](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/event/AuditEventPersistListener.java)。
+**P1 · 通过**　[第二批验收记录](p1-coordination-acceptance.md#frs-0139)。
 
 [audit · 领域事件与监听](../../openspec/specs/audit/spec.md#requirement-领域事件与监听) · [原始范围](../../docs/event-framework.md) · 验证订阅范围、事务成功与回滚行为、监听器异常隔离。
 
 - 实现与配置 · [CatalogEventPublisher.java](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/event/CatalogEventPublisher.java)
 - 场景验收 FRS-0139 · 发生表变更或授权、撤销操作 · 通过 · 发布对应事件，事件属性不可变。[ConsoleEventTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ConsoleEventTests.java) `tableLifecycleEmitsEventsWithContext`、`grantAndRevokeEmitEventsButMissesDoNot` [CatalogEventTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/event/CatalogEventTests.java) `attributesAreImmutable`
-- 场景验收 FRS-0139 · 按订阅范围验证提交、回滚与监听器异常隔离 · 待验收 · 仅匹配的监听器消费事件，回滚不产生已提交记录，监听失败与主操作隔离。
+- 场景验收 FRS-0139 · 按订阅范围验证提交、回滚与监听器异常隔离 · 通过 · SideEffectOutboxTests 在提交、回滚时检查匹配和未订阅监听器，异常不阻断后续监听，回滚不保留审计与待投递记录。
+
+FRS-0139 通过
 
 ## FRS-0140
 
@@ -1525,15 +1525,15 @@ FRS-0140 通过
 
 ## FRS-0160
 
-**其余模块 · 缺验收证据**　基线与审计字段有结构证据。
-
-补真实双库的标识、摘要和唯一索引冲突结果。依据见[AuditedEntity](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/domain/entity/AuditedEntity.java)、[FlywayBaselineTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/FlywayBaselineTests.java)。
+**P1 · 通过**　[第二批验收记录](p1-coordination-acceptance.md#frs-0160)。
 
 [persistence · 实体映射与唯一性](../../openspec/specs/persistence/spec.md#requirement-实体映射与唯一性) · [原始范围](../../docs/data-model.md) · 核对稳定标识、摘要、索引、审计字段和两种数据库表结构。
 
 - 实现与配置 · [AuditedEntity.java](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/domain/entity/AuditedEntity.java)
 - 场景验收 FRS-0160 · 校验两套基线建表脚本及审计列赋值 · 通过 · 基线覆盖映射表，审计主体按列约束归一化。[FlywayBaselineTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/FlywayBaselineTests.java) `mysqlBaselineCreatesEveryTable`、`postgresBaselineCreatesEveryTable` [AuditColumnGuardTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AuditColumnGuardTests.java) `auditPrincipalFitsTheAuditColumnAndKeepsTheRawPrincipal`、`directSetterIsStillNormalizedByTheLifecycleCallback`
-- 场景验收 FRS-0160 · 在真实双库核对稳定标识、摘要和唯一索引冲突 · 待验收 · 标识及唯一性约束与对应数据库迁移一致。
+- 场景验收 FRS-0160 · 在真实双库核对稳定标识、摘要和唯一索引冲突 · 通过 · CoordinationLiveTests 分别触发主键和分区摘要唯一键冲突，事务回滚后重启，原标识、摘要与版本保持稳定。
+
+FRS-0160 通过
 
 ## FRS-0161
 
@@ -1558,15 +1558,15 @@ FRS-0161 通过
 
 ## FRS-0163
 
-**其余模块 · 缺验收证据**　已有基线建表和部分增量脚本测试，未覆盖全版本升级矩阵。
-
-补 H2、真实 MySQL 和 PostgreSQL 的初装、升级与二次启动。依据见[FlywayBaselineTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/FlywayBaselineTests.java)。
+**P1 · 通过**　[第二批验收记录](p1-coordination-acceptance.md#frs-0163)。
 
 [operations · 数据库初始化与升级](../../openspec/specs/operations/spec.md#requirement-数据库初始化与升级) · [原始范围](../../README.md) · 验证 H2 开发模式、MySQL 和 PostgreSQL 的 Flyway 初装、增量升级及重复启动。
 
 - 实现与配置 · [mysql/V1__baseline.sql](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/resources/db/migration/mysql/V1__baseline.sql)、[postgresql/V1__baseline.sql](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/resources/db/migration/postgresql/V1__baseline.sql)
 - 场景验收 FRS-0163 · 加载双库基线并执行预置 V1 到 V2 的升级测试 · 通过 · 基线资源可从类路径加载并创建预期表，增量脚本可应用。[FlywayBaselineTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/FlywayBaselineTests.java) `mysqlBaselineCreatesEveryTable`、`postgresBaselineCreatesEveryTable`、`mysqlV2UpgradesAPreExistingV1Database`、`baselinesArePackagedOnTheClasspath`
-- 场景验收 FRS-0163 · 在 H2、真实 MySQL 和 PostgreSQL 分别初装、升级到最新版本并重复启动 · 待验收 · 已应用迁移不重复执行，存量数据可继续查询。
+- 场景验收 FRS-0163 · 在 H2、真实 MySQL 和 PostgreSQL 分别初装、升级到最新版本并重复启动 · 通过 · CoordinationLiveTests 核对 H2 兼容模式与双库初装、V13 升 V14、重复迁移零执行和旧记录回读，另在 MySQL 和 PostgreSQL 上观察 DDL 等锁及释放。
+
+FRS-0163 通过
 
 ## FRS-0164
 
@@ -1642,12 +1642,12 @@ FRS-0169 通过
 
 ## FRS-0170
 
-**其余模块 · 缺验收证据**　文档分组和两种协议覆盖已有记录。
-
-补管理面、Paimon 及各协议错误码和未支持清单的逐项对照。依据见[ApiDocEndpointTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ApiDocEndpointTests.java)、[verify-management-contract.py](../../scripts/verify-management-contract.py)。
+**P1 · 通过**　[第一批验收记录](p1-catalog-acceptance.md#frs-0170)。
 
 [operations · 接口文档与兼容检查](../../openspec/specs/operations/spec.md#requirement-接口文档与兼容检查) · [原始范围](../../README.md) · 核对 OpenAPI 展示、协议覆盖脚本、错误码及未支持操作清单。
 
 - 实现与配置 · [application.yml](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/resources/application.yml)
 - 场景验收 FRS-0170 · 加载公开文档并检查 Iceberg 和 Lance 协议路由 · 通过 · 按组展示端点，未知组返回未找到，业务接口仍鉴权。[ApiDocEndpointTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ApiDocEndpointTests.java) `docPageIsServedWithoutAToken`、`openApiDocumentIsServedWithoutAToken`、`everyGroupCarriesItsOwnEndpoints`、`unknownGroupIsNotFound`、`documentedButStillProtected` [verify-iceberg-endpoints.py](../../scripts/verify-iceberg-endpoints.py)（静态校验） [verify-lance-endpoints.py](../../scripts/verify-lance-endpoints.py)（静态校验）
-- 场景验收 FRS-0170 · 逐协议对照错误码、未实现操作及 Paimon 和管理端点覆盖 · 待验收 · 协议响应及未支持清单与公开的能力范围一致。
+- 场景验收 FRS-0170 · 逐协议对照错误码、未实现操作及 Paimon 和管理端点覆盖 · 通过 · 按方法和路径比对 Paimon 60 项、官方管理 10 项。权限操作 3 项已注册，labels 4 项及 policies 3 项未注册。Iceberg、Lance 使用各自的路由校验和错误响应回归。 `CatalogEndpointAuthorizationTests.paimonAndManagementOperationsMatchPublishedScope`、`ApiDocEndpointTests`
+
+FRS-0170 通过

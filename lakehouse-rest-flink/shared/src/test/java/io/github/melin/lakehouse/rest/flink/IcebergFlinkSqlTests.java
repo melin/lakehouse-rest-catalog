@@ -1,5 +1,6 @@
 package io.github.melin.lakehouse.rest.flink;
 
+import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.flink.table.api.TableEnvironment;
 import org.apache.flink.types.Row;
 import org.junit.jupiter.api.BeforeAll;
@@ -90,16 +91,22 @@ class IcebergFlinkSqlTests {
 
     @Test
     @Order(3)
-    void serverStoresIcebergMetadata() {
+    void serverStoresIcebergMetadata() throws Exception {
         // 引擎读得回来只证明了客户端；这里核对服务端存下的是 Iceberg 形状的元数据。
         HttpResponse<String> response = FlinkE2eSupport.send("GET",
                 "/v1/" + CATALOG + "/namespaces/" + DATABASE + "/tables/orders", null);
         assertEquals(200, response.statusCode(), "读表元数据失败：" + response.body());
-        String compact = response.body().replace(" ", "");
-        assertTrue(compact.contains("\"metadata-location\""),
-                "Iceberg 响应应带 metadata-location：" + response.body());
-        assertTrue(compact.contains("\"format-version\":2"),
-                "建表时声明了 format-version=2，服务端应存成 2：" + response.body());
+        var table = new ObjectMapper().readTree(response.body());
+        assertTrue(table.path("metadata-location").asText().endsWith(".metadata.json"));
+        var metadata = table.path("metadata");
+        assertEquals(2, metadata.path("format-version").asInt());
+        var snapshots = metadata.path("snapshots");
+        assertEquals(2, snapshots.size());
+        var current = snapshots.get(1);
+        assertEquals(metadata.path("current-snapshot-id").asLong(), current.path("snapshot-id").asLong());
+        assertEquals(snapshots.get(0).path("snapshot-id").asLong(), current.path("parent-snapshot-id").asLong());
+        assertEquals(3, snapshots.get(0).at("/summary/total-records").asInt());
+        assertEquals(4, current.at("/summary/total-records").asInt());
     }
 
     private static long count() {

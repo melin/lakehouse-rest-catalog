@@ -12,7 +12,15 @@ import io.github.melin.lakehouse.rest.event.CatalogEventPublisher;
 import io.github.melin.lakehouse.rest.event.CatalogEventType;
 import io.github.melin.lakehouse.rest.service.SideEffectOutbox;
 import io.github.melin.lakehouse.rest.service.SideEffectOutboxDispatcher;
+import io.github.melin.lakehouse.rest.event.AuditEventPersistListener;
+import io.github.melin.lakehouse.rest.event.CatalogEventListener;
+import io.github.melin.lakehouse.rest.event.EventListenerSettings;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.mock.env.MockEnvironment;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -63,6 +71,46 @@ class SideEffectOutboxTests {
         repository.deleteAll();
     }
 
+    @Test
+    void eventSubscriptionsAndAuditFollowTransaction(@Autowired PlatformTransactionManager manager) {
+        var calls = new AtomicInteger();
+        var ignored = new AtomicInteger();
+        var subscriptions = new MockEnvironment()
+                .withProperty("lakehouse.rest.event-listener.types", "broken,matched,other,db")
+                .withProperty("lakehouse.rest.event-listener.matched.enabled-event-categories", "optimization")
+                .withProperty("lakehouse.rest.event-listener.other.enabled-event-types", "table.created");
+        List<CatalogEventListener> listeners = List.of(
+                listener("broken", () -> { throw new IllegalStateException("test listener failure"); }),
+                listener("matched", calls::incrementAndGet), listener("other", ignored::incrementAndGet),
+                new AuditEventPersistListener(auditEventRepository));
+        var publisher = new CatalogEventPublisher(listeners, new EventListenerSettings(subscriptions, listeners));
+        var tx = new TransactionTemplate(manager);
+        long before = auditEventRepository.count();
+        for (boolean rollback : List.of(false, true)) {
+            String key = "transaction-" + rollback;
+            tx.executeWithoutResult(status -> {
+                var event = events.newEvent(CatalogEventType.OPTIMIZATION_JOB_SUCCEEDED,
+                        "events", CatalogEvent.TARGET_JOB, key, Map.of());
+                outbox.enqueueEvent(event, key);
+                publisher.publish(event);
+                if (rollback) {
+                    status.setRollbackOnly();
+                }
+            });
+            assertEquals(!rollback, repository.existsByIdempotencyKey(key));
+            assertEquals(before + 1, auditEventRepository.count());
+        }
+        assertEquals(2, calls.get(), "同步监听在事务完成之前执行");
+        assertEquals(0, ignored.get());
+    }
+
+    private static CatalogEventListener listener(String name, Runnable action) {
+        return new CatalogEventListener() {
+            public String name() { return name; }
+            public void onEvent(CatalogEvent event) { action.run(); }
+        };
+    }
+
     /** 同一次副作用登记两次只有一行：幂等键是业务键，重试不该产生第二行。 */
     @Test
     void enqueueIsIdempotentByBusinessKey() {
@@ -75,6 +123,28 @@ class SideEffectOutboxTests {
         SideEffectOutboxEntity row = repository.findAll().get(0);
         assertEquals(SideEffectOutboxEntity.NEW, row.getStatus());
         assertTrue(row.getPayload().contains("job-1"));
+    }
+
+    @Test
+    void staleAttemptCannotConfirmOrRescheduleNewClaim() {
+        var event = events.newEvent(CatalogEventType.OPTIMIZATION_JOB_SUCCEEDED,
+                "test", CatalogEvent.TARGET_JOB, "stale", Map.of());
+        outbox.enqueueEvent(event, "stale");
+        var row = repository.findAll().get(0);
+        long due = row.getNextRetryAt();
+        assertEquals(0, repository.claim(row.getId(), 0, due - 1));
+        assertEquals(1, repository.claim(row.getId(), 0, due));
+        assertEquals(1, repository.releaseStuck(due + 10, due + 5));
+        assertEquals(0, repository.claim(row.getId(), 0, due + 11));
+        assertEquals(1, repository.claim(row.getId(), 1, due + 11));
+        long before = auditEventRepository.count();
+        outbox.deliverAndConfirm(row, 1, 12);
+        assertEquals(before, auditEventRepository.count());
+        assertEquals(0, repository.reschedule(row.getId(), 1, 30, "old", 12));
+        assertEquals(0, repository.markFailed(row.getId(), 1, "old", 12));
+        outbox.deliverAndConfirm(row, 2, 13);
+        assertEquals(before + 1, auditEventRepository.count());
+        assertEquals(SideEffectOutboxEntity.CONFIRMED, repository.findById(row.getId()).orElseThrow().getStatus());
     }
 
     /** 正常路径：{@code NEW → CONFIRMED}，事件真的被监听器收到（落进审计表）。 */

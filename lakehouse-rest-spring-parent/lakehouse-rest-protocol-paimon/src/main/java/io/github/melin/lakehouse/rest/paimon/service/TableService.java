@@ -345,7 +345,7 @@ public class TableService {
      */
     @Transactional
     public void alter(String prefix, String databaseName, String tableName, TableDtos.AlterTableRequest request) {
-        TableEntity table = tableLookup.requireTable(prefix, databaseName, tableName);
+        TableEntity table = tableLookup.requireForUpdate(prefix, databaseName, tableName);
         List<Map<String, Object>> changes = request == null ? null : request.changes();
         if (changes == null || changes.isEmpty()) {
             return;
@@ -377,7 +377,7 @@ public class TableService {
     @Transactional
     public void rollbackSchema(String prefix, String databaseName, String tableName,
                                TableDtos.RollbackSchemaRequest request) {
-        TableEntity table = tableLookup.requireTable(prefix, databaseName, tableName);
+        TableEntity table = tableLookup.requireForUpdate(prefix, databaseName, tableName);
         Long schemaId = request == null ? null : request.schemaId();
         if (schemaId == null) {
             throw ApiException.badRequest("schemaId is required");
@@ -438,7 +438,7 @@ public class TableService {
 
     private TableDtos.CommitTableResponse commit(String prefix, String databaseName, String tableName,
                                                  TableDtos.CommitTableRequest request, String snapshotDoc) {
-        TableEntity table = tableLookup.requireTable(prefix, databaseName, tableName);
+        TableEntity table = tableLookup.requireForUpdate(prefix, databaseName, tableName);
         if (request == null || request.snapshot() == null) {
             throw ApiException.badRequest("commit requires a snapshot");
         }
@@ -556,7 +556,7 @@ public class TableService {
     @Transactional
     public void rollback(String prefix, String databaseName, String tableName,
                          TableDtos.RollbackTableRequest request) {
-        TableEntity table = tableLookup.requireTable(prefix, databaseName, tableName);
+        TableEntity table = tableLookup.requireForUpdate(prefix, databaseName, tableName);
         Long targetSnapshotId = resolveRollbackTarget(table, request);
         if (targetSnapshotId == null) {
             throw ApiException.badRequest("rollback requires a snapshotId, a tagName or fromSnapshot");

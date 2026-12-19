@@ -197,8 +197,7 @@ CREATE TABLE lance_catalog.no_such_ns.t (id BIGINT);
 declare（登记一行元数据 + 分配 location） → 客户端在 location 上写数据集
 ```
 
-同一个道理，**`DROP TABLE` 也不可用**——`DropTable` 同样在我们不做的清单里。
-清理表要用 `deregister`（移除登记、保留数据）：
+**Spark 的 DROP TABLE 只解除登记，底层数据集仍保留。** 本项目使用的 Lance Spark 连接器 0.8.0 在 Spark 3.5 和 4.1 上调用 DeregisterTable。直接请求 REST DropTable 仍返回 HTTP 406、业务码 0。直接使用 REST 解除登记可执行以下命令。
 
 ```bash
 curl -X POST http://host:18081/lance/v1/table/lance_catalog%24sales%24orders/deregister \

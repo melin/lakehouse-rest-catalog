@@ -6,6 +6,7 @@ import io.github.melin.lakehouse.rest.domain.repo.TableRepository;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -25,6 +26,15 @@ public class TableLookup {
     @Transactional(readOnly = true)
     public DatabaseEntity requireDatabase(String prefix, String databaseName) {
         return databaseService.require(prefix, databaseName);
+    }
+
+    /** 在调用方事务中先锁定表，再读取 schema 和基础快照，避免两个写入者同时通过版本检查。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public TableEntity requireForUpdate(String prefix, String databaseName, String tableName) {
+        DatabaseEntity database = databaseService.require(prefix, databaseName);
+        return tableRepository.findLockedByCatalogIdAndDatabaseIdAndName(
+                        database.getCatalogId(), database.getId(), tableName)
+                .orElseThrow(() -> ApiException.tableNotExist(tableName));
     }
 
     /** 按路径解析表，不存在时抛出 404 TABLE。 */

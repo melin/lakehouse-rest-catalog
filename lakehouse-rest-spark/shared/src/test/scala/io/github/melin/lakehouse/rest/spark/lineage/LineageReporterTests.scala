@@ -17,6 +17,34 @@ import scala.collection.JavaConverters._
 class LineageReporterTests {
 
   @Test
+  def slowTimeoutsDoNotBlockSparkAndRetriesKeepRunId(): Unit = {
+    val attempts = new CopyOnWriteArrayList[String]()
+    val entered = new CountDownLatch(1)
+    val release = new CountDownLatch(1)
+    val reporter = new LineageReporter(new LineageIngestor {
+      override def ingest(batch: java.util.List[LineageRun]): Unit = {
+        attempts.add(batch.get(0).runId)
+        entered.countDown()
+        if (!release.await(60, TimeUnit.SECONDS)) throw new AssertionError("主作业未完成")
+        if (attempts.size() < 3) throw new java.net.SocketTimeoutException("模拟接收超时")
+      }
+    }, 10, 1, 20)
+    try {
+      assertTrue(reporter.offer(run("stable")))
+      assertTrue(entered.await(5, TimeUnit.SECONDS))
+      val spark = io.github.melin.lakehouse.rest.spark.support.SharedTestSession.session
+      assertEquals(5L, spark.range(5).count())
+      assertEquals(1, attempts.size())
+    } finally {
+      release.countDown()
+      reporter.close()
+    }
+    assertEquals(List.fill(3)("stable"), attempts.asScala.toList)
+    assertEquals(1, reporter.sentRuns())
+    assertEquals(0, reporter.failedRuns())
+  }
+
+  @Test
   def closeFlushesEverythingThatWasAccepted(): Unit = {
     val received = new CopyOnWriteArrayList[java.util.List[LineageRun]]()
     val reporter = new LineageReporter(new LineageIngestor {

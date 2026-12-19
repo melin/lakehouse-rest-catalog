@@ -45,12 +45,12 @@ Lance目录协议的适用范围包括命名空间与标识符、表声明与客
 #### Scenario: 分页查询客户端写入的标签并请求标签写操作
 
 - **WHEN** 分页查询客户端写入的标签并请求标签写操作
-- **THEN** 可读取引用版本，服务端拒绝写标签。
+- **THEN** REST 提供标签列表与版本查询，创建、移动和删除请求均返回 HTTP 406、Lance code 0。
 
 #### Scenario: 通过客户端创建、更新和删除标签后重查版本，服务端写接口当前不支持
 
 - **WHEN** 通过客户端创建、更新和删除标签后重查版本，服务端写接口当前不支持
-- **THEN** 查询反映客户端维护的版本指向，已删除标签不可再解析。
+- **THEN** 原生客户端在数据集上创建和移动标签后，REST 列表和版本查询均反映对应版本。删除后标签从列表消失，按名查询返回 404。
 
 ### Requirement: 协议能力声明
 
@@ -63,6 +63,7 @@ Lance目录协议的适用范围包括命名空间与标识符、表声明与客
 
 ## 依据
 
+- [第三批真实表读写与血缘验收](../../../docs/frs/p1-warehouse-acceptance.md#frs-0055)
 - [LanceIdParsingTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/lance/LanceIdParsingTests.java)
 - [LanceRestCatalogApiTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/lance/LanceRestCatalogApiTests.java)
 - [LanceNamespaceService.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-lance/src/main/java/io/github/melin/lakehouse/rest/lance/service/LanceNamespaceService.java)

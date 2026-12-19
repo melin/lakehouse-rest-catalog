@@ -1,9 +1,11 @@
 package io.github.melin.lakehouse.rest.domain.repo;
 
 import io.github.melin.lakehouse.rest.domain.entity.TableEntity;
+import jakarta.persistence.LockModeType;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -11,6 +13,9 @@ import org.springframework.data.repository.query.Param;
 public interface TableRepository extends JpaRepository<TableEntity, String> {
 
     Optional<TableEntity> findByCatalogIdAndDatabaseIdAndName(String catalogId, String databaseId, String name);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<TableEntity> findLockedByCatalogIdAndDatabaseIdAndName(String catalogId, String databaseId, String name);
 
     boolean existsByDatabaseIdAndName(String databaseId, String name);
 

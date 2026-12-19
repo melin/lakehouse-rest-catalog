@@ -75,6 +75,30 @@ class LineageLiveServerTests {
   }
 
   @Test
+  def overwriteMatchesCommittedDataAndRunId(): Unit = {
+    prepare()
+    session.sql(s"INSERT INTO $dst VALUES (99, 0, 'old')").collect()
+    val first = awaitRun(dst).at("/summary/runId").asText()
+    session.sql(s"INSERT OVERWRITE TABLE $dst SELECT a, CAST(b AS BIGINT), c FROM $src").collect()
+    assertEquals(List(org.apache.spark.sql.Row(1, 2L, "a")), session.table(dst).collect().toList)
+    val writes = awaitRuns(dst, 2).filter(_.at("/summary/writeMode").asText() == "OVERWRITE")
+    assertEquals(1, writes.size)
+    val id = writes.head.at("/summary/runId").asText()
+    assertTrue(id.nonEmpty && id != first)
+    val detail = get("/lineage/runs/" + id)
+    assertEquals(id, detail.at("/summary/runId").asText())
+    assertEquals(dst, detail.at("/targets/0/table").asText())
+    val columns = detail.at("/targets/0/columns").elements().asScala
+    assertEquals(Set(src), columns.flatMap(sourcesOf).map(_._1).toSet)
+    val upstream = get(s"/lineage/tables?ref=$dst&direction=UPSTREAM").path("edges")
+    // 表图保留第一次 VALUES 追加的历史边。单次运行的来源只从上面的详情核对。
+    val modes = upstream.elements().asScala.map(edge =>
+      edge.path("source").asText() -> edge.path("writeMode").asText()).toSet
+    assertEquals(Set("~values" -> "APPEND", src -> "OVERWRITE"), modes)
+    assertEquals(Seq(src -> "a"), sourcesOf(column(detail.at("/targets/0"), "x")))
+  }
+
+  @Test
   def insertIntoAPaimonTableIsReportedWithColumnKinds(): Unit = {
     prepare()
     session.sql(s"INSERT INTO $dst SELECT a, CAST(b AS BIGINT), c FROM $src").collect()
@@ -252,6 +276,9 @@ class LineageLiveServerTests {
     val applied = HttpClient.newHttpClient()
       .send(policy, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
     assertEquals(200, applied.statusCode(), () => applied.body())
+    val original = get("/lineage/runs/" + runId(initial), reader)
+    val names = original.at("/targets/0/columns").elements().asScala.map(_.path("targetColumn").asText()).toSet
+    assertEquals(Set("id"), names)
     val restricted = get("/lineage/runs/" + detail.path("summary").path("runId").asText(), reader)
     val visible = restricted.path("targets").get(0).path("columns").elements().asScala.toList
     assertTrue(visible.exists(_.path("targetColumn").asText() == "id"))

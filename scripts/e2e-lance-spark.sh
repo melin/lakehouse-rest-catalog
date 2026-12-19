@@ -36,15 +36,18 @@ set -u
 
 # POLICY=1 使用同一个隔离服务跑 Iceberg / Lance 策略验收，缺连接器时测试必须失败。
 TEST_CLASS=LanceCatalogLiveTests
+LINEAGE_ENABLED=true
 POLICY_ENABLED=false
 QUALITY_ENABLED=false
 if [ "${QUALITY:-0}" = 1 ] && [ "${POLICY:-0}" = 1 ]; then
   echo "请分别运行质量验收和策略验收"
   exit 2
 elif [ "${QUALITY:-0}" = 1 ]; then
+  LINEAGE_ENABLED=false
   TEST_CLASS=MultiFormatQualityLiveTests
   QUALITY_ENABLED=true
 elif [ "${POLICY:-0}" = 1 ]; then
+  LINEAGE_ENABLED=false
   TEST_CLASS=MultiFormatPolicyLiveTests
   POLICY_ENABLED=true
 fi
@@ -79,6 +82,7 @@ echo "== 启动服务端（端口 ${PORT}，日志 ${LOG}） =="
 "$JAVA_HOME/bin/java" -jar "$JAR" \
   --spring.profiles.active=h2 \
   --server.address=127.0.0.1 \
+  --lakehouse.rest.lineage.enabled=true \
   --lakehouse.rest.policy.enabled=true \
   ${QUALITY_ARGS[@]+"${QUALITY_ARGS[@]}"} \
   --server.port="$PORT" \
@@ -105,7 +109,7 @@ trap cleanup EXIT
 # 等健康：管理 API 要能应答（带令牌——这个实例开了鉴权，匿名会 401）
 echo "== 等待服务端就绪 =="
 ready=0
-for _ in $(seq 1 60); do
+for _ in $(seq 1 150); do
   code=$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' \
     -H 'Authorization: Bearer root' "$BASE/api/management/v1/catalogs" 2>/dev/null)
   if [ "$code" = "200" ]; then
@@ -115,7 +119,7 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 if [ "$ready" != "1" ]; then
-  echo "服务端未在 60 秒内就绪（最后一次状态码 ${code:-无}）"
+  echo "服务端未在 150 秒内就绪（最后一次状态码 ${code:-无}）"
   echo "--- 日志尾部 ---"
   tail -40 "$LOG"
   exit 1
@@ -174,6 +178,7 @@ for version in $SPARK_VERSIONS; do
     -DfailIfNoTests=false \
     -De2e.management.url="$BASE/api/management/v1" \
     -De2e.management.token=root \
+    -De2e.lineage.enabled="$LINEAGE_ENABLED" \
     -De2e.lance.enabled=true \
     -De2e.lance.limited-token=limited
   status=$?

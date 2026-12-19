@@ -175,8 +175,13 @@ object LiveSparkSession {
      * 但装上是必要的：`ALTER TABLE ... CREATE BRANCH` 一类的语句**没有它就会解析失败**，
      * 而失败信息是通用的语法错误，与「少装了一个扩展」看不出关系。
      */
-    val extensions = PaimonRestManagement.EXTENSION_CLASS + "," + PaimonExtensionClass +
-        "," + IcebergExtensionClass + (if (lanceEnabled) "," + LanceExtensionClass else "")
+    private val nativeExtensions = Seq(PaimonExtensionClass, IcebergExtensionClass) ++
+        (if (lanceEnabled) Seq(LanceExtensionClass) else Seq.empty)
+    val extensions: String = {
+        val management = PaimonRestManagement.EXTENSION_CLASS
+        (if (java.lang.Boolean.getBoolean("e2e.native.first")) nativeExtensions :+ management
+         else management +: nativeExtensions).mkString(",")
+    }
 
     /**
      * 测试用的 catalog 标识，既是 `spark.sql.catalog.<name>` 的后缀，

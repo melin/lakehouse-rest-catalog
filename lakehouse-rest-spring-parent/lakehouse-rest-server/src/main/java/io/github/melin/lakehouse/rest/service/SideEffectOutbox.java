@@ -102,8 +102,15 @@ public class SideEffectOutbox {
                 attributes);
     }
 
-    /** 投递：只有事件类副作用有进程内实现；其它类型留给后续的通知通道。 */
-    public void deliver(SideEffectOutboxEntity row) {
+    /**
+     * 按领取批次锁定本行，确认状态和数据库审计一起提交。投递中退出时两者一起回滚，
+     * 行仍为 SENDING。外部监听器仍须以稳定的 eventId 去重。
+     */
+    @Transactional
+    public void deliverAndConfirm(SideEffectOutboxEntity row, int attempt, long now) {
+        if (repository.markDelivered(row.getId(), attempt, SideEffectOutboxEntity.CONFIRMED, now) != 1) {
+            return;
+        }
         if (!row.event()) {
             throw new IllegalStateException("unsupported side effect type " + row.getType());
         }

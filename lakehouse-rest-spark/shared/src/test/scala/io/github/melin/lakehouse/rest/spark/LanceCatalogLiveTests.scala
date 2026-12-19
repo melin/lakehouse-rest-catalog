@@ -45,11 +45,8 @@ import scala.collection.JavaConverters._
  *       「Spark 自己缓存了一份」。</li>
  * </ol>
  *
- * <p><b>这一面没有 `CREATE TABLE` 的服务端实现，也没有 `DROP TABLE`。</b>建表是
- * `declare`（登记意图）+ 客户端自己写数据集；删表在 Spark 里走 `DropTable`，
- * 而那个 operation 我们按规范劝退（恒 406）。因此本类的清理用 REST 的 `deregister`，
- * 不用 `DROP TABLE`——这不是偷懒，而是这一面真实的能力边界（见
- * `docs/spark-lance-rest-e2e.md` §3）。
+ * <p>Spark 建表先 declare 再由客户端落盘。Spark DROP TABLE 只注销目录登记，
+ * REST DropTable 仍返回 406，见 docs/spark-lance-rest-e2e.md §3。
  *
  * <p>跑法见 `scripts/e2e-lance-spark.sh`；缺 `-De2e.lance.enabled=true` 时整类跳过。
  */
@@ -81,7 +78,7 @@ class LanceCatalogLiveTests {
     if (database == null || database.isEmpty) {
       return
     }
-    // 先 deregister 每张表（Spark 侧没有 DROP TABLE，见类注释），再删空了的 schema。
+    // 先 deregister 每张表，再删空了的 schema。
     // 全程尽力而为：清理失败不该把用例的结论改写成「失败」——真正的失败在用例里已经报过。
     // ListTables 回的是完整 id，直接拿来当路径用（这正是那条「回完整 id」的规范形状）。
     quietly {
@@ -121,6 +118,33 @@ class LanceCatalogLiveTests {
 
   // ------------------------------------------------------------------ 建表 / 写入 / 读回
 
+  @Test
+  def nativeTagsAreResolvedAfterMoveAndDelete(): Unit = {
+    val path = "/lance/v1/table/" + encode(catalog, database, "refs")
+    sql(s"CREATE TABLE $catalog.$database.refs (id BIGINT)")
+    val location = rest("POST", path + "/describe")._2.get("location").asText()
+    sql(s"INSERT INTO $catalog.$database.refs VALUES (1)")
+    val dataset = org.lance.Dataset.open(location)
+    try {
+      val tags = dataset.tags()
+      val current = dataset.version()
+      assertTrue(current > 1)
+      def check(expected: Long): Unit = {
+        val (status, found) = rest("POST", path + "/tags/version", """{"tag":"stable"}""")
+        assertEquals(200, status, found.toString)
+        assertEquals(expected, found.get("version").asLong())
+        assertEquals(expected, rest("POST", path + "/tags/list")._2.at("/tags/stable/version").asLong())
+      }
+      tags.create("stable", 1L)
+      check(1L)
+      tags.update("stable", current)
+      check(current)
+      tags.delete("stable")
+      assertEquals(404, rest("POST", path + "/tags/version", """{"tag":"stable"}""")._1)
+      assertFalse(rest("POST", path + "/tags/list")._2.path("tags").has("stable"))
+    } finally dataset.close()
+  }
+
   /**
    * 建表 → 写入 → 读回，服务端侧逐项核对。
    *
@@ -138,6 +162,37 @@ class LanceCatalogLiveTests {
    * <p><b>「只有登记」那个状态在这一路里观察不到</b>（被第一条那一瞬间盖住），
    * 它由 {@link #declaredOnlyTableStaysOnlyDeclared} 单独钉住。
    */
+  @Test
+  def insertSelectPreservesLanceColumnSources(): Unit = {
+    Assumptions.assumeTrue(LiveSparkSession.lineageEnabled)
+    val source = s"$catalog.$database.orders_in"
+    val target = s"$catalog.$database.orders_out"
+    sql(s"CREATE TABLE $source (id BIGINT, label STRING)")
+    sql(s"CREATE TABLE $target (key_id BIGINT, copied STRING)")
+    sql(s"INSERT INTO $source VALUES (11, 'origin')")
+    sql(s"INSERT INTO $target SELECT id, label FROM $source")
+    assertEquals(List(Row(11L, "origin")), sql(s"SELECT * FROM $target").toList)
+    val api = "/api/management/v1/lineage/runs"
+    def read(path: String): JsonNode = {
+      val (status, body) = rest("GET", path)
+      assertEquals(200, status, body.toString)
+      body
+    }
+    val deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos
+    var runs = read(s"$api?ref=$target&limit=5").path("runs")
+    while (runs.size() == 0 && System.nanoTime() < deadline) {
+      Thread.sleep(250)
+      runs = read(s"$api?ref=$target&limit=5").path("runs")
+    }
+    assertEquals(1, runs.size())
+    val detail = read(api + "/" + runs.at("/0/runId").asText())
+    assertEquals(target, detail.at("/targets/0/table").asText())
+    val edges = detail.at("/targets/0/columns").elements().asScala.flatMap(c =>
+      c.path("sources").elements().asScala.map(s =>
+        (c.path("targetColumn").asText(), s.path("table").asText(), s.path("column").asText()))).toSet
+    assertEquals(Set(("key_id", source, "id"), ("copied", source, "label")), edges)
+  }
+
   @Test
   def createTableInsertAndReadBack(): Unit = {
     val table = "orders"
@@ -175,9 +230,35 @@ class LanceCatalogLiveTests {
     assertEquals(List("id", "name"), fields, "服务端解析出的字段应与提交的一致")
     assertTrue(detailed.get("version").asLong() >= 1,
       "写入之后应有版本号，实际: " + detailed.get("version"))
+    val version = detailed.get("version").asLong()
+    val native = org.lance.Dataset.open(location)
+    try {
+      assertEquals(version, native.version())
+      assertEquals(2L, native.countRows())
+    } finally native.close()
+    // 区分 REST DropTable、连接器拒绝的列演进和 Spark 端解除登记。
+    val (dropCode, dropBody) = rest("POST", "/lance/v1/table/" + encode(catalog, database, table) + "/drop", "{}")
+    assertEquals(406, dropCode, dropBody.toString)
+    assertEquals(0, dropBody.path("code").asInt(-1))
+    val failure = assertThrows(classOf[Exception], () =>
+      sql(s"ALTER TABLE $catalog.$database.$table ADD COLUMNS (extra STRING)"))
+    assertTrue(Iterator.iterate[Throwable](failure)(_.getCause).takeWhile(_ != null)
+      .exists(_.isInstanceOf[UnsupportedOperationException]), failure.toString)
+    assertEquals(fields, session.table(s"$catalog.$database.$table").columns.toList)
+    assertEquals(rows.toList, sql(s"SELECT id, name FROM $catalog.$database.$table ORDER BY id").toList)
+    val reopened = org.lance.Dataset.open(location)
+    try assertEquals(version, reopened.version()) finally reopened.close()
     assertEquals(table, detailed.get("table").asText())
     assertEquals(List(catalog, database), detailed.get("namespace").elements().asScala
       .map(_.asText()).toList, "namespace 是层级数组（规范），不是拼接串")
+
+    sql(s"DROP TABLE $catalog.$database.$table")
+    assertEquals(404, rest("POST", "/lance/v1/table/" + encode(catalog, database, table) + "/describe")._1)
+    val detached = org.lance.Dataset.open(location)
+    try {
+      assertEquals(version, detached.version())
+      assertEquals(2L, detached.countRows())
+    } finally detached.close()
   }
 
   /**

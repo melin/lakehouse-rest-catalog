@@ -728,6 +728,11 @@ class IcebergRestCatalogApiTests {
         assertEquals(uuid, json(200, "GET", "/v1/" + paimon + "/namespaces/" + NS + "/functions/add_one", null)
                 .get("metadata").get("function-uuid").asString());
 
+        String functionPath = "/v1/" + paimon + "/namespaces/" + NS + "/functions/add_one";
+        status(405, "POST", functionPath, "{}");
+        status(405, "DELETE", functionPath);
+        assertEquals(uuid, json(200, "GET", functionPath, null).at("/metadata/function-uuid").asString());
+
         // 非 SQL 定义（lambda）在 Iceberg 词表里没有对应物：投影时跳过，definitions 为空
         status(200, "POST", "/v1/" + paimon + "/databases/" + NS + "/functions", """
                 {"name":"identity_lambda",
@@ -783,6 +788,14 @@ class IcebergRestCatalogApiTests {
                 "表级显式声明的同名属性优先于 catalog 默认: " + properties);
         assertFalse(properties.has("type"), "type 由建表请求决定，不接受默认: " + properties);
         assertFalse(properties.has(""), "空前缀（table-default. 自己）要跳过: " + properties);
+        int version = json(200, "GET", M + "/catalogs/" + catalog, null).get("entityVersion").asInt();
+        json(200, "PUT", M + "/catalogs/" + catalog, """
+                {"currentEntityVersion":%d,"properties":{"table-default.write.parquet.compression-codec":"gzip"}}
+                """.formatted(version));
+        String tables = base + "/namespaces/fn/tables";
+        String codec = "/metadata/properties/write.parquet.compression-codec";
+        assertEquals("gzip", json(200, "POST", tables, createTableBody("new_orders")).at(codec).asString());
+        assertEquals("zstd", json(200, "GET", tables + "/orders", null).at(codec).asString());
         for (String key : properties.propertyNames()) {
             assertFalse(key.startsWith("table-default."),
                     "写进表属性的键要去前缀，否则没人会读它: " + key);

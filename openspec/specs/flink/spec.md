@@ -26,6 +26,7 @@ Flink目录接入的适用范围包括Flink 连接 Paimon、Flink 连接 Iceberg
 
 ## 依据
 
+- [第三批真实表读写与血缘验收](../../../docs/frs/p1-warehouse-acceptance.md#frs-0088)
 - [PaimonFlinkSqlTests.java](../../../lakehouse-rest-flink/shared/src/test/java/io/github/melin/lakehouse/rest/flink/PaimonFlinkSqlTests.java)
 - [LakehouseRestFlinkCatalogs.java](../../../lakehouse-rest-flink/shared/src/main/java/io/github/melin/lakehouse/rest/flink/LakehouseRestFlinkCatalogs.java)
 - [IcebergFlinkSqlTests.java](../../../lakehouse-rest-flink/shared/src/test/java/io/github/melin/lakehouse/rest/flink/IcebergFlinkSqlTests.java)

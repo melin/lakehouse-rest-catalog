@@ -240,6 +240,8 @@ class LanceTagApiTests {
         // 我们从不写 Lance 的文件：写端点仍由兜底控制器回 406 + code 0
         assertLanceError(postJson(406, "/lance/v1/table/" + TAGGED_ID + "/tags/create",
                 "{\"tag\":\"x\",\"version\":1}"), 0);
+        assertLanceError(postJson(406, "/lance/v1/table/" + TAGGED_ID + "/tags/update",
+                "{\"tag\":\"x\",\"version\":2}"), 0);
         assertLanceError(postJson(406, "/lance/v1/table/" + TAGGED_ID + "/tags/delete",
                 "{\"tag\":\"x\"}"), 0);
     }

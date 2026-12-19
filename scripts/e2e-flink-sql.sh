@@ -40,7 +40,7 @@ fi
 echo "== 启动服务端（端口 ${PORT}，日志 ${LOG}） =="
 # 方括号在 zsh 里会被当成通配符，参数一律加引号。
 "$JAVA_HOME/bin/java" -jar "$JAR" \
-  --spring.profiles.active=h2 \
+  --server.address=127.0.0.1 --spring.profiles.active=h2 \
   --server.port="$PORT" \
   --lakehouse.rest.auto-create-catalog=true \
   --lakehouse.rest.auth.enabled=true \
@@ -97,12 +97,21 @@ for module in "${MODULES[@]}"; do
   #                          值被后写覆盖（主键更新/upsert 语义），并核对服务端存下 primaryKeys
   #   IcebergFlinkSqlTests : 建 Iceberg 表（format-version=2）→ 写三行 → 再写一批 →
   #                          读回行数与合计，并核对服务端存下 metadata-location / format-version
+  marker=$(mktemp "${TMPDIR:-/tmp}/flink-e2e.XXXXXX") || exit 1
   "$MVN" -o -pl "$module" test \
     -Dtest=PaimonFlinkSqlTests,IcebergFlinkSqlTests \
     -Dsurefire.failIfNoSpecifiedTests=false \
     -De2e.management.url="$BASE/api/management/v1" \
     -De2e.management.token=root
   code=$?
+  for suite in PaimonFlinkSqlTests IcebergFlinkSqlTests; do
+    report="$ROOT/lakehouse-rest-flink/${module#:}/target/surefire-reports/io.github.melin.lakehouse.rest.flink.$suite.txt"
+    if [[ ! "$report" -nt "$marker" ]] || ! grep -Eq 'Tests run: [1-9][0-9]*, Failures: 0, Errors: 0, Skipped: 0,' "$report"; then
+      echo "没有本轮完整通过的报告 $suite"
+      code=1
+    fi
+  done
+  rm -f "$marker"
   if [ "$code" != "0" ]; then
     echo "== ${module#:} 验收失败；服务端日志尾部 =="
     tail -30 "$LOG"

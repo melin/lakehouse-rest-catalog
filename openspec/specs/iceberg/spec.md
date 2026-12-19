@@ -54,7 +54,7 @@ Iceberg目录协议的适用范围包括协议发现和命名空间、表注册�
 #### Scenario: 核对函数只读边界和未支持操作的响应
 
 - **WHEN** 核对函数只读边界和未支持操作的响应
-- **THEN** 仅暴露已声明的只读函数映射。
+- **THEN** 仅提供函数列举和加载。在已有函数的单对象路径上 POST 和 DELETE 返回 405，原函数 UUID 保持不变。
 
 ### Requirement: 分区与统计展示
 
@@ -72,6 +72,7 @@ Iceberg目录协议的适用范围包括协议发现和命名空间、表注册�
 
 ## 依据
 
+- [第三批真实表读写与血缘验收](../../../docs/frs/p1-warehouse-acceptance.md#frs-0053)
 - [IcebergRestCatalogApiTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/IcebergRestCatalogApiTests.java)
 - [IcebergNamespaceService.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergNamespaceService.java)
 - [IcebergTableService.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergTableService.java)

@@ -37,6 +37,8 @@
 
 ---
 
+官方 Management 规格的其余 7 项尚未注册。它们包括实体标签的列举、写入、读取、删除，以及表策略的查询、写入、删除。项目自有的 `/api/management/v1` 接口不计入官方覆盖数。
+
 ## Paimon 协议面（60 个端点）
 
 下面各组（配置 / database / 表与快照 / 分区 / 分支与标签 / 消费者 / 视图 / 函数 /
@@ -92,6 +94,10 @@
 | POST | `/v1/{prefix}/databases/{database}/tables/{table}/partitions/list-by-names` |
 | POST | `/v1/{prefix}/databases/{database}/tables/{table}/partitions/list-by-filter` |
 
+`list-by-filter` 接收 Paimon 2.1 客户端 `JsonSerdeUtil.toFlatJson(predicate)` 生成的字符串。谓词按 **分区键顺序** 编号，序号从 0 开始，与整表列序和字段 ID 无关。服务端按分区类型还原值，使用配置的 `partition.default-name` 识别空分区。直接字段比较、范围、空值和 AND/OR 组合先与 `partitionNamePattern` 取交集，再计算分页偏移。每页只携带命中分区自身的统计。
+
+省略 `filter` 或传入空白字符串保留原有名称匹配。无效表达式、字段序号与名称或类型不一致、非直接字段变换返回 400。客户端仍应按协议处理分页。服务端在内存过滤，尚未将谓词下推到元数据库。
+
 ## 分支（5）与标签（4）
 
 | 方法 | 路径 |
@@ -127,6 +133,8 @@
 | POST | `/v1/{prefix}/views/rename` |
 
 ## 函数（7）
+
+视图可以改名，函数只在原名下增改删定义，另支持删除整个函数。当前协议未声明函数改名路由。
 
 | 方法 | 路径 |
 | --- | --- |

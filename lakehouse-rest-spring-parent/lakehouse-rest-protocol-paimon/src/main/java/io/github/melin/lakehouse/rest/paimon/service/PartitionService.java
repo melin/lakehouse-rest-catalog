@@ -82,22 +82,18 @@ public class PartitionService {
         return new PartitionDtos.ListPartitionsResponse(toResponses(result), null, null);
     }
 
-    /**
-     * 按谓词查询。
-     *
-     * <p>规格允许返回结果是匹配集合的超集，客户端需自行复核谓词并继续翻页。
-     * 这里不解析 {@code filter} 表达式，直接返回全部（可选按名称前缀收窄）分区，
-     * 属于合法的超集实现。
-     */
+    /** 名称模式与分区谓词取交集，先过滤再按命中集合分页。 */
     @Transactional(readOnly = true)
     public PartitionDtos.ListPartitionsResponse listByFilter(String prefix, String database, String table,
                                                              PartitionDtos.ListPartitionsByFilterRequest request) {
         TableEntity target = tableLookup.requireTable(prefix, database, table);
+        var matches = PartitionFilter.compile(target, request == null ? null : request.filter());
         List<PartitionEntity> filtered = partitionRepository
                 .findAllByTableIdOrderBySpecKeyAsc(target.getId())
                 .stream()
                 .filter(partition -> request == null
                         || Patterns.matches(partitionName(partition.getSpec()), request.partitionNamePattern()))
+                .filter(matches)
                 .toList();
         Paging.Slice<PartitionEntity> slice = Paging.slice(filtered,
                 Paging.offset(request == null ? null : request.pageToken()),

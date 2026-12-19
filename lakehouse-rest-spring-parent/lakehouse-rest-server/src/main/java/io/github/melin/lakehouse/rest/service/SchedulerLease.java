@@ -1,7 +1,6 @@
 package io.github.melin.lakehouse.rest.service;
 
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
-import io.github.melin.lakehouse.rest.domain.entity.SchedulerLeaseEntity;
 import io.github.melin.lakehouse.rest.domain.repo.SchedulerLeaseRepository;
 import io.github.melin.lakehouse.rest.support.DatabaseClock;
 import jakarta.annotation.PostConstruct;
@@ -163,12 +162,8 @@ public class SchedulerLease {
                 if (repository.existsById(channel)) {
                     continue;
                 }
-                SchedulerLeaseEntity row = new SchedulerLeaseEntity();
-                row.setName(channel);
-                row.setFencingToken(0L);
-                row.setUpdatedAt(now);
                 try {
-                    repository.saveAndFlush(row);
+                    repository.insertChannel(channel, now);
                 } catch (DataIntegrityViolationException race) {
                     // 另一个实例同时也建了这一行：结果相同，不必处理
                     log.debug("scheduler lease channel {} was created by another instance", channel);
