@@ -1,0 +1,292 @@
+# Lakehouse Catalog 待规划需求复核与开发验收计划
+
+基于 [dbd55cf](https://github.com/melin/lakehouse-rest-catalog/commit/dbd55cfe6b5f683c3b3daf5e62b0d863fc919d40) 复核 [FRS 台账](../../FRS.md) 的 31 项文档补录。以下是建议范围与预期结果。代码链接指向可复用入口或现有限制，设计链接说明目标。所有条目保留待规划和 0/0。
+
+优先补现有读写链路的正确性与可观测性，再用一个业务域验证语义能力。P2、P3、P4 仅表示本计划的建议顺序。三格式指 Paimon、Iceberg、Lance，按各自已有协议能力验证，单一格式通过不能外推。
+
+| 批次 | 建议优先级 | 范围 | 条数 | 顺序与交付条件 |
+| --- | --- | --- | ---: | --- |
+| 1 | P2 | 预览与可观测性 | 5 | 先固定预览读集，再做裁剪。指标和告警可并行，以可重复的读量、时延和投递记录验收。 |
+| 2 | P2 | 血缘、质量和权限 | 5 | 先补视图引用和微批恢复，再扩展画像及规则。属性策略先比较决策差异，通过后才启用。 |
+| 3 | P3 | 业务定义与评审 | 8 | 以订单域试点，先建身份和绑定，再做定义、版本与审批，最后接检索和工作台。 |
+| 4 | P3 | 知识来源与使用反馈 | 6 | 先验证来源撤权和反馈归属，再开放工具和统计。 |
+| 5 | P3 | 指标执行试点 | 1 | 第三批完成后即可单独验证，不依赖 MCP 或向量库。保留计划、输入版本、质量结论与结果对照。 |
+| 6 | P4 | 按需扩展 | 6 | 按客户端、引擎或业务需求分别启动，互不捆绑。通用表引擎依赖注册能力。 |
+
+每项启动时沿用原 ID，在 OpenSpec 补正向、拒绝或降级场景，明确适用格式与版本。实施后按场景保存数据集、命令、版本、预期与实际结果，再同步验收记录及 FRS。仅有设计、模拟结果或相邻功能的报告不能关闭真实环境场景。
+
+业务语义与 Ontology 共用一套对象 ID、版本、依赖和审批记录。语义层定义计算口径，Ontology 管理业务归属与资产绑定，Manager 使用相同接口做评审和运维。首期不要求部署外部图数据库、向量库或大模型。
+
+## 独立保留的 7 项外部验收
+
+以下前置条件落实后再执行，详见[场景记录](acceptance.md)和[第六批验收](p1-maintenance-acceptance.md)。不将本地结果折算为外部通过。
+
+| 需求 | 仍需取得的证据 |
+| --- | --- |
+| [FRS-0075](acceptance.md#frs-0075) | S3、Azure、GCS、OSS 专用测试资源下的真实授权、范围限制和到期结果 |
+| [FRS-0078](acceptance.md#frs-0078) | 专用桶和角色下受保护表的取票、刷新、直接访问限制与已签发凭据到期记录 |
+| [FRS-0130](acceptance.md#frs-0130) | EKS、AKS、自建集群的探活结果和失败状态 |
+| [FRS-0134](acceptance.md#frs-0134) | 真实集群提交、执行身份、取消及控制台状态一致性 |
+| [FRS-0165](acceptance.md#frs-0165) | ACR 实际推送后按摘要核对 amd64 和 arm64 镜像 |
+| [FRS-0166](acceptance.md#frs-0166) | Longhorn RWX 跨节点重新挂载后数据可读及持久性 |
+| [FRS-0167](acceptance.md#frs-0167) | 滚动升级期间探针、NodePort 连通性和服务恢复记录 |
+
+## 第1批 · 预览与可观测性（P2）
+
+### FRS-0120
+
+**列投影和历史快照** · [设计来源](../../docs/table-data-preview-design.md) · [TablePreviewService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/TablePreviewService.java)
+
+- 复核依据　服务端已有投影、快照参数和分页游标。还需证明实际读列和历史 schema 一致。
+- 开发范围　先覆盖 Paimon、Iceberg。控制台选择版本和列，游标绑定表 ID、快照、投影和过滤条件。内部可读策略依赖列，输出仍按当前权限裁剪。
+- 验收条件　宽表选两列，核对读取器列清单。新增提交、改名和加列后翻页仍读原版本。换投影重用游标应拒绝，快照清理后返回 404，撤权后不可继续读取。
+
+### FRS-0121
+
+**统计裁剪和超时降级** · [设计来源](../../docs/table-data-preview-design.md) · [TablePreviewService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/TablePreviewService.java)
+
+- 复核依据　已有文件、字节和时间预算。文件上限不能证明统计裁剪正确。
+- 开发范围　在 0120 固定快照上按分区变换和 Parquet 统计保守跳过文件，保留行级复核。仅在有可靠续读位置时返回截断原因和游标，否则维持超时错误。
+- 验收条件　与关闭裁剪的结果逐行比对，覆盖空值、缺统计、跨日和边界值。构造不相交文件验证读取量下降。注入超时后续读无漏行、重复或假空结果。
+
+### FRS-0142
+
+**指标采集与暴露** · [设计来源](../../docs/metrics-design.md) · [TokenIssuanceMetrics.java](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/TokenIssuanceMetrics.java)
+
+- 复核依据　已有令牌局部计数，缺统一抓取契约。
+- 开发范围　统一注册 HTTP 请求、业务结果、数据库耗时与缓存命中指标，提供可关闭、受限访问的 Prometheus 端点。先接预览和质量任务。
+- 验收条件　启停各启动一次。授权抓取并比对固定请求的成功、失败、缓存命中增量及耗时单位。关闭或未授权时无法读取。
+
+### FRS-0143
+
+**标签基数与运维告警** · [设计来源](../../docs/metrics-design.md)
+
+- 复核依据　设计列出运维目标，需在 0142 上验证时序规模和告警可用性。
+- 开发范围　限定路由模板、操作和结果枚举，禁用用户、表名和原始 URL 标签。按秒定义直方图桶，提供看板及错误率、延时告警样例。
+- 验收条件　固定路由下替换一万个对象 ID，时序数不随 ID 增长。用固定耗时核对分桶，用模拟序列验证告警触发、恢复和无流量处理。
+
+### FRS-0129
+
+**质量告警** · [设计来源](../../docs/data-quality-design.md) · [CatalogEventPublisher.java](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/event/CatalogEventPublisher.java)
+
+- 复核依据　可复用目录事件机制，任务状态与质量结论需要不同通知路径。
+- 开发范围　按表 ID、规则或任务、事件类型、窗口生成去重键。结果提交后持久化投递任务，先支持一个 webhook，记录重试、失败和恢复。
+- 验收条件　同窗重复回写只产生一条逻辑告警，跨窗及不同规则分开。模拟接收方超时后重试携带相同键。区分执行失败、未达标和无数据，通知不含行样本。
+
+## 第2批 · 血缘、质量和权限（P2）
+
+### FRS-0118
+
+**视图原始引用** · [设计来源](../../docs/lineage-design.md) · [LineageExtractor.scala](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/lineage/LineageExtractor.scala)
+
+- 复核依据　Spark 已有表和列提取，展开计划可能丢失原始视图名。
+- 开发范围　在展开前记录已解析的视图标识，关联展开后的底表和列边，按运行去重。区分持久视图、临时视图和 CTE，未解析时标明缺失。
+- 验收条件　Spark 3.5、4.1 跑嵌套视图、自连接、同名 CTE 和直接读表。核对原始引用、底表和历史快照，隐藏列及不可见对象在两条路径均不出现。
+
+### FRS-0128
+
+**流式幂等与自动对账** · [设计来源](../../docs/data-quality-design.md) · [QualityBatch.scala](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/QualityBatch.scala)
+
+- 复核依据　已有批处理提交和对账路径，未建立跨重启的微批身份。
+- 开发范围　先做 Spark Structured Streaming 微批。按管道、检查点世代、批次和目标 ID 持久化状态，核对偏移范围与提交凭证。证据不足转人工，禁止自动重写。
+- 验收条件　双版本 Spark 分格式注入提交前、提交后回写前故障和检查点恢复。核对目标行、隔离行、逐规则统计各一份。相同键不同偏移拒绝，无可靠提交证据的组合保持禁用。
+
+### FRS-0171
+
+**画像与采样** · [设计来源](../../docs/data-quality-design.md) · [QualityProfileWorker.scala](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/QualityProfileWorker.scala)
+
+- 复核依据　画像已有统计入口，敏感识别采样不能代替质量样本授权。
+- 开发范围　默认只存聚合，按快照登记总体、样本量、算法、种子和覆盖率。明细另行授权、脱敏、限量和到期清理，未知总体不推算覆盖率。
+- 验收条件　固定种子和快照重复运行，比对样本及覆盖率。验证空表、未知总体、隐藏列、撤权和到期清理，详情、导出与日志均检查。
+
+### FRS-0127
+
+**扩展规则维度** · [设计来源](../../docs/data-quality-design.md) · [QualityRuleContract.java](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/support/QualityRuleContract.java)
+
+- 复核依据　既有规则契约可扩展，一致性与准确性缺可追溯参照。
+- 开发范围　先做跨字段一致性和权威字典比对。快照保存基准版本、键、容差、空值策略和分母。基准不可用与规则不通过分开。
+- 验收条件　按固定明细手算通过、失败和未知。覆盖重复基准键、缺失版本、容差临界、空批次和基准更新后重放。不可判定不得算通过或自动丢行。
+
+### FRS-0106
+
+**属性驱动策略分发** · [设计来源](../../docs/row-filter-column-mask-design.md) · [DataPolicyService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/DataPolicyService.java)
+
+- 复核依据　授权、行过滤和标签脱敏可复用，尚需明确属性信任来源及冲突顺序。
+- 开发范围　限定服务端主体属性与目录资产属性，先提供匹配解释和影子评估，再灰度执行。拒绝优先，行条件取交集，列取更严格限制，无法比较或必需属性缺失时拒绝。
+- 验收条件　三格式验证多策略冲突、属性缺失、撤权和缓存更新。对比预览、引擎与凭据下发决策。不能强制执行的链路拒绝访问，解释仅对授权人可见。
+
+## 第3批 · 业务定义与评审（P3）
+
+### FRS-0147
+
+**业务域及委派** · [设计来源](../../docs/unity-ontology-design.md)
+
+- 复核依据　目录权限可复用，域内编辑和发布权需独立定义。
+- 开发范围　建立业务域、负责人和 READ、CONTRIBUTE、PUBLISH、MANAGE 委派。支持一项资产归属多域及未归类清单，域授权不授予物理读取权。
+- 验收条件　两域三角色验证委派、撤销和未归类资产。仅有域权限的用户不能看到无权访问的物理信息，移除一个域不影响另一域。
+
+### FRS-0149
+
+**三格式资产绑定** · [设计来源](../../docs/unity-ontology-design.md)
+
+- 复核依据　三个协议的对象身份需统一到业务绑定，不能只存名称。
+- 开发范围　在 0147 下以目录、稳定对象 ID 和字段 ID 绑定类、属性和关系。缺可靠身份时挂起并人工确认，禁止按同名自动恢复。
+- 验收条件　Paimon、Iceberg、Lance 分别执行改名、删列、同名重建与撤权。可靠身份改名保持绑定，重建标失效，受限字段不出现在反向查询中。
+
+### FRS-0144
+
+**模型和指标定义** · [设计来源](../../docs/semantic-layer-design.md) · [SemanticViewService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/SemanticViewService.java)
+
+- 复核依据　已有 Paimon 语义视图服务，跨格式指标仍需统一定义。
+- 开发范围　复用 0149，统一实体、维度、指标和关系标识，记录粒度、聚合、时间字段及关联基数。首版只支持受限表达式。
+- 验收条件　建立订单与客户模型。合法定义可保存，域内同名、重复标识、错误类型、循环引用和可能重复计数的关联给出具体错误。
+
+### FRS-0145
+
+**引用完整性与版本** · [设计来源](../../docs/semantic-layer-design.md)
+
+- 复核依据　模型引用需要与物理变更、并发编辑同步。
+- 开发范围　基于 0144 建依赖索引和乐观锁，区分描述变化与破坏性变更。已发布版本不可覆盖，失效依赖阻止执行。
+- 验收条件　两人从同一版本提交，仅一人成功。改描述保留可执行性，删列或不兼容改型标出受影响指标，回看旧版本内容不变。
+
+### FRS-0148
+
+**业务定义和审批** · [设计来源](../../docs/unity-ontology-design.md)
+
+- 复核依据　术语和指标需要共用版本与评审流程。
+- 开发范围　在 0145 上加入术语、别名、规则、证据和生效区间。支持草稿、送审、退回、发布和以新版本回滚，作者与审批人分离。
+- 验收条件　验证自审拒绝、别名冲突、区间重叠、定时生效与回滚。按时点只取唯一有效版本，历史审批人和原因可查。
+
+### FRS-0146
+
+**发现与上下文包** · [设计来源](../../docs/semantic-layer-design.md)
+
+- 复核依据　模型搜索需要独立于协议元数据的可见性控制。
+- 开发范围　仅检索已生效定义，生成带版本、口径、依赖和来源的结构化上下文。按当前域与物理权限裁剪，描述作为不可信文本。
+- 验收条件　同一查询以两种身份比较搜索、详情、缓存与上下文。撤权立即生效，隐藏列不经别名、关系或摘要泄露，描述中的指令不触发操作。
+
+### FRS-0155
+
+**域工作台与关系浏览** · [设计来源](../../docs/unity-ontology-design.md)
+
+- 复核依据　工作台依赖域授权和已发布关系。
+- 开发范围　消费 0147 至 0149 的接口，按域展示负责人、待审和断链清单。分层显示业务关系与物理血缘。
+- 验收条件　多域资产按域可下钻，汇总按稳定 ID 去重。验证无权限节点、未归类资产、空状态和待办计数与列表一致。
+
+### FRS-0156
+
+**版本评审与影响分析** · [设计来源](../../docs/unity-ontology-design.md)
+
+- 复核依据　评审界面需要复用服务端影响分析和审批决策。
+- 开发范围　基于 0145、0148 展示过滤、关联、时间窗口、证据及受影响的下游对象，支持带原因退回与重提。
+- 验收条件　仅修改一个过滤条件时准确突出差异并列出受影响指标。并发修改后旧评审不得发布，退回原因及新旧版本可追溯。
+
+## 第4批 · 知识来源与使用反馈（P3）
+
+### FRS-0150
+
+**知识片段与来源** · [设计来源](../../docs/unity-ontology-design.md)
+
+- 复核依据　目录描述与 Markdown 是候选知识来源，不能直接视为认证口径。
+- 开发范围　基于 0147、0149 建立来源、位置、内容摘要和同步代次。完整同步成功才切换，读取时重验来源权限。
+- 验收条件　重复导入无重复片段，半途失败仍服务旧代次，成功后删除项消失。旧代次来源撤权后立即隐藏。
+
+### FRS-0151
+
+**知识提升与证据** · [设计来源](../../docs/unity-ontology-design.md)
+
+- 复核依据　片段与正式定义需要显式转换。
+- 开发范围　关联 0150 和 0148，将片段提升为待审草稿，保留来源位置、代次、摘要与操作者。源变化生成复核提示。
+- 验收条件　重复提升不重复建稿，重新同步不覆盖审批结果。来源删除后显示证据失效，未授权者不可读原文。
+
+### FRS-0159
+
+**来源运维与受限分析** · [设计来源](../../docs/unity-ontology-design.md)
+
+- 复核依据　来源维护和内容查看需要分权。
+- 开发范围　展示 0150 的最近成功代次、失败原因和授权检查时间，单独控制样例、统计下钻及导出。默认隐藏原文。
+- 验收条件　注入同步失败、授权过期和撤权。运维者能定位故障，无法通过样例、下载或缓存读取受限内容，授权导出可审计。
+
+### FRS-0158
+
+**反馈与建议工单** · [设计来源](../../docs/unity-ontology-design.md)
+
+- 复核依据　反馈必须能关联到实际返回的定义。
+- 开发范围　从 0146 记录请求 ID、主体和返回版本。只接受匹配引用，按问题去重，支持指派、关联修订、复验和关闭。
+- 验收条件　伪造引用、跨主体请求均拒绝。重复提交只建一单，未复验不能关闭，重开后保留完整历史。
+
+### FRS-0152
+
+**检索与 MCP** · [设计来源](../../docs/unity-ontology-design.md)
+
+- 复核依据　检索、草稿与反馈需要不同权限。
+- 开发范围　先开放 ontology_list_domains、ontology_search、ontology_get_asset_info，再接 ontology_create_page 和 ontology_submit_feedback。取应用和用户权限交集，创建仅限草稿。
+- 验收条件　五个工具逐个验证允许、拒绝和撤权。核对链接、数量及分页无越权信息。Agent 不可发布或取得存储凭据，反馈沿用 0158 校验。
+
+### FRS-0157
+
+**健康度分析** · [设计来源](../../docs/unity-ontology-design.md)
+
+- 复核依据　检索成功无法证明下游实际采用。
+- 开发范围　按请求和定义版本关联 0152、0158，分列检索量、回传率、已回传中的引用率及评价分布。跨域总量按请求去重。
+- 验收条件　构造 10 次检索、6 次回传、3 次引用，回传率 60%、已回传引用率 50%。重复事件不增量，零回传显示未知，跨域共享请求总计一次。
+
+## 第5批 · 指标执行试点（P3）
+
+### FRS-0153
+
+**受治理的指标执行** · [设计来源](../../docs/unity-ontology-design.md)
+
+- 复核依据　可发现的指标仍缺可验证的执行路径。
+- 开发范围　依赖 0146、0148、0149 和受控引擎。首个指标为上海时区上个自然月支付客户数。Iceberg 成功订单多对一关联 Paimon 客户，排除测试客户、空键，按客户去重。Lance 工单仅作上下文。
+- 验收条件　左闭右开窗口内 A 两单、B 一单，另加测试、空键和边界数据，期望 2。增加五条工单仍为 2，仅见 A 时为 1。客户键重复、质量证据失效或引擎无法执行策略时仅返回定义与原因，不返回数字。
+
+## 第6批 · 按需扩展（P4）
+
+### FRS-0059
+
+**批量创建表版本** · [设计来源](../../docs/lance-rest-catalog-design.md) · [LanceVersionApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/lance/LanceVersionApiTests.java)
+
+- 复核依据　BatchCreateTableVersions 当前明确返回 406。单表创建和批量删除不代表批量创建可用。
+- 开发范围　有客户端需求并确认协议响应后再启用。建议限制批量大小，逐表授权、校验预期版本，整批元数据原子提交，按请求键和内容摘要重放。
+- 验收条件　任一项无权或冲突时整批无新增版本。并发争写仅一方成功，同键同载荷返回原结果，不同载荷拒绝。协议未确认时保留 406 回归。
+
+### FRS-0060
+
+**通用表注册与格式识别** · [设计来源](../../docs/generic-table-design.md) · [CatalogFormat.java](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/support/CatalogFormat.java)
+
+- 复核依据　原生 Lance 接口不能证明通用文件表已支持。
+- 开发范围　以外部只读注册需求为前提，先做受管根目录下的 Parquet、ORC，校验路径、格式及 schema。Lance 单独验证只读适配，Vortex 等待读取器验证。
+- 验收条件　按四格式分别记录可用或明确拒绝。验证混合格式、越界位置、重复注册、类型冲突和空目录。失败无残留，注册不修改源文件。
+
+### FRS-0061
+
+**通用表引擎与控制台** · [设计来源](../../docs/generic-table-design.md)
+
+- 复核依据　依赖 0060 的逐格式能力声明。
+- 开发范围　控制台按声明显示注册、浏览与注销。Spark 3.5、4.1 先支持元数据、投影与过滤，禁用 CTAS、写入及物理删除。
+- 验收条件　两版本逐格式验证查询结果或明确拒绝。直接调用写接口也应拒绝，注销后源文件校验和不变，操作者和结果可查。
+
+### FRS-0119
+
+**Flink 血缘采集** · [设计来源](../../docs/lineage-design.md) · [p1-warehouse-acceptance.md](../../docs/frs/p1-warehouse-acceptance.md)
+
+- 复核依据　Flink 读写记录不能代替采集器验收。
+- 开发范围　确认目标 Flink 版本后先支持 Paimon 和 Iceberg 的 INSERT SELECT、别名与直接字段映射。复杂表达式保留表边并注明列级缺失，Lance 单独评估。
+- 验收条件　真实作业核对字段方向、表身份、检查点恢复和重复上报。重启不累计重复边，不支持的语句明确降级，隐藏列不可见。
+
+### FRS-0154
+
+**开放格式与混合检索** · [设计来源](../../docs/unity-ontology-design.md)
+
+- 复核依据　格式交换和向量检索可以独立决定是否引入。
+- 开发范围　有交换方时对 RDF、OWL、Ossie、OKF 逐个建立映射及损耗报告。有召回缺口时对比关键词、pgvector 混合检索，保留 ES 适配接口。
+- 验收条件　往返核对 ID、关系、版本及不支持字段，禁止静默丢失。用同一组至少 20 条标注问题比较 Top-3 命中率和 P95 延迟。无召回收益保留关键词，越权结果必须为零。
+
+### FRS-0172
+
+**Spark 作业故障诊断** · [设计来源](../../docs/README.md) · [OptimizerJob.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/submit/OptimizerJob.java)
+
+- 复核依据　文档索引保留目标，原设计缺失。任务提交状态只提供部分诊断线索。
+- 开发范围　先从已脱敏的失败案例重建故障分类，关联 Spark 应用、任务、事件和日志片段，输出证据、可能原因和人工确认入口。排除自动重启、扩容及重写。
+- 验收条件　回放资源不足、依赖缺失、数据错误和证据不全案例。证据不足显示未知，日志按权限脱敏，人工确认留痕且无作业副作用。

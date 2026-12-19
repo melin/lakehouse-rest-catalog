@@ -156,41 +156,41 @@
 
 ## 文档补录
 
-点击标题查看原文，标题后的文字为复核要点。当前仅列待规划目标，确认交付范围后按原编号补充正式场景。
+点击标题查看原文，标题后的文字为复核要点。参见[逐项复核与开发验收计划](docs/frs/backlog-review-plan.md)。批次与优先级为建议，确认交付范围后按原编号补充正式场景。
 
 | ID | 能力 | 需求与验收场景 | 状态 | 任务数 | 验收证据 |
 | --- | --- | --- | --- | ---: | --- |
-| FRS-0059 | lance | [批量创建表版本](docs/lance-rest-catalog-design.md) · 定义批量提交、冲突和重试语义后再启用 BatchCreateTableVersions | 待规划 | 0/0 | — |
-| FRS-0060 | generic-table | [通用表注册与格式识别](docs/generic-table-design.md) · 分别定义 Parquet、ORC、Lance、Vortex 的只读范围与注册校验 | 待规划 | 0/0 | — |
-| FRS-0061 | generic-table | [通用表引擎与控制台](docs/generic-table-design.md) · 按格式声明 Spark 操作和页面入口，验证注销、审计与数据保留 | 待规划 | 0/0 | — |
-| FRS-0106 | data-policy | [属性驱动策略分发](docs/row-filter-column-mask-design.md) · 定义主体与资产属性匹配、冲突和解释能力，区别于已有标签脱敏 | 待规划 | 0/0 | — |
-| FRS-0118 | lineage | [视图原始引用](docs/lineage-design.md) · 区分 SQL 引用视图与展开后的底表关系 | 待规划 | 0/0 | — |
-| FRS-0119 | lineage | [Flink 血缘采集](docs/lineage-design.md) · 明确定义支持的语句、字段映射和降级边界 | 待规划 | 0/0 | — |
-| FRS-0120 | preview | [列投影和历史快照](docs/table-data-preview-design.md) · 宽表仅读所选列，历史快照不能回退到最新数据 | 待规划 | 0/0 | — |
-| FRS-0121 | preview | [统计裁剪和超时降级](docs/table-data-preview-design.md) · 核对 Parquet 文件跳过、分区变换和超时截断提示 | 待规划 | 0/0 | — |
-| FRS-0127 | data-quality | [扩展规则维度](docs/data-quality-design.md) · 明确一致性、准确性等规则的基准数据和无法判定条件 | 待规划 | 0/0 | — |
-| FRS-0128 | data-quality | [流式幂等与自动对账](docs/data-quality-design.md) · 按稳定批次识别重放，缺少提交证据时禁止盲目重写 | 待规划 | 0/0 | — |
-| FRS-0129 | data-quality | [质量告警](docs/data-quality-design.md) · 区分执行失败和质量不达标，按表、规则和窗口去重 | 待规划 | 0/0 | — |
-| FRS-0142 | metrics | [指标采集与暴露](docs/metrics-design.md) · 按 HTTP、业务、持久化及缓存维度核对 Prometheus 输出与启停 | 待规划 | 0/0 | — |
-| FRS-0143 | metrics | [标签基数与运维告警](docs/metrics-design.md) · 验证高基数限制、耗时分桶、看板与告警样例 | 待规划 | 0/0 | — |
-| FRS-0144 | semantic-layer | [模型和指标定义](docs/semantic-layer-design.md) · 校验指标、维度、实体、关系、粒度和同名冲突 | 待规划 | 0/0 | — |
-| FRS-0145 | semantic-layer | [引用完整性与版本](docs/semantic-layer-design.md) · 检查表列引用、描述变化、依赖失效和并发修订 | 待规划 | 0/0 | — |
-| FRS-0146 | semantic-layer | [发现与上下文包](docs/semantic-layer-design.md) · 按当前权限提供模型检索与上下文，过滤隐藏列，禁止把描述视作指令 | 待规划 | 0/0 | — |
-| FRS-0147 | ontology | [业务域及委派](docs/unity-ontology-design.md) · 独立管理域权限与物理权限，验证多域资产归属及未归类资产 | 待规划 | 0/0 | — |
-| FRS-0148 | ontology | [业务定义和审批](docs/unity-ontology-design.md) · 管理术语、别名、规则、草稿、评审、生效区间及历史版本 | 待规划 | 0/0 | — |
-| FRS-0149 | ontology | [三格式资产绑定](docs/unity-ontology-design.md) · 类、属性和关系绑定稳定对象，改名跟随，同名重建失效 | 待规划 | 0/0 | — |
-| FRS-0150 | ontology | [知识片段与来源](docs/unity-ontology-design.md) · 按代次同步目录与 Markdown，失败保留有效代次，撤权即时隐藏 | 待规划 | 0/0 | — |
-| FRS-0151 | ontology | [知识提升与证据](docs/unity-ontology-design.md) · 片段转草稿保留来源，重新同步不覆盖正式定义 | 待规划 | 0/0 | — |
-| FRS-0152 | ontology | [检索与 MCP](docs/unity-ontology-design.md) · 按主体过滤领域、知识和链接，五类工具分别验收，Agent 无发布权限 | 待规划 | 0/0 | — |
-| FRS-0153 | ontology | [受治理的指标执行](docs/unity-ontology-design.md) · 用支付客户数样例验证去重、基数、时区、行过滤和只读降级 | 待规划 | 0/0 | — |
-| FRS-0154 | ontology | [开放格式与混合检索](docs/unity-ontology-design.md) · 按需核验 RDF、OWL、Ossie、OKF 交换损耗和关键词与向量召回 | 待规划 | 0/0 | — |
-| FRS-0155 | ontology-manager | [域工作台与关系浏览](docs/unity-ontology-design.md) · 负责人按域下钻待办，区分物理血缘和业务关系 | 待规划 | 0/0 | — |
-| FRS-0156 | ontology-manager | [版本评审与影响分析](docs/unity-ontology-design.md) · 比较过滤、关联、时间和证据差异，展示受影响依赖并支持退回 | 待规划 | 0/0 | — |
-| FRS-0157 | ontology-manager | [健康度分析](docs/unity-ontology-design.md) · 分开统计检索、回传、引用和评价，缺失回传显示未知，跨域去重 | 待规划 | 0/0 | — |
-| FRS-0158 | ontology-manager | [反馈与建议工单](docs/unity-ontology-design.md) · 引用需匹配请求，问题去重、指派、修订、验证和关闭可追溯 | 待规划 | 0/0 | — |
-| FRS-0159 | ontology-manager | [来源运维与受限分析](docs/unity-ontology-design.md) · 监控同步与授权时效，限制样例、统计下钻与导出 | 待规划 | 0/0 | — |
-| FRS-0171 | data-quality | [画像与采样](docs/data-quality-design.md) · 限定采样权限、样本留存、覆盖率和结果可见范围 | 待规划 | 0/0 | — |
-| FRS-0172 | job-recovery | [Spark 作业故障诊断](docs/README.md) · 仅索引保留目标，原设计稿缺失，补齐故障观测、归因和人工确认边界后再评审 | 待规划 | 0/0 | — |
+| FRS-0059 | lance | [批量创建表版本](docs/lance-rest-catalog-design.md) · 定义批量提交、冲突和重试语义后再启用 BatchCreateTableVersions · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0059) | 待规划 | 0/0 | — |
+| FRS-0060 | generic-table | [通用表注册与格式识别](docs/generic-table-design.md) · 分别定义 Parquet、ORC、Lance、Vortex 的只读范围与注册校验 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0060) | 待规划 | 0/0 | — |
+| FRS-0061 | generic-table | [通用表引擎与控制台](docs/generic-table-design.md) · 按格式声明 Spark 操作和页面入口，验证注销、审计与数据保留 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0061) | 待规划 | 0/0 | — |
+| FRS-0106 | data-policy | [属性驱动策略分发](docs/row-filter-column-mask-design.md) · 定义主体与资产属性匹配、冲突和解释能力，区别于已有标签脱敏 · [P2 第2批](docs/frs/backlog-review-plan.md#frs-0106) | 待规划 | 0/0 | — |
+| FRS-0118 | lineage | [视图原始引用](docs/lineage-design.md) · 区分 SQL 引用视图与展开后的底表关系 · [P2 第2批](docs/frs/backlog-review-plan.md#frs-0118) | 待规划 | 0/0 | — |
+| FRS-0119 | lineage | [Flink 血缘采集](docs/lineage-design.md) · 明确定义支持的语句、字段映射和降级边界 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0119) | 待规划 | 0/0 | — |
+| FRS-0120 | preview | [列投影和历史快照](docs/table-data-preview-design.md) · 宽表仅读所选列，历史快照不能回退到最新数据 · [P2 第1批](docs/frs/backlog-review-plan.md#frs-0120) | 待规划 | 0/0 | — |
+| FRS-0121 | preview | [统计裁剪和超时降级](docs/table-data-preview-design.md) · 核对 Parquet 文件跳过、分区变换和超时截断提示 · [P2 第1批](docs/frs/backlog-review-plan.md#frs-0121) | 待规划 | 0/0 | — |
+| FRS-0127 | data-quality | [扩展规则维度](docs/data-quality-design.md) · 明确一致性、准确性等规则的基准数据和无法判定条件 · [P2 第2批](docs/frs/backlog-review-plan.md#frs-0127) | 待规划 | 0/0 | — |
+| FRS-0128 | data-quality | [流式幂等与自动对账](docs/data-quality-design.md) · 按稳定批次识别重放，缺少提交证据时禁止盲目重写 · [P2 第2批](docs/frs/backlog-review-plan.md#frs-0128) | 待规划 | 0/0 | — |
+| FRS-0129 | data-quality | [质量告警](docs/data-quality-design.md) · 区分执行失败和质量不达标，按表、规则和窗口去重 · [P2 第1批](docs/frs/backlog-review-plan.md#frs-0129) | 待规划 | 0/0 | — |
+| FRS-0142 | metrics | [指标采集与暴露](docs/metrics-design.md) · 按 HTTP、业务、持久化及缓存维度核对 Prometheus 输出与启停 · [P2 第1批](docs/frs/backlog-review-plan.md#frs-0142) | 待规划 | 0/0 | — |
+| FRS-0143 | metrics | [标签基数与运维告警](docs/metrics-design.md) · 验证高基数限制、耗时分桶、看板与告警样例 · [P2 第1批](docs/frs/backlog-review-plan.md#frs-0143) | 待规划 | 0/0 | — |
+| FRS-0144 | semantic-layer | [模型和指标定义](docs/semantic-layer-design.md) · 校验指标、维度、实体、关系、粒度和同名冲突 · [P3 第3批](docs/frs/backlog-review-plan.md#frs-0144) | 待规划 | 0/0 | — |
+| FRS-0145 | semantic-layer | [引用完整性与版本](docs/semantic-layer-design.md) · 检查表列引用、描述变化、依赖失效和并发修订 · [P3 第3批](docs/frs/backlog-review-plan.md#frs-0145) | 待规划 | 0/0 | — |
+| FRS-0146 | semantic-layer | [发现与上下文包](docs/semantic-layer-design.md) · 按当前权限提供模型检索与上下文，过滤隐藏列，禁止把描述视作指令 · [P3 第3批](docs/frs/backlog-review-plan.md#frs-0146) | 待规划 | 0/0 | — |
+| FRS-0147 | ontology | [业务域及委派](docs/unity-ontology-design.md) · 独立管理域权限与物理权限，验证多域资产归属及未归类资产 · [P3 第3批](docs/frs/backlog-review-plan.md#frs-0147) | 待规划 | 0/0 | — |
+| FRS-0148 | ontology | [业务定义和审批](docs/unity-ontology-design.md) · 管理术语、别名、规则、草稿、评审、生效区间及历史版本 · [P3 第3批](docs/frs/backlog-review-plan.md#frs-0148) | 待规划 | 0/0 | — |
+| FRS-0149 | ontology | [三格式资产绑定](docs/unity-ontology-design.md) · 类、属性和关系绑定稳定对象，改名跟随，同名重建失效 · [P3 第3批](docs/frs/backlog-review-plan.md#frs-0149) | 待规划 | 0/0 | — |
+| FRS-0150 | ontology | [知识片段与来源](docs/unity-ontology-design.md) · 按代次同步目录与 Markdown，失败保留有效代次，撤权即时隐藏 · [P3 第4批](docs/frs/backlog-review-plan.md#frs-0150) | 待规划 | 0/0 | — |
+| FRS-0151 | ontology | [知识提升与证据](docs/unity-ontology-design.md) · 片段转草稿保留来源，重新同步不覆盖正式定义 · [P3 第4批](docs/frs/backlog-review-plan.md#frs-0151) | 待规划 | 0/0 | — |
+| FRS-0152 | ontology | [检索与 MCP](docs/unity-ontology-design.md) · 按主体过滤领域、知识和链接，五类工具分别验收，Agent 无发布权限 · [P3 第4批](docs/frs/backlog-review-plan.md#frs-0152) | 待规划 | 0/0 | — |
+| FRS-0153 | ontology | [受治理的指标执行](docs/unity-ontology-design.md) · 用支付客户数样例验证去重、基数、时区、行过滤和只读降级 · [P3 第5批](docs/frs/backlog-review-plan.md#frs-0153) | 待规划 | 0/0 | — |
+| FRS-0154 | ontology | [开放格式与混合检索](docs/unity-ontology-design.md) · 按需核验 RDF、OWL、Ossie、OKF 交换损耗和关键词与向量召回 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0154) | 待规划 | 0/0 | — |
+| FRS-0155 | ontology-manager | [域工作台与关系浏览](docs/unity-ontology-design.md) · 负责人按域下钻待办，区分物理血缘和业务关系 · [P3 第3批](docs/frs/backlog-review-plan.md#frs-0155) | 待规划 | 0/0 | — |
+| FRS-0156 | ontology-manager | [版本评审与影响分析](docs/unity-ontology-design.md) · 比较过滤、关联、时间和证据差异，展示受影响依赖并支持退回 · [P3 第3批](docs/frs/backlog-review-plan.md#frs-0156) | 待规划 | 0/0 | — |
+| FRS-0157 | ontology-manager | [健康度分析](docs/unity-ontology-design.md) · 分开统计检索、回传、引用和评价，缺失回传显示未知，跨域去重 · [P3 第4批](docs/frs/backlog-review-plan.md#frs-0157) | 待规划 | 0/0 | — |
+| FRS-0158 | ontology-manager | [反馈与建议工单](docs/unity-ontology-design.md) · 引用需匹配请求，问题去重、指派、修订、验证和关闭可追溯 · [P3 第4批](docs/frs/backlog-review-plan.md#frs-0158) | 待规划 | 0/0 | — |
+| FRS-0159 | ontology-manager | [来源运维与受限分析](docs/unity-ontology-design.md) · 监控同步与授权时效，限制样例、统计下钻与导出 · [P3 第4批](docs/frs/backlog-review-plan.md#frs-0159) | 待规划 | 0/0 | — |
+| FRS-0171 | data-quality | [画像与采样](docs/data-quality-design.md) · 限定采样权限、样本留存、覆盖率和结果可见范围 · [P2 第2批](docs/frs/backlog-review-plan.md#frs-0171) | 待规划 | 0/0 | — |
+| FRS-0172 | job-recovery | [Spark 作业故障诊断](docs/README.md) · 仅索引保留目标，原设计稿缺失，补齐故障观测、归因和人工确认边界后再评审 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0172) | 待规划 | 0/0 | — |
 
 ## 待验收复核
 
