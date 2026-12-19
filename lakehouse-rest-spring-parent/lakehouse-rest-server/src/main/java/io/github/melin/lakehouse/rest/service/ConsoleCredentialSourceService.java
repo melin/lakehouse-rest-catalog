@@ -45,7 +45,7 @@ public class ConsoleCredentialSourceService {
                 continue;
             }
             CatalogCredentialSource.Source source =
-                    CatalogCredentialSource.of(catalog.storageConfigInfo(), properties);
+                    CatalogCredentialSource.ofStored(catalog.storageConfigInfo(), properties);
             entries.add(new ConsoleDtos.CatalogCredentialSources.Entry(
                     catalog.name(), source.mode().name(), source.detail()));
         }
@@ -63,12 +63,8 @@ public class ConsoleCredentialSourceService {
     /**
      * {@code POST /api/console/v1/catalog-credential-source}：判定一份**表单草稿**。
      *
-     * <p>与 {@link #list()} 共用 {@link CatalogCredentialSource}，因此不会出现
-     * 「表单里说会签发、建完在列表里显示转发」这种两处各算一遍的错位。
-     *
-     * <p>不做 {@link #visible} 检查——不查库、不遍历 catalog，只回答调用方自己刚提交的
-     * 那份配置。它唯一可能透露的部署信息是「某个具名存储存在与否」与「签发是否启用」，
-     * 前者保存时本来就会在错误里说出来，后者已经在批量端点里明文返回。
+     * <p>仅根据提交的配置判断，storageName 是标签，不参与凭据解析。
+     * 存量角色可能使用环境身份，新建草稿则须满足当前的签名要求。
      */
     public ConsoleDtos.CredentialSourcePreview preview(StorageConfigInfo draft) {
         CatalogCredentialSource.Source source = CatalogCredentialSource.of(draft, properties);

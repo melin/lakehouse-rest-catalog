@@ -1,6 +1,7 @@
 package io.github.melin.lakehouse.rest.config;
 
 import io.github.melin.lakehouse.rest.support.AuditPrincipal;
+import io.github.melin.lakehouse.rest.support.AuthenticatedToken;
 
 /**
  * 单次请求的上下文：保存当前认证主体，供审计字段写入。
@@ -14,7 +15,10 @@ import io.github.melin.lakehouse.rest.support.AuditPrincipal;
  */
 public final class RequestContext {
 
-    private static final ThreadLocal<String> PRINCIPAL = new ThreadLocal<>();
+    // 同一份上下文同时记录主体和来源，替换为调试主体时不会继承旧身份的认证状态。
+    private record Identity(String name, boolean verified) {}
+
+    private static final ThreadLocal<Identity> PRINCIPAL = new ThreadLocal<>();
 
     /**
      * 请求关联 ID：与主体名同一生命周期（拦截器进、出各一次），事件与审计按它串起
@@ -28,11 +32,21 @@ public final class RequestContext {
     }
 
     public static void setPrincipal(String principal) {
-        PRINCIPAL.set(principal);
+        PRINCIPAL.set(new Identity(principal, false));
+    }
+
+    static void setAuthenticated(AuthenticatedToken identity) {
+        PRINCIPAL.set(new Identity(identity.principal(), true));
+    }
+
+    public static boolean authenticated() {
+        Identity identity = PRINCIPAL.get();
+        return identity != null && identity.verified();
     }
 
     public static String principal() {
-        String principal = PRINCIPAL.get();
+        Identity identity = PRINCIPAL.get();
+        String principal = identity == null ? null : identity.name();
         return principal == null || principal.isBlank() ? AuditPrincipal.ANONYMOUS : principal;
     }
 

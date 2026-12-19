@@ -9,6 +9,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
+import io.github.melin.lakehouse.rest.config.RestServerProperties;
+import io.github.melin.lakehouse.rest.dto.ConsoleDtos;
+import io.github.melin.lakehouse.rest.service.AuthorizationService;
+import io.github.melin.lakehouse.rest.service.ConsoleStorageProbeService;
+import io.github.melin.lakehouse.rest.service.ManagementCatalogService;
+import io.github.melin.lakehouse.rest.service.StorageFileIoFactory;
+import io.github.melin.lakehouse.rest.service.StorageRuntimePolicy;
+import io.github.melin.lakehouse.rest.support.VendedStorageCredential;
+import org.mockito.Mockito;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
 import io.github.melin.lakehouse.rest.domain.repo.CatalogRepository;
 import io.github.melin.lakehouse.rest.dto.StorageDtos.AwsStorageConfigInfo;
@@ -85,6 +94,14 @@ class StaticCredentialApiTests {
 
     @Autowired
     private CredentialCipher cipher;
+    @Autowired
+    private StorageRuntimePolicy runtime;
+    @Autowired
+    private RestServerProperties properties;
+    @Autowired
+    private ManagementCatalogService catalogs;
+    @Autowired
+    private AuthorizationService authorization;
 
     private final JsonMapper mapper = JsonMapper.builder().build();
 
@@ -480,6 +497,62 @@ class StaticCredentialApiTests {
     }
 
     // ------------------------------------------------------------------ 辅助
+
+    @Test
+    void sourceMatchesSavedCatalogAndRuntimeAfterRelabeling() throws Exception {
+        String name = "source-label";
+        String draft = staticS3Config().replace("\"storageType\"", "\"storageName\":\"named-a\",\"storageType\"");
+        JsonNode preview = call(200, post("/api/console/v1/catalog-credential-source")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + CONSOLE_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON).content(draft));
+        assertEquals("STATIC", preview.get("mode").asString());
+        assertFalse(preview.toString().contains(ACCESS_KEY_ID) || preview.toString().contains(SECRET));
+        JsonNode saved = createCatalog(name, draft);
+        for (String label : List.of("named-a", "named-b")) {
+            if (label.equals("named-b")) {
+                String storage = saved.get("storageConfigInfo").toString().replace("named-a", label);
+                saved = json(200, "PUT", M + "/catalogs/" + name,
+                        "{\"currentEntityVersion\":" + saved.get("entityVersion").asInt()
+                                + ",\"storageConfigInfo\":" + storage + "}");
+            }
+            assertEquals(label, saved.at("/storageConfigInfo/storageName").asString());
+            JsonNode list = call(200, get("/api/console/v1/catalog-credential-sources")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + CONSOLE_TOKEN));
+            assertFalse(list.toString().contains(ACCESS_KEY_ID) || list.toString().contains(SECRET));
+            var entry = list.get("sources").valueStream()
+                    .filter(row -> name.equals(row.get("catalog").asString())).findFirst().orElseThrow();
+            assertEquals(preview.get("mode"), entry.get("mode"));
+            assertEquals(preview.get("detail"), entry.get("detail"));
+            var credential = runtime.credentialManager().vend(storedConfig(name), "t", "s3://analytics-bucket/warehouse/t");
+            assertEquals(VendedStorageCredential.SOURCE_STATIC_CREDENTIALS, credential.source());
+            assertEquals(ACCESS_KEY_ID, credential.token().get("s3.access-key-id"));
+        }
+    }
+
+    @Test
+    void probeUsesNewRetainedAndReplacedSecretsWithoutPersistingTheDraft() throws Exception {
+        String name = "source-probe";
+        var saved = createCatalog(name, staticS3Config()).get("storageConfigInfo");
+        var factory = Mockito.mock(StorageFileIoFactory.class);
+        List<String> seen = new ArrayList<>();
+        var io = Mockito.mock(org.apache.paimon.fs.FileIO.class);
+        Mockito.when(factory.open(Mockito.any(), Mockito.anyMap())).thenAnswer(invocation -> {
+            java.util.Map<String, String> options = invocation.getArgument(1);
+            seen.add(options.get("s3.secret-access-key"));
+            return io;
+        });
+        var service = new ConsoleStorageProbeService(catalogs, runtime, factory, cipher, properties, authorization);
+        var fresh = mapper.readValue(staticS3Config(), StorageConfigInfo.class);
+        var retained = mapper.readValue(saved.toString(), StorageConfigInfo.class);
+        var rotated = mapper.readValue(staticS3Config().replace(SECRET, "replacement"), StorageConfigInfo.class);
+        for (var draft : List.of(fresh, retained, rotated)) {
+            var result = service.probe(new ConsoleDtos.StorageProbeRequest(draft, draft == fresh ? null : name, null, false));
+            assertTrue(result.serverReadable());
+            assertFalse(result.toString().contains(SECRET) || result.toString().contains("replacement"));
+        }
+        assertEquals(List.of(SECRET, SECRET, "replacement"), seen);
+        assertEquals(SECRET, StorageConfigs.secrets(storedConfig(name), cipher).secret());
+    }
 
     private JsonNode metaEnums() throws Exception {
         MvcResult result = mockMvc.perform(get("/api/console/v1/meta")

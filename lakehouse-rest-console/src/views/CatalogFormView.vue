@@ -221,7 +221,7 @@
         <!-- ============================ 3 凭据来源 ============================ -->
         <PanelCard
           title="凭据来源"
-          hint="五档之一；只有服务端算得准"
+          hint="由服务端根据目录和部署配置判断"
         >
           <template #icon><span class="pc-step">3</span></template>
           <template #actions>
@@ -231,7 +231,7 @@
           </template>
 
           <!--
-            五档是**状态**，不是五个可以点的开关。这一点与原型不同，理由是实的：
+            六档是**状态**，不是六个可以点的开关。这一点与原型不同，理由是实的：
             真正决定档位的字段在第 2 节里，而「点一下就能落到这一档」在缺字段时落不下去——
             点了「签发」却没有 roleArn，判定仍然是「无可用凭据」，卡片当场又灭了，
             看起来像坏了。因此这里只写「你现在在哪一档、这一档意味着什么」，
@@ -246,7 +246,7 @@
             v-if="verdictMode === 'LEGACY_ENV'"
             class="pc-form-alert"
             type="warning"
-            title="这个 catalog 没有可用凭据（v3 之前的存量）"
+            title="该目录未下发密钥，请验证服务端和引擎的访问权限"
           >
             服务端读这个位置用的是进程自己的身份，预览 / 浏览 / 下载可能失败；引擎用它自己的。
             不会被自动迁移：在第 2 节选一种方式、补上字段，再跑一次自检即可。
@@ -645,7 +645,7 @@ const missingHint = computed(() => {
   if (payload.roleArn || payload.accessKeyId || payload.clientId || payload.serviceAccountJson) {
     return ''
   }
-  if (preview.value && vendored.value) {
+  if (verdictMode.value === 'DISABLED' || (preview.value && vendored.value)) {
     return ''
   }
   return 'roleArn（签发）或静态凭据（转发）'

@@ -59,7 +59,7 @@
               </TipNote>
             </template>
           </el-tab-pane>
-          <el-tab-pane name="files">
+          <el-tab-pane v-if="warehouseFilesAllowed" name="files">
             <template #label>
               文件列表
               <TipNote>
@@ -357,7 +357,7 @@
           </template>
 
           <!------------------------------ 文件列表 -------------------------------->
-          <template v-else-if="tab === 'files'">
+          <template v-else-if="tab === 'files' && warehouseFilesAllowed">
             <div class="pc-tools-row">
               <el-breadcrumb separator="/" class="pc-file-crumbs">
                 <el-breadcrumb-item>
@@ -636,6 +636,7 @@ const route = useRoute()
 const catalogName = computed(() => route.params.catalogName || '')
 
 const tab = ref('overview')
+const warehouseFilesAllowed = computed(() => session.state.meta?.service?.warehouseFilesAllowed === true)
 
 /**
  * 「存储」页签的统计。它按「一张表一次请求」取数，比概览重一个数量级，
@@ -669,14 +670,16 @@ const warehouse = computed(() => {
 const credentialSourceEntry = ref(null)
 const credentialSourceError = ref('')
 
+let sourceRequest = 0
 async function loadCredentialSource() {
+  const request = ++sourceRequest
   try {
-    credentialSourceEntry.value = indexCredentialSources(
-      await consoleApi.credentialSources(),
-    )[catalogName.value] || null
+    const sources = await consoleApi.credentialSources()
+    if (request !== sourceRequest) return
+    credentialSourceEntry.value = indexCredentialSources(sources)[catalogName.value] || null
     credentialSourceError.value = ''
   } catch (error) {
-    // 保留上一次的结果：判定失败不该让整个概览报错（概览本身是好的）
+    if (request !== sourceRequest) return
     credentialSourceError.value = describeError(error)
   }
 }
@@ -688,7 +691,7 @@ const credentialSource = computed(() => credentialSourceCell(credentialSourceEnt
 /**
  * 续期一句话：只有短期票有「换一张」这回事。
  *
- * <p>五档里 {@code VENDED} 还要再分一次——S3 能续（Paimon 的 data-token、Iceberg 的
+ * <p>六档里 {@code VENDED} 还要再分一次——S3 能续（Paimon 的 data-token、Iceberg 的
  * /credentials），OSS / Azure / GCS 三家都不能续。这里不细分：能不能续写在
  * `credentialSource.js` 的 `renewable` 与来源明细里，而这一行只在「要不要为长作业做点什么」
  * 这个问题上有用——答案是「看方式」，不是「一律能」。
@@ -702,7 +705,9 @@ const credentialRenewNote = computed(() => {
     case 'LOCAL':
       return '不需要：本地文件系统没有凭据这回事'
     case 'LEGACY_ENV':
-      return '不适用：服务端拿不到这个位置的凭据，先把一种认证方式补上'
+      return '由各自的环境身份管理'
+    case 'DISABLED':
+      return '此部署已关闭下发'
     default:
       return '—'
   }
@@ -723,6 +728,8 @@ const credentialAccessNote = computed(() => {
       return 'USE_CREDENTIAL（票是现签的短期凭据，不需要 USE_SECRET）'
     case 'LOCAL':
       return '—（本地文件系统不发票）'
+    case 'DISABLED':
+      return '此部署不提供取票服务'
     default:
       return '—（先补一种认证方式）'
   }
@@ -877,7 +884,16 @@ const fileListing = ref(null)
 /** 是否成功列过至少一次目录：空态提示只在这个前提下出现，否则和「还没加载」分不开。 */
 const fileLoaded = ref(false)
 
+watch(warehouseFilesAllowed, allowed => {
+  if (!allowed) {
+    fileListing.value = null
+    fileLoaded.value = false
+    if (tab.value === 'files') tab.value = 'overview'
+  }
+})
+
 async function fetchFiles({ page, pageSize }) {
+  if (!warehouseFilesAllowed.value) return { items: [], total: 0 }
   const payload = await consoleApi.listCatalogFiles(
     catalogName.value,
     filePath.value,
@@ -949,6 +965,9 @@ async function downloadEntry(row) {
  * 沿用它只会换来一个 404。
  */
 watch(catalogName, () => {
+  credentialSourceEntry.value = null
+  credentialSourceError.value = ''
+  loadCredentialSource()
   filePath.value = ''
   filePrefix.value = ''
   filePrefixInput.value = ''
@@ -960,7 +979,7 @@ watch(catalogName, () => {
   capabilities.error.value = ''
   overview.load()
   capabilities.load()
-  if (tab.value === 'files') {
+  if (tab.value === 'files' && warehouseFilesAllowed.value) {
     reloadFiles()
   }
 })
@@ -970,7 +989,7 @@ watch(catalogName, () => {
  * 而列目录要打一次存储（对象存储上是一次前缀列举），不该在打开页面时就付这个代价。
  */
 function onTabChange(name) {
-  if (name === 'files' && !fileLoaded.value && !filesLoading.value) {
+  if (name === 'files' && warehouseFilesAllowed.value && !fileLoaded.value && !filesLoading.value) {
     reloadFiles()
   }
 }
@@ -979,7 +998,7 @@ function reloadAll() {
   overview.load()
   capabilities.load()
   loadCredentialSource()
-  if (tab.value === 'files') {
+  if (tab.value === 'files' && warehouseFilesAllowed.value) {
     loadFiles()
   }
   if (tab.value === 'storage') {

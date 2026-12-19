@@ -148,7 +148,7 @@ lakehouse-rest-console/
 | `/browse` | 目录浏览 | 按选中 catalog 的**表格式**换一套实现：Paimon catalog 是「左库右对象、三页签（表/视图/函数；语义视图的 4 条端点仍在服务端，控制台不再暴露）」；Iceberg catalog 换成 `IcebergBrowseView`（左命名空间右表/视图，见 §4.6）；Lance catalog 换成 `LanceBrowseView`（左命名空间右表，**可建命名空间**；建表与删除都不给，见 §4.6.1）。Paimon 侧能力：建库、建表（Paimon 表 / Format 表 / Object 表三种表格式，Lance 表留在选项里但禁用，见 [console-catalog-detail.md](console-catalog-detail.md) §3.5）、注册表、按表 ID 定位、重命名、删除、详情抽屉。表页签列出表名 / 表格式 / 表类型（Managed 或外部表）/ 创建时间 / 元数据更新时间 / 操作六列，数据取自 `table-details`（只回表名的 `/tables` 给不出这几列）；「元数据更新时间」是服务端这条表记录的最后改动时间，快照提交与回滚也会推动它。表页签的过滤为空时说明「没有匹配 ×××」，与「库里没有表」区分开。**建表入口在「表」页签工具条的右侧**（页头只留刷新与新建数据库）：三类对象的工具条都写在 `ResourceState` 之外——那个组件命中空态时只渲染 `el-empty`、默认插槽整个不渲染，工具条若在里面，「这个库还是空的」这一刻就正好没有新建按钮 |
 | `/tables/:prefix/:database/:table` | [表详情](console-table-detail.md) | 页签见 [表详情](console-table-detail.md) §1.1。Paimon 目录下的 `lance-table` 不展示数据策略、数据质量与敏感数据，原生 Lance 目录走独立详情页；含快照与标签的**回滚**。**没有「变更」页签**：改表结构走 HTTP 或 Spark SQL，理由见该文档 §2。详细信息首屏的四张统计卡片取自 `getTableSnapshot`（三个文件统计的来路与「什么时候会空」见该文档 §2.1），内含**字段列表 / 分区列表**二级页签（名称过滤 + 分页：字段表在浏览器里切片，分区列表走远程分页且前缀过滤下推，分区按需加载）。文件列表按表目录物理内容列一层（根是表目录，出不了表外），目录名可点下钻、文件可下载、前缀过滤与页码都下推服务端。存储优化页签承载表级策略与执行历史（见 [table-optimization.md](table-optimization.md) §7）。血缘页签给三视图（图 / 邻接表 / 列映射），图是 Canvas 与「跳数即层号」的纯函数布局（见 [lineage-design.md](lineage-design.md) §9）。授权不在这张表上做——表级权限统一到「权限管理」页 |
 | `/catalogs` | Catalogs | 列出 / 创建 / 详情 / 更新（带版本）/ 删除。名称链到详情页；操作列另有「浏览库与对象」直达 `/browse`。页头带**定时刷新**开关与节拍（默认开启、5 秒，偏好存 localStorage；见 §4.9）。表里有一列**凭据来源**（短期签发 / 转发长期密钥 / 不下发 / 配置有误，见 §4.10）；新建 / 编辑跳到独立页面（见 §4.11），那一页的存储表单同样带一份实时预览（同一判定，输入是还没保存的草稿） |
-| `/catalogs/new` | 新建 Catalog | 四节一页（单列）：① 基本信息（名称 / 表格式按钮组 / 类型）② 存储（`StorageConfigFields`，存储类型也是按钮组，**先选认证方式再出那条路的字段**，高级参数折叠）③ 凭据来源（五档状态 + 服务端判定的原文 + 允许位置 + 「还缺哪一项」+ 保存前自检）④ 引擎接入配置（五个面各一份片段 + 长作业能不能续，可复制）。**字段名在左、控件在右**（`.pc-form-label-left`），页尾不再有报文卡片。结构见 §4.11 |
+| `/catalogs/new` | 新建 Catalog | 四节一页（单列）：① 基本信息（名称 / 表格式按钮组 / 类型）② 存储（`StorageConfigFields`，存储类型也是按钮组，**先选认证方式再出那条路的字段**，高级参数折叠）③ 凭据来源（六档状态 + 服务端判定的原文 + 允许位置 + 「还缺哪一项」+ 保存前自检）④ 引擎接入配置（五个面各一份片段 + 长作业能不能续，可复制）。**字段名在左、控件在右**（`.pc-form-label-left`），页尾不再有报文卡片。结构见 §4.11 |
 | `/catalogs/:catalogName/edit` | 编辑 Catalog | 与新建共用 `CatalogFormView`：名称与表格式是只读展示（服务端把它们当不可变列，改就 400），保存带 `currentEntityVersion`，报文**不含** `catalogFormat` |
 | `/catalogs/:catalogName` | [Catalog 详情](console-catalog-detail.md) | 四页签：概览 / 存储 / 文件列表 / 配置。**存储**页回答「哪些表该做 compaction」：文件数、存储、平均文件大小、小文件占比（按库聚合），两种格式都支持，口径参考 AWS《Monitoring Iceberg workloads》但取数只用已有端点，见 [console-catalog-detail.md §3.2](console-catalog-detail.md)。文件列表按仓库物理目录列一层，目录名可点下钻、带面包屑与「返回上级」；只读，不提供删除与建目录。**配置页签**两种格式是同一套设计：都编辑「表默认参数」（`table-default.*`，见 [catalog-api-endpoints.md](catalog-api-endpoints.md#catalog-级默认表属性table-default)），Iceberg 另附只读的 `/v1/config` `defaults` / `overrides`（连接参数，非表属性）；其余 catalog 属性不在此页重复展示（概览已有） |
 | `/principals` | 主体 | 列出 / 创建 / 更新 / 删除 / rotate / reset；授予与撤销角色。创建、轮换、重置后的凭据弹窗可一键导出 JSON 文件（`{principal, clientId, clientSecret}`，文件名 `<主体>-credentials.json`），密钥仍只在弹窗期间可见。列表另有**来源**列（`IdP 登录` / `本地`）、**外部标识**、**最后登录**三列，以及一个来源过滤器（`?source=LOCAL` / `?source=OIDC`，**下推服务端**——本地筛只筛得到当页，「筛 OIDC 得到 0 条」会被读成「没人用 SSO」，而他们在第 3 页）。**动作按来源分岔**：OIDC 主体给「按组同步角色」，**不给**「轮换密钥」「重置 clientId 与密钥」（它没有这两样，点了只会生成一份没人用的凭据）；本地主体反过来。按组同步要人填组名（服务端不保存上次登录的组）。**留空的后果取决于 sync-mode**：`ON_LOGIN`（默认）下服务端刻意一个都不删、只补默认角色并回一个 `skippedReason`；`STRICT` 下才是按「不在任何组」重算，也就是撤掉 IDP 来源的全部角色。前端拿不到这个判据，所以空输入走一次红色确认把两种后果都说清楚，回执再按 `skippedReason` 区分「刻意跳过」与「跑完了没变化」 |
@@ -290,8 +290,8 @@ lakehouse-rest-console/
   `/permissions`），照抄官方词表反而把 `ALL`、`COLUMN` 这类选项摊到用户面前；
   这两个字段保留在响应里，由规格一致性断言（`metaPrivilegesFollowManagementSpec`）盯着。
 
-meta 只暴露枚举取值与服务端自身的配置，不含任何主体、catalog 或凭据信息，
-因此与 `/api/management/v1/**` 一样只过认证拦截器，不做细粒度授权判定。
+meta 提供枚举、配置摘要和当前请求的仓库浏览能力 `service.warehouseFilesAllowed`。
+客户端仅用该标记决定入口是否可见，列表和下载请求由服务端独立授权。
 
 ### 4.3 存储配置表单里的凭据字段
 
@@ -645,36 +645,21 @@ Lance 是 `POST /lance/v1/table/{id}/describe` 且 `id` 是拼接串），合在
 手动「刷新」与它并存：两者是同一件事的自动与手动两种模式，所以控件就摆在刷新按钮左边。
 顶栏的全局刷新广播（`onConsoleRefresh`）仍走可见路径——那是用户明确按下去的。
 
-### 4.10 「凭据来源」：五档标记
+### 4.10 「凭据来源」的六种状态
 
-catalog 列表多一列、详情页多一段，说的都是同一件事：**引擎读这张表时拿到的钥匙从哪来**。
-
-五档的定义与风险见 [catalog-storage-auth-design.md](catalog-storage-auth-design.md) §7；控制台这一侧的关键是
-**「转发长期密钥」与「短期签发」在客户端配置上完全一样**（Spark / Flink 一行都不用改），
-差别全在服务端发的是哪把钥匙。也就是说：配置看起来一样，安全性差一个量级，
-唯一能区分它们的地方就是界面上的这个标记——因此它必须在列表页出现，不能只藏在详情的折叠区里。
-
-v3 把 v2 的 `STS` / `RELAY` / `NONE` 收敛成五档，主要是把 `NONE` 拆开：
-它原来把「本地文件」（正常状态，永远不会有密钥）和「一个密钥都没有」（问题，建于 v3 之前）
-挤在同一档，而两者对用户的意思相反——前者什么都不用做，后者要补一种方式。
-
-判定**只在服务端做**（`CatalogCredentialSource`）：判据是「凭据管理器走哪条分支」，
-要读 catalog 自己的 `storageConfigInfo`（有没有 `roleArn` / 凭据 / `stsUnavailable`）
-与 `lakehouse.rest.credential.providers`（本部署有没有启用签发）——后者前端拿不到；
-把优先级抄进 JS 必然与 `DefaultStorageCredentialManager` 漂移，而漂移的表现是
-「界面说在签发、实际在转发」。
+目录列表、详情与草稿预览由服务端判定。依据为目录的 `storageConfigInfo`、部署使用的凭据管理器和签发器。
+`storageName` 是展示标签，改名不改变凭据。来源标签描述配置选择，实际访问仍需单独预检。
 
 | 档 | 界面标签 | 什么时候出现 |
 | --- | --- | --- |
+| `DISABLED` | 已关闭下发 | 部署采用 `credential-manager.type=noop`，优先于目录配置 |
 | `VENDED` | 短期签发 | S3 + `roleArn` + 签名 AK/SK + 启用了 `s3-token`；OSS + `roleArn` + AK/SK + 启用了 `oss-sts`；Azure + 服务主体 + `azure-sas`；GCS + `serviceAccountJson` + `gcs-downscope` |
 | `STATIC` | 转发长期密钥 | catalog 上有密钥、但**没有**能接手的签发：没 `roleArn`、provider 未启用（含「填了 `roleArn` 但部署把 `providers` 写成 `[]`」——行为真的退回转发；**默认已开 `s3-token` / `azure-sas` / `oss-sts`，所以这一档要显式关掉才会出现**），或 `stsUnavailable=true` |
 | `LOCAL` | 本地文件系统 | `FILE`：没有凭据这回事，服务端回一个自包含令牌。**它不是「缺配置」** |
-| `LEGACY_ENV` | 无可用凭据 | 对象存储上一个密钥都没配（v3 之前的存量）、`stsUnavailable=true` 且无密钥、Azure 没有服务主体、GCS 没有服务账号且未启用签发。**只读状态**：编辑时选一种方式补上 |
+| `LEGACY_ENV` | 依赖运行环境 | 对象存储上一个密钥都没配（v3 之前的存量）、`stsUnavailable=true` 且无密钥、Azure 没有服务主体、GCS 没有服务账号且未启用签发。**只读状态**：编辑时选一种方式补上 |
 | `INVALID` | 配置有误 | 声明了身份却缺签名材料：有 `roleArn` 却没 AK/SK（新配置在写入口就 400）、启用了 `azure-sas` 却缺服务主体、启用了 `gcs-downscope` 却没有 `serviceAccountJson`、没有 `storageConfigInfo` |
 
-存量映射是**无损**的：`roleArn`+密钥且 provider 未启用 → `STATIC`（不是 `INVALID`），
-`stsUnavailable`+密钥 → `STATIC`，`FILE` → `LOCAL`，一个密钥都没有 → `LEGACY_ENV`。
-`LEGACY_ENV` 的编辑页有横幅、卡片不选中，且保存前必须跑一次自检。
+新建 S3 目录时，角色必须带签名密钥。存量角色没有密钥时，若签发器启用且允许使用运行环境签名，列表显示短期签发并注明身份来源。要求目录签名身份时显示配置有误，未启用签发器时显示依赖运行环境。
 
 五条实现约定：
 
@@ -762,7 +747,7 @@ v3 把 v2 的 `STS` / `RELAY` / `NONE` 收敛成五档，主要是把 `NONE` 拆
 | --- | --- | --- |
 | 1 基本信息 | 名称、表格式（按钮组）、类型 | 名称同时是客户端连接用的 prefix，创建后不能改；表格式服务端当不可变列 |
 | 2 存储 | `StorageConfigFields`（存储类型也是按钮组；**先选认证方式，再出那条路需要的字段**；高级参数折叠） | 同时决定凭据发给哪一家云、用哪一族键名 |
-| 3 凭据来源 | 五档状态 + 服务端判定的原文 + 允许位置 + 「要落到这一档还缺哪一项」+ 保存前自检（读/写两档） | 两档在客户端完全一样，界面不说清就只能靠猜（§4.10） |
+| 3 凭据来源 | 六档状态 + 服务端判定的原文 + 允许位置 + 「要落到这一档还缺哪一项」+ 保存前自检（读/写两档） | 两档在客户端完全一样，界面不说清就只能靠猜（§4.10） |
 | 4 引擎接入 | 五个面各一份片段 + 「长作业能不能续」，可复制 | 复制出去的东西错了，失败在业务方那边，控制台不报错 |
 
 格式与存储类型用**按钮组**（`.pc-seg`，全局样式）而不是大卡片：卡片要留位置放说明与
@@ -785,7 +770,7 @@ v3 把 v2 的 `STS` / `RELAY` / `NONE` 收敛成五档，主要是把 `NONE` 拆
 - **状态只有一个来源：`form.storageConfigInfo`。** 存储表单是子组件，内部副本靠 props
   同步、靠 `update:modelValue` 回传编译后的提交体；保存与第 3 节的判定都直接读它，
   不另存一份「摘要用的状态」——两份迟早对不上，而对不上的表现是「存进去的不是刚填的」。
-- **判定的东西一律问服务端。** 五档由 `POST /api/console/v1/catalog-credential-source` 答
+- **判定的东西一律问服务端。** 六档由 `POST /api/console/v1/catalog-credential-source` 答
   （§4.10），页面不认识 provider 优先级、也不推理会不会签发。**那张状态卡不是开关**：
   真正决定档位的字段在第 2 节里，「点一下就能落到这一档」在缺字段时落不下去——点了
   「签发」却没有 `roleArn`，判定仍是「不下发」，卡片当场又灭，看起来像坏了。因此把
@@ -926,7 +911,7 @@ PYTHON=/path/to/python3 scripts/verify-console.py   # 多解释器时指定装�
 | 21. 血缘 | 表详情页的「血缘」页签：两个详情页都用异步组件挂 `LineagePanel`（同步 import 会让每张表的详情页为一块多数人不看的图付下载与解析成本）、页签名与正文条件一致、页签登记为「自带数据」（面板挂载即查，父组件替它发请求就是两次）、图与绘制层**不 import element-plus**（否则布局逻辑只能靠 Vue 运行时才测得到）、三个格式色只读 CSS 变量且变量定义在全局样式里（画布、图例、目录页徽标三处同源）、布局是纯函数（不读 DOM、无随机数与时钟——否则刷新一次位置全变）、LOD 阈值只有一处带滞回的实现（两处阈值不同会在临界点上闪）、**拖单张卡片只叠加视图位移**（偏移不进 `layout()`——写回布局就等于「同一份数据两次出不同坐标」，刷新一次位置全变；换根时整份清掉）、边按「颜色 + 线宽」分组后用 `Path2D` 批量描边（1500 条边逐条 stroke 会掉帧）、面板只经 `lineageApi` 取数、**控制台不声明血缘的写入口**（手工上报等于让人写一条假依赖）、列映射切到「列」视图才发第二次请求、节点超过 500 自动落邻接表且留「仍要看图」的出口、两个表格用 `el-table-v2`（虚拟滚动，也是 Canvas 的无障碍替代）、抽屉打开时画布让位、五个端点在服务端都有实现、表被删除时级联清边（否则图上留下查不到也清不掉的节点） |
 | 22. 执行集群 | catalog 级执行集群（优化任务提交到哪个 k8s、用什么身份）。这一组钉的是**多集群这件事的形状**，因为它的错法全都不报错：五个端点都必须挂在 `catalogs/{catalogName}/execution-cluster` 下（不引入一级资源——没有「列出全部执行集群」的需求，也没有「不属于任何 catalog 的执行集群」）、控制器类级路由与端点前缀逐字一致且六个动词映射齐全、三种集群类型（`SELF_HOSTED` / `EKS` / `AKS`）在服务端 `ClusterType` 与前端 `CLUSTER_TYPES` 两处取值完全相同、五种状态（`NOT_CONFIGURED` / `DISABLED` / `UNVERIFIED` / `HEALTHY` / `FAILING`）同样两处一致、**前端代码里不出现 `configHash` / `probeConfigHash`**（状态只由服务端算；两边各算一份的漂移表现是「列表说正常、点进去说待验证」，而那一屏最难解释）、`Catalog` DTO 带摘要且 `list()` 用批量 `summaries(...)` 而不是逐行 `summaryOf(...)`（列表是打开最频繁的页，N+1 在这里等于「catalog 越多越慢」）、列表有那一列并走 `clusterCell` 翻译、未配置的行按钮是主色（那一刻它是待办）、**读模型不含任何凭据明文**（`kubeconfig` 只回摘要、秘密只回 `has*`）、秘密字段有显式的 `clearCredentials` / `clearCatalogToken`（留空＝不改，清空要单独说）、`application.yml` 的 `optimization` 段只剩三个节拍键且 12 个提交参数一个不剩、`RestServerProperties.Optimization` 与之对齐（就三个字段）、fail-closed 的两个落点都在（保存策略与「立即优化」各一次 `assertDispatchable`）、出批侧在造批次之前判「可派发」、旧的两种提交器已删除、fabric8 客户端禁用 `autoConfigure` 回落并断言 master URL（缺了它，填错 apiServer 的 catalog 会静默把 Job 提交到服务端自己所在的集群）、`sql/schema-mysql.sql` 里真有这张表（实体加了没重新生成 DDL，部署时会因 `ddl-auto=validate` 起不来）。**M5 加的三处静默风险**（扫描那组批次策略 + 两段 Spark 参数，见 `catalog-execution-cluster-design.md` §4 / §9）：4 个字段在实体（字段名 + 列名）、DTO 读写两侧、前端表单三处必须对齐（写错一个字母的表现是保存被静默忽略——未知键被 Jackson 吃掉，界面改了、库里没变）；两个 scan 列必须 `NOT NULL` **且带 `DEFAULT`**（存量库上 `ADD COLUMN ... NOT NULL` 没有默认值会直接失败，而空库上跑永远看不到这一态）；**这 4 个字段一个都不能进 `configHash()`**（进去之后「只改 `maxScanTablesPerJob`」会把状态打回「待验证」，验收清单里正好有一条不许这样）；**并发只有 `maxConcurrentJobs` 一项，扫描作业与优化批次共用**——实体/DTO/前端/迁移四处都不许再出现 `maxConcurrentScans`（重新加回来就是「各开一把闸门」，两侧各自像在额度内、合起来正好超发一台集群的算力，而这个总和没有一处看得见）；Spark 白名单前缀（`spark.driver.` / `spark.executor.` / `spark.memory.` / `spark.sql.shuffle.` / `spark.sql.files.`）服务端过滤与前端提示两侧逐字相同、且 `normalizeSparkConf` 在写入路径上真的被调用两次（定义了不调 = 填什么都会原样落库）；抽屉里 ⑤⑥⑦ 三段都在、两段参数在「回填 / 提交报文 / 模板」三处齐全、前端默认值与列 `DEFAULT` 逐字相同（前端另给一个数会造出「打开看到 50、提交变成 20」）、且 `catalogToken` 的输入框出现在第一个策略段标题**之前**（它归 ④ 运行位置：两类任务都用它，放错组会让读者以为只有扫描用它）；另有 V2 增量与基线脚本的双路径（`gen-flyway-baseline.py` 写路径拒绝、`--check` 信息性跳过——V1 被任何库应用过就不能再改） |
 | 23. 定时刷新 | Catalog 与优化任务列表的定时刷新（§4.9）。这一组钉的是它的**静默性**与**唯一实现**，因为错法全都不报错：默认值（开启 + 5 秒）只在 `utils/autoRefresh.js` 定义一次、节拍档位只有一份且控件按它 `v-for` 渲染、两个列表页都真的接了 `useAutoRefresh` 且偏好键不重名、**每一拍只走 `silentLoad`**（定时器实参块里不出现 `load()` / `reload()`——它们会置 `loading`，症状是表格每 5 秒闪一次遮罩）、静默失败时保留上一份数据（`rows.value = []` 在整个 composables 里只能出现在非静默分支一次）、失败原因有地方显示、后台标签页跳过并在切回时补一拍、上一拍没回来不发下一拍、离开页面清掉定时器、优化任务页连展开中的批次明细一起刷 |
-| 24. 凭据来源 | catalog 列表与详情页的「凭据来源」（五档：短期签发 / 转发长期密钥 / 本地文件系统 / 无可用凭据 / 配置有误）。这一组钉的是**分层**而不是像素：判定只有服务端一份（`CatalogCredentialSource`，判据是 `DefaultStorageCredentialManager` 走哪条分支，要读 `lakehouse.rest.storage.*` 与 `credential.providers`）、四档取值与控制台的词表逐字对应、**翻译层与方式表里不读判据字段**（`roleArn` / `stsUnavailable` / `providers` 一旦出现在「可用性判定」里，就说明有人开始在前端算来源——那份逻辑会与凭据管理器漂移，症状是「列表说在签发、实际在转发」）、列表页与详情页共用同一份翻译且判定失败不影响表格本身（catalog 列表是好的，缺的只是一个标注） |
+| 24. 凭据来源 | catalog 列表与详情页的「凭据来源」（六档：短期签发 / 转发长期密钥 / 本地文件系统 / 依赖运行环境 / 配置有误 / 已关闭下发）。这一组钉的是**分层**而不是像素：判定只有服务端一份（`CatalogCredentialSource`，判据是 `DefaultStorageCredentialManager` 走哪条分支，要读 `lakehouse.rest.storage.*` 与 `credential.providers`）、四档取值与控制台的词表逐字对应、**翻译层与方式表里不读判据字段**（`roleArn` / `stsUnavailable` / `providers` 一旦出现在「可用性判定」里，就说明有人开始在前端算来源——那份逻辑会与凭据管理器漂移，症状是「列表说在签发、实际在转发」）、列表页与详情页共用同一份翻译且判定失败不影响表格本身（catalog 列表是好的，缺的只是一个标注） |
 | 25. 登出 | 「退出登录」什么时候要离开本应用去 IdP 结束 SSO 会话（RP-initiated logout）。三条判据都不报错：必须只在 **IdP 发过票** 时跳（否则把口令登录的人扔到别人的登录页上，本机令牌却已清）、地址只能来自服务端下发的 `end_session_endpoint`（`issuer + "/logout"` 在 Keycloak 上碰巧对，在 Auth0 / Azure 上是另一条路径，拼错就是一个 404 页面）、且必须在清令牌**之前**算（它要读令牌与来源，顺序反了就永远算不出地址，现象是登出悄悄退回「只清本机」） |
 | 26. 引擎片段 | catalog 详情页「引擎接入配置」那几行**复制出去**的配置里的续期契约。四条判据，错法全都不报错（片段照常显示、照常复制成功，只是粘进引擎后行为不对，而且要跑满一个令牌 TTL 才现形）：Paimon 两面的 `token.provider` **默认仍是 `bear`**（默认 `oauth2` 会让还没有 provider jar 的部署在建 catalog 时直接失败，报的是「找不到 factory」）、Iceberg 两面的 `scope` 与服务端 `ClientCredentialsService.SCOPE_ALL` **逐字相同**（脚本直接读 Java 常量，不抄第二份——抄了就会漂，而漂的表现是「配置永远 400 invalid_scope」，且发生在第一次刷新之后）、`RENEWAL` 分**控制面 / 数据面**两列（合成一列时「数据票能续」会被读成「主体令牌也能续」，而后者才是长作业真正挂掉的那条）、`oauth2.credential` 只以注释出现且片段里只有占位符（`<主体令牌>` / `<AK>` / `<SK>`）；另加一条接线判据：详情页真的把 `renewable` 传给了片段生成器，且开关只为 Paimon 面显示 |
 | 27. SSO 身份 | OIDC 配置 / 组映射 / 身份审计三页。这一组钉的是**不该有的能力**与**两个不可逆动作的确认**，因为它们的错法全都不报错：OIDC 配置页没有保存动作、`/identity-provider` 下只有读与探活（`GET`、`GET /claim-samples`、`POST /probe`）——这些字段来自 yml / ConfigMap，能在线改就等于「已经登录进来的人改自己的准入规则」，配错一次是全员登不上，所以不是还没做，是不做；探活五步的中文标签逐个覆盖服务端 `IdentityProviderService` 里的步骤名、判定四档对 `OK/WARN/FAIL/SKIPPED`（少一档的表现是那一行露出英文原文，而它恰恰是 IdP 连不上、最需要解释的时候）；claim 样例页写明「存在本进程内存、多副本各记各的」（不写就会把「这台为空」读成「没人用过 SSO」）；组映射对「映射到管理员角色」的二次确认建立在服务端的 `confirmAdminMapping` 上（判据要读授权关系，前端拿不到；自己写一份的漂移方向是**少确认一次**）；主体页对「空组同步」既走红色确认、又把**两种模式的后果都写明**（服务端不保存「上次登录在哪些组」；而留空的后果取决于 sync-mode：`ON_LOGIN` 下刻意一个都不删、`STRICT` 下才是撤权——只写一种就是说错，且错的方向正好是让人以为撤权成功了），回执还认 `skippedReason`（否则「刻意跳过」会被说成「跑完了没变化」）；主体清单的来源过滤下推服务端、OIDC 主体不显示「轮换 / 重置」（它没有 clientId 与密钥）；登录页与回调页共用同一张诊断卡（各写一份文案时，同一个原因在两个页面里说法不同）；诊断分类表自洽（每条规则都指向存在的分类、语气只有 `blocked` / `retry`、`unknown` 兜底在——规则指向不存在的分类时，卡片上只剩原文，结论与下一步全是空白）；身份审计页把四个范围映射成 `category` / `type` 下推；另有两条路由层面的判据：三条路由都登记、都进侧边菜单 |
@@ -1453,9 +1438,8 @@ npm run test:execution                         # 只跑执行集群的 Spark 白
   另有对应的**单文件下载**（`.../files/download?path=<文件路径>`，流式响应、不缓冲），
   下载同样是只读——把已有的字节搬出去，不产生任何写入；对目录是 400（列它去）。
   全部关掉用 `lakehouse.rest.file-browser.enabled=false`（端点返回 501，消息里带这个键）。
-  它们走的授权面与其余 console 端点相同——只过认证拦截器，不做资源级判定；
-  这与 `/api/console/v1/meta` 一致，而它们暴露的是**存储布局**（表目录下有哪些文件），
-  比 meta 敏感，因此关掉它们的开关是给「只想开控制台看元数据」的部署准备的。
+  仓库列表与下载要求已验证的服务管理员，包含 Iceberg 和 Lance 表详情中使用仓库接口的页签。
+  表 ID 接口保留原有独立访问范围。
   前者的根是仓库、后者以表目录为根（出不了表外），取舍见
   [`console-catalog-detail.md`](console-catalog-detail.md) 与
   [`console-table-detail.md`](console-table-detail.md)。

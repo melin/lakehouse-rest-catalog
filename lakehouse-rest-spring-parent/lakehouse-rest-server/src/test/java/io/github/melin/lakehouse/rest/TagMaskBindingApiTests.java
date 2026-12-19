@@ -18,7 +18,9 @@ import io.github.melin.lakehouse.rest.paimon.dto.DatabaseDtos;
 import io.github.melin.lakehouse.rest.paimon.dto.TableDtos;
 import io.github.melin.lakehouse.rest.paimon.service.DatabaseService;
 import io.github.melin.lakehouse.rest.paimon.service.TableService;
+import io.github.melin.lakehouse.rest.service.CatalogFileService;
 import io.github.melin.lakehouse.rest.service.DataPolicyService;
+import io.github.melin.lakehouse.rest.support.ApiException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -100,6 +102,8 @@ class TagMaskBindingApiTests {
     private AuditEventRepository eventRepository;
     @Autowired
     private DataPolicyService policyService;
+    @Autowired
+    private CatalogFileService files;
 
     private final JsonMapper mapper = JsonMapper.builder().build();
 
@@ -173,6 +177,11 @@ class TagMaskBindingApiTests {
                 "origin 让「这列为什么是星号」能直接答上来");
         assertEquals("SHA-256", mask.get("mask").get("args").get(0).asString(),
                 "下发的是绑定的 mask AST 本身（引擎侧零改动）");
+
+        // 即使没有显式表策略，仓库级下载也不能跳过标签保护。
+        var denied = org.junit.jupiter.api.Assertions.assertThrows(ApiException.class,
+                () -> files.openFile(PREFIX, DB + ".db/" + TABLE + "/data-0.parquet"));
+        assertEquals(403, denied.getStatus());
 
         // 预览 / 主体试算必须与引擎看到的一样：两条读路径共用同一份展开，
         // 只改 resolve 会让控制台预览出明文而引擎侧是密文

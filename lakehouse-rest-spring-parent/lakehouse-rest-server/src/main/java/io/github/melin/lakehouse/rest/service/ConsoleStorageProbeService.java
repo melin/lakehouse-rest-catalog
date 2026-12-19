@@ -391,7 +391,8 @@ public class ConsoleStorageProbeService {
      */
     private StorageConfigInfo mergeWithStored(StorageConfigInfo draft, String catalogName) {
         if (catalogName == null || catalogName.isBlank()) {
-            return draft;
+            // 新建草稿也要走保存时的密封步骤，不能把明文当成已持久化的凭据交给取票层。
+            return StorageConfigs.mergeCredentials(draft, null, cipher);
         }
         CatalogEntity catalog = catalogs.require(catalogName);
         return StorageConfigs.mergeCredentials(draft, StorageConfigs.of(catalog), cipher);

@@ -56,7 +56,7 @@
         <el-tab-pane label="详细信息" name="details" />
         <el-tab-pane label="版本" name="versions" />
         <el-tab-pane label="标签" name="tags" />
-        <el-tab-pane label="文件列表" name="files" />
+        <el-tab-pane v-if="warehouseFilesAllowed" label="文件列表" name="files" />
         <el-tab-pane label="血缘" name="lineage" />
         <el-tab-pane label="数据质量" name="quality" />
         <el-tab-pane label="数据策略" name="policy" />
@@ -263,7 +263,7 @@
           </template>
 
           <!------------------------------ 文件列表 -------------------------------->
-          <template v-else-if="tab === 'files'">
+          <template v-else-if="tab === 'files' && warehouseFilesAllowed">
             <!-- 表不在仓库之下（客户端自己建的目录最常见）：catalog 级端点以 warehouse 为根，
                  出不了这个范围——这时给出去处，而不是一个注定 404 的列表 -->
             <el-alert v-if="filesRoot === null" type="warning" :closable="false" show-icon class="pc-hint">
@@ -547,6 +547,7 @@ async function ensureCatalogs() {
 }
 
 const tab = ref('details')
+const warehouseFilesAllowed = computed(() => session.state.meta?.service?.warehouseFilesAllowed === true)
 
 /** 概览 = 一次 describe（check_declared）。格式没确认前不发请求。 */
 const overview = useResource(async () => {
@@ -679,7 +680,16 @@ const fileListing = ref(null)
 /** 是否成功列过至少一次目录：空态提示只在这个前提下出现，否则和「还没加载」分不开。 */
 const fileLoaded = ref(false)
 
+watch(warehouseFilesAllowed, allowed => {
+  if (!allowed) {
+    fileListing.value = null
+    fileLoaded.value = false
+    if (tab.value === 'files') tab.value = 'details'
+  }
+})
+
 async function fetchFiles({ page, pageSize }) {
+  if (!warehouseFilesAllowed.value) return { items: [], total: 0 }
   if (!described.value) return { items: [], total: 0 }
   // 列表依赖 warehouse（root 由 location 减它得出），而 catalog 信息要单独取一次：
   // 两个请求不能并发——并发时 root 还是 null，列表会静默返回空且不再重试
@@ -798,7 +808,7 @@ function onTabChange(name) {
   loadedTabs.add(name)
   if (name === 'versions') versions.load()
   if (name === 'tags') tags.load()
-  if (name === 'files') loadFilesIfFirst()
+  if (name === 'files' && warehouseFilesAllowed.value) loadFilesIfFirst()
   // 切到存储优化时才拉策略与历史：打开一张表的成本不该因为多了一个页签而变高
   if (name === 'optimization') loadOptimization()
 }
@@ -812,7 +822,7 @@ function reloadAll() {
   detailed.value = { loading: false, data: null, notice: '', error: '' }
   if (isGovernanceTab.value) loadDetailed()
   onTabChange(tab.value)
-  if (tab.value === 'files') loadFiles()
+  if (tab.value === 'files' && warehouseFilesAllowed.value) loadFiles()
 }
 
 watch([prefix, namespace, table], () => {

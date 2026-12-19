@@ -780,15 +780,15 @@ FRS-0071 通过
 
 ## FRS-0072
 
-**P0 · 范围待确认**　[范围建议](p0-evidence-ce46f31.md#frs-0072)　来源依据目录 storageConfigInfo 判定。storageName 按现行设计仅为标签，旧版具名存储组已移除。
-
-确认按目录配置、签发与环境回退验收，保留标签不影响下发的对照。若恢复独立配置组需另立需求。依据见[ConsoleCredentialSourceService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/ConsoleCredentialSourceService.java)、[CatalogCredentialSource](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/CatalogCredentialSource.java)、[StorageCredentialApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StorageCredentialApiTests.java)。
+**P0 · 通过**　[实现与验收记录](p0-warehouse-credential-acceptance.md#frs-0072)。依据见[ConsoleCredentialSourceService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/ConsoleCredentialSourceService.java)、[CatalogCredentialSource](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/CatalogCredentialSource.java)、[StorageCredentialApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StorageCredentialApiTests.java)。
 
 [storage · 凭据来源识别](../../openspec/specs/storage/spec.md#requirement-凭据来源识别) · [原始范围](../../docs/catalog-storage-auth-design.md) · 区分目录、存储配置、环境和缺失配置，展示来源且不泄露凭据。
 
 - 实现与配置 · [CatalogCredentialSource.java](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/CatalogCredentialSource.java)
 - 场景验收 FRS-0072 · 配置目录密钥、角色或缺少存储配置 · 通过 · 区分转发、签发、环境回退与无效配置，诊断不回传原始密钥。[CatalogCredentialSourceTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/CatalogCredentialSourceTests.java) `catalogCredentialsAreRelayedWhenThereIsNoRole`、`roleArnWithSigningKeysIsVended`、`nothingConfiguredIsTheLegacyEnvironmentBucket`、`missingStorageConfigIsInvalid` [StorageCredentialResolutionTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StorageCredentialResolutionTests.java) `s3FallsBackToEnvironmentCredentialChainWhenNothingConfigured`、`maskingReplacesTheKeyIdAndDropsTheSecret` [ConsoleApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ConsoleApiTests.java) `credentialSourcesCoverEveryVisibleCatalog`、`storageProbeNeverReturnsTheCloudErrorText`
-- 场景验收 FRS-0072 · 关联存储配置后核对来源优先级及控制台展示 · 待验收 · 来源指示与实际选用的配置一致。
+- 场景验收 FRS-0072 · 关联存储配置后核对来源优先级及控制台展示 · 通过 · 按目录 storageConfigInfo 与部署配置识别来源，storageName 只作标签。表单、列表和详情不得回显原始凭据。关闭下发时显示 DISABLED，存量 S3 角色按实际签名策略判断。
+
+FRS-0072 通过
 
 ## FRS-0073
 
@@ -1068,15 +1068,15 @@ FRS-0093 通过
 
 ## FRS-0096
 
-**P0 · 范围待确认**　[范围建议](p0-evidence-ce46f31.md#frs-0096)　已实现根路径限制与分页。控制器说明授权粒度为控制台认证，未按目录资源权限过滤文件列表。
-
-明确无权限指未登录还是已登录但无目录权限。后者需补授权，前者需补认证及分页记录。依据见[ConsoleFileController](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/ConsoleFileController.java)、[CatalogFileService](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/CatalogFileService.java)、[WebConfig](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/config/WebConfig.java)。
+**P0 · 通过**　[实现与验收记录](p0-warehouse-credential-acceptance.md#frs-0096)。依据见[ConsoleFileController](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/ConsoleFileController.java)、[CatalogFileService](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/CatalogFileService.java)、[WebConfig](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/config/WebConfig.java)。
 
 [console-catalog · 只读仓库文件浏览](../../openspec/specs/console-catalog/spec.md#requirement-只读仓库文件浏览) · [原始范围](../../docs/console-catalog-detail.md) · 验证下钻、分页、路径越界和无权限响应。
 
 - 实现与配置 · [CatalogFileService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/CatalogFileService.java)
 - 场景验收 FRS-0096 · 从仓库根下钻、按名称筛选或指定非法路径 · 通过 · 过滤先于条数限制，越界访问被拒绝。[CatalogFileEndpointTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/CatalogFileEndpointTests.java) `filesEndpointListsTheWarehouseRoot`、`pathQueryParameterDrillsDown`、`unknownCatalogAndBadPathsGetTheirOwnStatusCodes` [CatalogFileBrowserTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/CatalogFileBrowserTests.java) `entriesBeyondTheLimitAreCutWithATruncatedFlag`、`namePrefixAppliesBeforeTheLimit`
-- 场景验收 FRS-0096 · 核实有无续页入口并以未授权主体验证拒绝 · 待验收 · 浏览仅对有权主体开放，按接口支持的限制返回结果。
+- 场景验收 FRS-0096 · 核实有无续页入口并以未授权主体验证拒绝 · 通过 · 仓库列表、续页和单文件下载只允许经过认证的服务管理员。每次请求重新判定，普通用户和未验证的调试身份无权访问。控制台按服务端能力显示入口，下载仍受数据策略约束。
+
+FRS-0096 通过
 
 ## FRS-0097
 

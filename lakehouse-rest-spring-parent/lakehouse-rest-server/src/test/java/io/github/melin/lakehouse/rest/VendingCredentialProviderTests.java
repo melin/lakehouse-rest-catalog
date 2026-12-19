@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.melin.lakehouse.rest.service.CatalogCredentialSource;
 import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.dto.StorageDtos.AwsStorageConfigInfo;
@@ -510,6 +511,31 @@ class VendingCredentialProviderTests {
     }
 
     // ------------------------------------------------------------------ 工具
+
+    @Test
+    void reportedSourceTracksSigningFallbackAndLegacySigner() {
+        var config = awsWithRoleAndKeys("arn:aws:iam::123:role/lakehouse", "synthetic", "synthetic-secret");
+        var provider = new S3TokenCredentialProvider(properties, cipher, new FakeSts());
+        properties.getCredential().setProviders(List.of("  " + provider.name() + "  "));
+        var manager = new DefaultStorageCredentialManager(properties, cipher, List.of(provider));
+        var legacy = awsWithRole(config.roleArn());
+        for (var catalog : List.of(config, legacy)) {
+            assertEquals("VENDED", CatalogCredentialSource.ofStored(catalog, properties).mode().name());
+            assertEquals(VendedStorageCredential.SOURCE_STS_SESSION,
+                    manager.vend(catalog, "t1", "s3://wh/db/t").source());
+        }
+        properties.getCredential().setRequireCatalogSigner(true);
+        assertEquals("INVALID", CatalogCredentialSource.ofStored(legacy, properties).mode().name());
+        properties.getCredential().setProviders(List.of());
+        var relay = new DefaultStorageCredentialManager(properties, cipher, List.of());
+        assertEquals("STATIC", CatalogCredentialSource.ofStored(config, properties).mode().name());
+        assertEquals(VendedStorageCredential.SOURCE_STATIC_CREDENTIALS, relay.vend(config, "t1", "s3://wh/db/t").source());
+        assertEquals("LEGACY_ENV", CatalogCredentialSource.ofStored(legacy, properties).mode().name());
+        assertEquals(VendedStorageCredential.SOURCE_ENVIRONMENT, relay.vend(legacy, "t1", "s3://wh/db/t").source());
+        properties.getCredentialManager().setType("noop");
+        assertEquals("DISABLED", CatalogCredentialSource.ofStored(config, properties).mode().name());
+        assertEquals("DISABLED", CatalogCredentialSource.of(config, properties).mode().name());
+    }
 
     private DefaultStorageCredentialManager managerWith(S3TokenCredentialProvider provider) {
         properties.getCredential().setProviders(List.of(provider.name()));

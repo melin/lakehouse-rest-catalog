@@ -105,7 +105,7 @@ public class BearerAuthInterceptor implements HandlerInterceptor {
             response.setHeader(HttpHeaders.WWW_AUTHENTICATE, challengeFor(tokens.rejectionOf(token)));
             throw new ApiException(401, null, null, "No auth for this resource");
         }
-        RequestContext.setPrincipal(identity.principal());
+        RequestContext.setAuthenticated(identity);
         return true;
     }
 

@@ -275,7 +275,7 @@ class ConsoleApiTests {
         // 详情页要据此解释「填了 roleArn 为什么仍显示不下发」
         assertNotNull(body.get("credentialProviders"), "credentialProviders is missing");
 
-        Set<String> modes = Set.of("VENDED", "STATIC", "LOCAL", "LEGACY_ENV", "INVALID");
+        Set<String> modes = Set.of("VENDED", "STATIC", "LOCAL", "LEGACY_ENV", "INVALID", "DISABLED");
         for (JsonNode entry : sources) {
             assertFalse(entry.get("catalog").asString().isBlank(), "catalog is blank");
             assertTrue(modes.contains(entry.get("mode").asString()),

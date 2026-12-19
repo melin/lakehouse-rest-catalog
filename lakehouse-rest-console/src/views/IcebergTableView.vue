@@ -54,7 +54,7 @@
         <el-tab-pane label="血缘" name="lineage" />
         <el-tab-pane label="数据预览" name="preview" />
         <el-tab-pane label="快照" name="snapshots" />
-        <el-tab-pane label="文件列表" name="files" />
+        <el-tab-pane v-if="warehouseFilesAllowed" label="文件列表" name="files" />
         <el-tab-pane label="数据质量" name="quality" />
         <el-tab-pane label="数据策略" name="policy" />
         <el-tab-pane label="敏感数据" name="sensitivity" />
@@ -242,7 +242,7 @@
           </template>
 
           <!------------------------------ 文件列表 -------------------------------->
-          <template v-else-if="tab === 'files'">
+          <template v-else-if="tab === 'files' && warehouseFilesAllowed">
             <!-- 表不在 warehouse 之下（登记的外部表最常见）：catalog 级端点以 warehouse 为根，
                  出不了这个范围——这时给出去处，而不是一个注定 404 的列表 -->
             <el-alert v-if="!filesRootComputed" type="warning" :closable="false" show-icon class="pc-hint">
@@ -554,6 +554,7 @@ async function ensureCatalogs() {
 }
 
 const tab = ref('details')
+const warehouseFilesAllowed = computed(() => session.state.meta?.service?.warehouseFilesAllowed === true)
 
 /**
  * 概览 = 一次 loadTable。格式没确认前不发请求（见 icebergCatalog）；
@@ -671,7 +672,16 @@ const fileListing = ref(null)
 /** 是否成功列过至少一次目录：空态提示只在这个前提下出现，否则和「还没加载」分不开。 */
 const fileLoaded = ref(false)
 
+watch(warehouseFilesAllowed, allowed => {
+  if (!allowed) {
+    fileListing.value = null
+    fileLoaded.value = false
+    if (tab.value === 'files') tab.value = 'details'
+  }
+})
+
 async function fetchFiles({ page, pageSize }) {
+  if (!warehouseFilesAllowed.value) return { items: [], total: 0 }
   if (!metadata.value) return { items: [], total: 0 }
   // 列表依赖 warehouse（root 由 location 减它得出），而 catalog 信息要单独取一次：
   // 两个请求不能并发——并发时 root 还是 null，列表会静默返回空且不再重试
@@ -868,7 +878,7 @@ function onTabChange(name) {
   if (name === 'sensitivity') { loadSensitivity(); return }
   if (loadedTabs.has(name)) return
   loadedTabs.add(name)
-  if (name === 'files') loadFilesIfFirst()
+  if (name === 'files' && warehouseFilesAllowed.value) loadFilesIfFirst()
   if (name === 'preview') loadPreview()
 }
 
@@ -881,7 +891,7 @@ function reloadAll() {
   previewTableId.value = null
   previewLookup.error = ''
   onTabChange(tab.value)
-  if (tab.value === 'files') loadFiles()
+  if (tab.value === 'files' && warehouseFilesAllowed.value) loadFiles()
 }
 
 watch([prefix, database, table], () => {

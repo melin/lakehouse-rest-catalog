@@ -2,6 +2,7 @@ package io.github.melin.lakehouse.rest.web;
 
 import io.github.melin.lakehouse.rest.dto.ConsoleDtos;
 import io.github.melin.lakehouse.rest.service.CatalogFileService;
+import io.github.melin.lakehouse.rest.service.WarehouseFileAccess;
 import java.nio.charset.StandardCharsets;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.InputStreamResource;
@@ -29,17 +30,14 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code purge-on-drop} 决定删表时清不清目录），从控制台手工改文件会让
  * 「库里说的」与「盘上写的」不一致，而那正是这个页面要帮人发现的问题。
  *
- * <p>授权面与 {@code /api/console/v1/**} 的其余端点一致：只过认证拦截器，
- * 不做细粒度判定。刻意如此——控制台用户是拿管理凭据进来的运维者，
- * 而细粒度判定要回答「这个主体能不能看这个 catalog 的物理目录」，
- * 那需要把 catalog 级权限语义延伸到文件系统层，本工程没有这个模型。
- * 部署不希望开放它时用 {@code lakehouse.rest.file-browser.enabled=false} 整体关掉。
+ * <p>仓库列表和下载逐次验证服务管理员身份。表级端点保留独立的访问范围。
  */
 @RestController
 @RequiredArgsConstructor
 public class ConsoleFileController {
 
     private final CatalogFileService catalogFileService;
+    private final WarehouseFileAccess warehouseAccess;
 
     /**
      * {@code GET /api/console/v1/catalogs/{catalogName}/files?path=<相对仓库根>&prefix=<名称前缀>}：
@@ -57,6 +55,7 @@ public class ConsoleFileController {
                                                 @RequestParam(name = "prefix", required = false) String prefix,
                                                 @RequestParam(name = "page", required = false) Integer page,
                                                 @RequestParam(name = "pageSize", required = false) Integer pageSize) {
+        warehouseAccess.requireAdmin();
         return catalogFileService.list(catalogName, path, prefix, page, pageSize);
     }
 
@@ -93,6 +92,7 @@ public class ConsoleFileController {
     public ResponseEntity<InputStreamResource> downloadCatalogFile(
             @PathVariable String catalogName,
             @RequestParam(name = "path") String path) {
+        warehouseAccess.requireAdmin();
         return asAttachment(catalogFileService.openFile(catalogName, path));
     }
 

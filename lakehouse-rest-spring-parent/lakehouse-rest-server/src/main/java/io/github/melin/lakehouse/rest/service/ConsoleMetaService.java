@@ -36,6 +36,7 @@ public class ConsoleMetaService {
     private final RestServerProperties properties;
 
     private final CredentialCipher cipher;
+    private final WarehouseFileAccess warehouseAccess;
 
     @Value("${spring.application.name:lakehouse-rest-server}")
     private String applicationName;
@@ -53,6 +54,7 @@ public class ConsoleMetaService {
                 version(),
                 properties.getAuth().isEnabled(),
                 properties.getAuthorization().isEnabled(),
+                warehouseAccess.available(),
                 credentialManagerType.wireName(),
                 fileIoType.wireName(),
                 properties.getDefaultPrefix(),

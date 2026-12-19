@@ -2883,7 +2883,7 @@ check("优化任务页连展开中的批次明细一起刷，且同样静默",
 # ------------------------------------------------------------------ 24. 凭据来源
 
 print()
-print("24. 凭据来源（五档标签；判定在服务端，控制台只负责翻译）")
+print("24. 凭据来源（六档标签；判定在服务端，控制台只负责翻译）")
 
 # 这一组钉的是**分层**，不是像素：
 #
@@ -2903,11 +2903,11 @@ credential_java = read(os.path.join(
           "lakehouse/rest/service/CatalogCredentialSource.java"))
 credential_detail = read(os.path.join(CONSOLE_DIR, "src/views/CatalogDetailView.vue"))
 
-credential_modes = ("VENDED", "STATIC", "LOCAL", "LEGACY_ENV", "INVALID")
+credential_modes = ("VENDED", "STATIC", "LOCAL", "LEGACY_ENV", "INVALID", "DISABLED")
 missing_in_java = [mode for mode in credential_modes
                    if not re.search(rf"^\s*{mode},?\s*$", credential_java, re.M)]
 missing_in_js = [mode for mode in credential_modes if f"{mode}: {{" not in credential_util]
-check("控制台的五档与后端 CatalogCredentialSource.Mode 一一对应",
+check("控制台的六档与后端 CatalogCredentialSource.Mode 一一对应",
       not missing_in_java and not missing_in_js,
       "Java 侧缺：{}；JS 侧缺：{}".format(missing_in_java or "无", missing_in_js or "无"))
 
@@ -2938,7 +2938,7 @@ credential_preview_code = re.sub(r"/\*[\s\S]*?\*/", "", credential_preview_js)
 credential_preview_code = re.sub(r"//.*", "", credential_preview_code)
 check("表单预览只发请求，不自己推断档位（不读判据字段、不出现档位字面量）",
       not re.search(r"\.(roleArn|stsUnavailable|providers)\b", credential_preview_code)
-      and not re.search(r"['\"](VENDED|STATIC|LOCAL|LEGACY_ENV|INVALID)['\"]",
+      and not re.search(r"['\"](VENDED|STATIC|LOCAL|LEGACY_ENV|INVALID|DISABLED)['\"]",
                         credential_preview_code),
       "composables/credentialPreview.js 里出现了判据或档位字面量：预览会与列表页各算一遍，"
       "而两处算出来的档位一旦不同，用户会以为自己填错了")
@@ -2949,13 +2949,13 @@ check("表单预览只发请求，不自己推断档位（不读判据字段、�
 # 就说明有人开始在浏览器里重算一遍，而两份算法迟早不一致（漂移的表现是
 # 「界面说在签发、实际在转发」，只在出事那天被发现）。
 #
-# 注意与上面那条的区别：`utils/credentialSource.js` **必须**含五个档位取值
+# 注意与上面那条的区别：`utils/credentialSource.js` **必须**含六个档位取值
 # （它是翻译表，键就是 wire 上的 mode）；被禁止的是**判据**与**第二份判定**。
 auth_methods_js = read(os.path.join(CONSOLE_DIR, "src/utils/storageAuthMethods.js"))
 auth_methods_code = re.sub(r"/\*[\s\S]*?\*/", "", auth_methods_js)
 auth_methods_code = re.sub(r"//.*", "", auth_methods_code)
 check("方式表里不出现档位字面量（档位只由服务端判定）",
-      not re.search(r"['\"](VENDED|STATIC|LOCAL|LEGACY_ENV|INVALID)['\"]", auth_methods_code),
+      not re.search(r"['\"](VENDED|STATIC|LOCAL|LEGACY_ENV|INVALID|DISABLED)['\"]", auth_methods_code),
       "utils/storageAuthMethods.js 出现了档位取值：方式卡片开始自己报「来源」，"
       "而它与 CatalogCredentialSource 是两份判定")
 

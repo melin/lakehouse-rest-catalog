@@ -47,7 +47,11 @@ import tools.jackson.databind.json.JsonMapper;
  * 而每条用例都走一遍登录换令牌只会让「门禁开启时静态令牌可用」之外的断言变慢。
  */
 @SpringBootTest(properties = {
-        "lakehouse.rest.auth.tokens[0]=catalog-file-endpoint-test-token"})
+        "lakehouse.rest.auth.tokens[0]=catalog-file-endpoint-test-token",
+        "lakehouse.rest.auth.tokens[1]=warehouse-reader",
+        "lakehouse.rest.auth.token-principals.catalog-file-endpoint-test-token=root",
+        "lakehouse.rest.authorization.service-admins[0]=root",
+        "lakehouse.rest.auth.console.required=true"})
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
 class CatalogFileEndpointTests {
@@ -60,6 +64,8 @@ class CatalogFileEndpointTests {
 
     @Autowired
     private MockMvc mockMvc;
+    @Autowired
+    private io.github.melin.lakehouse.rest.config.RestServerProperties properties;
     @Autowired
     private CatalogService catalogService;
     @Autowired
@@ -99,6 +105,74 @@ class CatalogFileEndpointTests {
                     Files.deleteIfExists(path);
                 }
             }
+        }
+    }
+
+    @Test
+    void warehouseAccessIsCheckedBeforeListingOrDownloading() throws Exception {
+        assertTrue(getJson("/api/console/v1/meta", 200).at("/service/warehouseFilesAllowed").asBoolean());
+        var reader = "Bearer warehouse-reader";
+        var meta = mockMvc.perform(get("/api/console/v1/meta").header(HttpHeaders.AUTHORIZATION, reader))
+                .andReturn().getResponse();
+        assertEquals(200, meta.getStatus());
+        assertFalse(mapper.readTree(meta.getContentAsString()).at("/service/warehouseFilesAllowed").asBoolean(true));
+        for (String path : java.util.List.of(FILES, "/api/console/v1/catalogs/other/files")) {
+            for (String endpoint : java.util.List.of(path, path + "/download")) {
+                var request = get(endpoint).queryParam("path", "private");
+                assertEquals(401, mockMvc.perform(request).andReturn().getResponse().getStatus());
+                var denied = mockMvc.perform(request.header(HttpHeaders.AUTHORIZATION, reader))
+                        .andReturn().getResponse();
+                assertEquals(403, denied.getStatus());
+                assertFalse(denied.getContentAsString().contains("entries"));
+            }
+        }
+    }
+
+    @Test
+    void openConsoleDoesNotTreatDebugIdentityAsAdmin() throws Exception {
+        var auth = properties.getAuth();
+        boolean enabled = auth.isEnabled();
+        boolean required = auth.getConsole().isRequired();
+        try {
+            auth.setEnabled(false);
+            auth.getConsole().setRequired(false);
+            assertStatus(FILES, 403);
+            assertFalse(getJson("/api/console/v1/meta", 200).at("/service/warehouseFilesAllowed").asBoolean(true));
+        } finally {
+            auth.setEnabled(enabled);
+            auth.getConsole().setRequired(required);
+        }
+    }
+
+    @Test
+    void paginationChecksAdminAgainAndHonorsTheFeatureSwitch() throws Exception {
+        var dir = Files.createDirectories(databaseDirectory());
+        for (String name : java.util.List.of("part-a", "part-b", "other")) {
+            Files.writeString(dir.resolve(name), "x");
+        }
+        var first = Map.of("path", database + ".db", "prefix", "part-", "page", "1", "pageSize", "1");
+        var second = Map.of("path", database + ".db", "prefix", "part-", "page", "2", "pageSize", "1");
+        var page = getJsonWith(FILES, first, 200);
+        assertEquals(2, page.get("total").asInt());
+        assertEquals("part-a", page.at("/entries/0/name").asString());
+        assertEquals("part-b", getJsonWith(FILES, second, 200).at("/entries/0/name").asString());
+        var admins = properties.getAuthorization().getServiceAdmins();
+        try {
+            properties.getAuthorization().setServiceAdmins(java.util.List.of());
+            assertStatusWith(FILES, second, 403);
+            assertStatusWith(FILES + "/download", Map.of("path", database + ".db/part-b"), 403);
+        } finally {
+            properties.getAuthorization().setServiceAdmins(admins);
+        }
+        var browser = properties.getFileBrowser();
+        boolean enabled = browser.isEnabled();
+        try {
+            browser.setEnabled(false);
+            assertStatus(FILES, 501);
+            assertStatusWith(FILES + "/download", Map.of("path", database + ".db/part-b"), 501);
+            assertFalse(getJson("/api/console/v1/meta", 200).at("/service/warehouseFilesAllowed").asBoolean());
+        } finally {
+            browser.setEnabled(enabled);
         }
     }
 

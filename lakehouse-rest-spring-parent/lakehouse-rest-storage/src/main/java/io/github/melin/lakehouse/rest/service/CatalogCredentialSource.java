@@ -8,13 +8,14 @@ import io.github.melin.lakehouse.rest.dto.StorageDtos.GcpStorageConfigInfo;
 import io.github.melin.lakehouse.rest.dto.StorageDtos.HuaweiObsStorageConfigInfo;
 import io.github.melin.lakehouse.rest.dto.StorageDtos.StorageConfigInfo;
 import io.github.melin.lakehouse.rest.dto.StorageDtos.TencentCosStorageConfigInfo;
+import io.github.melin.lakehouse.rest.support.CredentialManagerType;
 import io.github.melin.lakehouse.rest.support.StorageConfigs;
 import io.github.melin.lakehouse.rest.support.VendedStorageCredential;
 
 /**
  * 一个 catalog 的凭据从哪来：**配置意图的判定，不签发、不调云**。
  *
- * <p>五档是一个维度，不是两个（v2 的 {@code serverReadable} + {@code engineCredential}
+ * <p>六档是一个维度，不是两个（v2 的 {@code serverReadable} + {@code engineCredential}
  * 两维已收敛）。理由很实在：控制台能给的只有一格标签，而两维组合出来的四种状态里
  * 有一种（「服务端能读、引擎拿不到」）根本不应该被建出来。
  *
@@ -43,7 +44,7 @@ import io.github.melin.lakehouse.rest.support.VendedStorageCredential;
  */
 public final class CatalogCredentialSource {
 
-    /** 凭据来源的五档。取值即协议字段，改名等于改接口，因此不要为了措辞好看去动它。 */
+    /** 凭据来源的六档。取值即协议字段，改名等于改接口，因此不要为了措辞好看去动它。 */
     public enum Mode {
 
         /** 服务端现签短期凭据：按表收窄、到期失效（能不能续期看方式）。 */
@@ -63,11 +64,14 @@ public final class CatalogCredentialSource {
         LEGACY_ENV,
 
         /** 配置自相矛盾：声明了身份却缺签名材料，取票会失败或静默退回别的档。 */
-        INVALID
+        INVALID,
+
+        /** 部署显式关闭下发，优先于目录配置。 */
+        DISABLED
     }
 
     /**
-     * @param mode   五档之一
+     * @param mode   六档之一
      * @param detail 一句话说明**这一档具体走的是哪条分支**，直接显示在界面上
      */
     public record Source(Mode mode, String detail) {
@@ -84,12 +88,15 @@ public final class CatalogCredentialSource {
      * 这也让控制台可以直接把列表接口的响应喂进来，不必再查一次库。
      *
      * @param storage    catalog 的 {@code storageConfigInfo}
-     * @param properties 服务端配置（只用其中的 provider 名单）
+     * @param properties 服务端配置（凭据管理器及签发配置）
      */
     public static Source of(StorageConfigInfo storage, RestServerProperties properties) {
+        if (CredentialManagerType.require(properties.getCredentialManager().getType()) == CredentialManagerType.NOOP) {
+            return new Source(Mode.DISABLED, "当前部署已关闭凭据下发（credential-manager.type=noop）");
+        }
         if (storage == null) {
             // 没有存储配置的 catalog 在老数据里存在（早于 storageConfigInfo 必填）。
-            // 取票会 500，界面直接说清楚，而不是显示一个看起来正常的五档之一。
+            // 取票会 500，界面直接说清楚，而不是显示一个看起来正常的六档之一。
             return new Source(Mode.INVALID, "没有存储配置：取票会 500，请先补全 storageConfigInfo");
         }
         return switch (storage.storageType()) {
@@ -129,8 +136,6 @@ public final class CatalogCredentialSource {
         boolean roleArn = !blank(s3.roleArn());
         boolean enabled = signsShortLived(properties);
         if (roleArn && !hasCredentials) {
-            // 新配置在这里会被 400 拦住（roleArn 必带一对只授 sts:AssumeRole 的钥匙）；
-            // 这一档留给存量，别让它显示成「在签发」
             return new Source(Mode.INVALID,
                     "填了 roleArn 但没有 accessKeyId / secretAccessKey：没有签名身份就去不了"
                             + " AssumeRole。新配置会被直接拒绝，存量请补上这对钥匙（或清空 roleArn）");
@@ -179,8 +184,7 @@ public final class CatalogCredentialSource {
                             + "服务端与引擎都只能用各自进程的身份");
         }
         if (storage instanceof AliyunOssStorageConfigInfo oss && !blank(oss.roleArn())) {
-            boolean enabled = properties.getCredential().getProviders()
-                    .contains(VendedStorageCredential.PROVIDER_OSS_STS);
+            boolean enabled = providerEnabled(properties, VendedStorageCredential.PROVIDER_OSS_STS);
             if (!hasCredentials) {
                 return new Source(Mode.INVALID,
                         "填了 roleArn 但没有 accessKeyId / secretAccessKey：阿里云的 STS"
@@ -213,8 +217,7 @@ public final class CatalogCredentialSource {
      * {@link Mode#LEGACY_ENV}——它们对用户的意思是同一件事：补一个服务主体。
      */
     private static Source azure(AzureStorageConfigInfo azure, RestServerProperties properties) {
-        boolean enabled = properties.getCredential().getProviders()
-                .contains(VendedStorageCredential.PROVIDER_AZURE_SAS);
+        boolean enabled = providerEnabled(properties, VendedStorageCredential.PROVIDER_AZURE_SAS);
         boolean hasPrincipal = StorageConfigs.hasCredentials(azure) && !blank(azure.tenantId());
         if (enabled && !hasPrincipal) {
             return new Source(Mode.INVALID,
@@ -241,8 +244,7 @@ public final class CatalogCredentialSource {
      * 那个服务账号有没有 {@code roles/iam.serviceAccountTokenCreator}。
      */
     private static Source gcs(GcpStorageConfigInfo gcs, RestServerProperties properties) {
-        boolean enabled = properties.getCredential().getProviders()
-                .contains(VendedStorageCredential.PROVIDER_GCS_DOWNSCOPE);
+        boolean enabled = providerEnabled(properties, VendedStorageCredential.PROVIDER_GCS_DOWNSCOPE);
         boolean hasAccount = StorageConfigs.hasCredentials(gcs);
         if (enabled && hasAccount) {
             return new Source(Mode.VENDED,
@@ -261,10 +263,31 @@ public final class CatalogCredentialSource {
                 : "没有 serviceAccountJson：服务端与引擎都只能用各自的身份");
     }
 
+    /** 新建要求目录签名密钥，存量 S3 角色则要与运行时的默认身份链开关保持一致。 */
+    public static Source ofStored(StorageConfigInfo storage, RestServerProperties properties) {
+        Source configured = of(storage, properties);
+        if (configured.mode() == Mode.INVALID && storage instanceof AwsStorageConfigInfo s3
+                && !blank(s3.roleArn()) && !StorageConfigs.hasCredentials(s3)) {
+            if (!signsShortLived(properties)) {
+                return new Source(Mode.LEGACY_ENV, "未启用 s3-token 且目录无密钥，使用环境身份");
+            }
+            if (!properties.getCredential().isRequireCatalogSigner()) {
+                return new Source(Mode.VENDED, "存量 S3 角色使用服务端环境身份申请短期凭据"
+                        + (Boolean.TRUE.equals(s3.noInlinePolicy()) ? "，权限范围由角色决定" : ""));
+            }
+        }
+        return configured;
+    }
+
+    private static boolean providerEnabled(RestServerProperties properties, String name) {
+        // 与 DefaultStorageCredentialManager.selectProviders 的名称规范化一致。
+        var providers = properties.getCredential().getProviders();
+        return providers != null && providers.stream().anyMatch(p -> p != null && name.equals(p.trim()));
+    }
+
     /** 本部署是否会去签短期凭据：只看 provider 名单，不看 catalog。 */
     private static boolean signsShortLived(RestServerProperties properties) {
-        return properties.getCredential().getProviders()
-                .contains(VendedStorageCredential.PROVIDER_S3_TOKEN);
+        return providerEnabled(properties, VendedStorageCredential.PROVIDER_S3_TOKEN);
     }
 
     private static boolean stsUnavailable(StorageConfigInfo storage) {

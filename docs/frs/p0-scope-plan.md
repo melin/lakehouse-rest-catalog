@@ -2,6 +2,10 @@
 
 基线 [e7356c1](https://github.com/melin/lakehouse-rest-catalog/commit/e7356c1)。[FRS 台账](../../FRS.md)中，P0 已通过 25/32。下列五项均为 1/2，第一场景保留通过，第二场景仍待确认。本计划不变更正式承诺。另两项 FRS-0075、0078 等待真实云资源，继续单独跟踪。
 
+## 当前进度
+
+[第一、二批已完成](p0-warehouse-credential-acceptance.md)，P0 已通过 27/32。尚待确认 0073、0169、0077。0096 的实际分页入口在 CatalogDetailView，CatalogStoragePanel 用于存储统计。下表保留原估算。
+
 ## 执行顺序
 
 | 批次 | 需求 | 建议交付 | 估算人日 |

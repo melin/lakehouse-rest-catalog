@@ -52,6 +52,8 @@ public final class ConsoleDtos {
             boolean authEnabled,
             /** {@code lakehouse.rest.authorization.enabled} */
             boolean authorizationEnabled,
+            /** 当前登录主体可使用仓库文件浏览。 */
+            boolean warehouseFilesAllowed,
             /** {@code lakehouse.rest.credential-manager.type} */
             String credentialManagerType,
             /** {@code lakehouse.rest.file-io.type} */
@@ -478,11 +480,11 @@ public final class ConsoleDtos {
          *
          * @param catalog catalog 名（即 prefix）
          * @param mode    {@code VENDED} / {@code STATIC} / {@code LOCAL} / {@code LEGACY_ENV} /
-         *                {@code INVALID}，
+         *                {@code INVALID} / {@code DISABLED}，
          *                与 {@code CatalogCredentialSource.Mode} 一一对应；
          *                取字符串而不是枚举，是为了让「前端不认识的新取值」降级成一行文字，
                  *                而不是整个响应反序列化失败
-         * @param detail  走的是哪条分支（catalog 静态凭据 / 具名存储 / 服务端默认 / 环境链…），
+         * @param detail  走的是哪条分支（目录密钥 / 临时签发 / 环境回退等），
          *                直接显示在界面上
          */
         public record Entry(String catalog, String mode, String detail) {
@@ -498,12 +500,10 @@ public final class ConsoleDtos {
      * 分成两个端点而不是给批量那个加一个「草稿」参数，是因为两者的生命周期与可见性规则
      * 完全不同——草稿还没有 catalog 可言，无从谈「这个主体能不能看见它」。
      *
-     * <p>为什么值得一个端点：{@code roleArn} 填了、但本部署没启用 {@code s3-token} 时，
-     * 结果与「什么都没填」一模一样（都退回环境凭据链）。这件事在保存前不可能从字段上看出来，
-     * 保存后要回到列表页才看得见，而那时用户已经在另一步上了。
+     * <p>草稿按新配置约束判断，列表还会考虑已有角色的兼容规则。
      *
      * @param mode   {@code VENDED} / {@code STATIC} / {@code LOCAL} / {@code LEGACY_ENV} /
-     *               {@code INVALID}，
+     *               {@code INVALID} / {@code DISABLED}，
      *               与 {@code CatalogCredentialSource.Mode} 一一对应；同样用字符串，
      *               理由同 {@link CatalogCredentialSources.Entry}
      * @param detail 走的是哪条分支，直接显示在表单里

@@ -386,7 +386,7 @@ baseline 就推到新值，按钮回到「与服务端一致」。
 `EXTENSION_ENDPOINTS` 白名单里并写明了理由：
 
 ```
-GET /api/console/v1/catalogs/{catalogName}/files?path=<相对仓库根>&prefix=<名称前缀>
+GET /api/console/v1/catalogs/{catalogName}/files?path=<相对仓库根>&prefix=<名称前缀>&page=1&pageSize=20
 ```
 
 `path` 省略或为空时列仓库根；`prefix` 省略或为空时不过滤。响应：
@@ -515,10 +515,11 @@ GET /api/console/v1/catalogs/{catalogName}/files?path=<相对仓库根>&prefix=<
 服务端写 schema 与快照，`purge-on-drop` 决定删表时清不清目录。从控制台手工改文件
 会让「库里说的」与「盘上写的」对不上——而那正是这个页面要帮人**发现**的问题。
 
-授权面与 `/api/console/v1/**` 的其余端点一致：只过认证拦截器，不做细粒度判定。
-刻意如此——控制台用户是拿管理凭据进来的运维者，而细粒度判定要回答
-「这个主体能不能看这个 catalog 的物理目录」，那需要把 catalog 级权限语义
-延伸到文件系统层，本工程没有这个模型。部署不希望开放它时用配置整体关掉（见 §7）。
+仓库文件列表和单文件下载要求登录并列入 `lakehouse.rest.authorization.service-admins`。
+目录授权、表 SELECT 或调试主体名均不赋予仓库物理文件访问权。若整体认证和控制台登录都关闭，仓库浏览不可用。
+控制台按 `/api/console/v1/meta` 中的 `service.warehouseFilesAllowed` 显示入口。
+服务端在查询目录前对每页和下载请求判权，要求登录时匿名请求返回 401，权限不足返回 403。
+管理员仍受文件浏览开关、路径边界和下载保护约束。Iceberg、Lance 的仓库文件页沿用同一限制。
 
 ---
 
