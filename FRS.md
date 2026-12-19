@@ -133,6 +133,7 @@
 | FRS-0124 | data-quality | [逐规则统计与质量结论](openspec/specs/data-quality/spec.md#requirement-逐规则统计与质量结论) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0124) |
 | FRS-0125 | data-quality | [批量写入与响应丢失](openspec/specs/data-quality/spec.md#requirement-批量写入与响应丢失) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0125) |
 | FRS-0126 | data-quality | [巡检派发与控制台](openspec/specs/data-quality/spec.md#requirement-巡检派发与控制台) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0126) |
+| FRS-0127 | data-quality | [扩展规则维度](openspec/specs/data-quality/spec.md#requirement-扩展规则维度) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0127) |
 | FRS-0128 | data-quality | [流式幂等与自动对账](openspec/specs/data-quality/spec.md#requirement-流式幂等与自动对账) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0128) |
 | FRS-0129 | data-quality | [质量告警](openspec/specs/data-quality/spec.md#requirement-质量告警) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0129) |
 | FRS-0130 | execution-cluster | [集群类型与探活](openspec/specs/execution-cluster/spec.md#requirement-集群类型与探活) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0130) |
@@ -173,7 +174,6 @@
 | FRS-0061 | generic-table | [通用表引擎与控制台](docs/generic-table-design.md) · 按格式声明 Spark 操作和页面入口，验证注销、审计与数据保留 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0061) | 待规划 | 0/0 | — |
 | FRS-0106 | data-policy | [属性驱动策略分发](docs/row-filter-column-mask-design.md) · 定义主体与资产属性匹配、冲突和解释能力，区别于已有标签脱敏 · [P2 第2批](docs/frs/backlog-review-plan.md#frs-0106) | 待规划 | 0/0 | — |
 | FRS-0119 | lineage | [Flink 血缘采集](docs/lineage-design.md) · 明确定义支持的语句、字段映射和降级边界 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0119) | 待规划 | 0/0 | — |
-| FRS-0127 | data-quality | [扩展规则维度](docs/data-quality-design.md) · 明确一致性、准确性等规则的基准数据和无法判定条件 · [P2 第2批](docs/frs/backlog-review-plan.md#frs-0127) | 待规划 | 0/0 | — |
 | FRS-0144 | semantic-layer | [模型和指标定义](docs/semantic-layer-design.md) · 校验指标、维度、实体、关系、粒度和同名冲突 · [P3 第3批](docs/frs/backlog-review-plan.md#frs-0144) | 待规划 | 0/0 | — |
 | FRS-0145 | semantic-layer | [引用完整性与版本](docs/semantic-layer-design.md) · 检查表列引用、描述变化、依赖失效和并发修订 · [P3 第3批](docs/frs/backlog-review-plan.md#frs-0145) | 待规划 | 0/0 | — |
 | FRS-0146 | semantic-layer | [发现与上下文包](docs/semantic-layer-design.md) · 按当前权限提供模型检索与上下文，过滤隐藏列，禁止把描述视作指令 · [P3 第3批](docs/frs/backlog-review-plan.md#frs-0146) | 待规划 | 0/0 | — |

@@ -14,6 +14,20 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class QualityRuleContractTests {
+    @Test void freezesReference() {
+        var schema = new PolicyExpressions.SchemaView(Set.of("k", "v"),
+                Map.of("k", PolicyExpressions.STRING, "v", PolicyExpressions.INTEGER), Set.of());
+        var pair = new HashMap<String, Object>(Map.of("key", "a", "value", 10));
+        var spec = new HashMap<String, Object>(Map.of("keyColumn", "k", "tolerance", 1, "entries", List.of(pair)));
+        assertThrows(ApiException.class, () -> QualityRuleContract.predicate(Dimension.ACCURACY, "v", spec, schema));
+        spec.put("version", "2026");
+        var frozen = QualityRuleContract.predicate(Dimension.ACCURACY, "v", spec, schema);
+        pair.put("value", 11);
+        assertEquals(Map.of("a", 10L), frozen.get("dictionary"));
+        spec.put("entries", List.of(pair, pair));
+        assertThrows(ApiException.class, () -> QualityRuleContract.predicate(Dimension.ACCURACY, "v", spec, schema));
+    }
+
     @Test
     void excludesSkippedRowsButCountsUnknownAgainstTheEvaluatedDenominator() {
         var mixed = new RuleCounts(2, 1, 1, 3);

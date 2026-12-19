@@ -19,6 +19,21 @@ class QualityEnhancedTests {
     assertTrue(QualityBatch.profile(batch.limit(0), plan).at("/sample/coverage").isMissingNode)
   }
 
+  @Test def frozenComparison(): Unit = {
+    val data = session.sql("SELECT * FROM VALUES ('a',9,10), ('b',8,10), ('z',NULL,NULL), ('z',1,NULL) AS t(k,v,w)")
+    val plan = json.readTree("""{"status":"QUEUED","rules":[
+      {"ruleId":"a","version":1,"definition":{"action":"FLAG","dimension":"CONSISTENCY","column":"v",
+        "predicate":{"otherColumn":"w","tolerance":1}}},
+      {"ruleId":"b","version":1,"definition":{"action":"FLAG","dimension":"ACCURACY","column":"v",
+        "predicate":{"keyColumn":"k","version":"v1","dictionary":{"a":10,"b":10},"tolerance":1}}}]}""")
+    val report = QualityBatch.evaluate(data, plan)(rows => { assertEquals(4L, rows.count()); "ok" })
+    for (i <- 0 to 1) {
+      val counts = report.at(s"/rules/$i/counts")
+      assertEquals(List(1, 1, 2), List("passed", "failed", "unknown").map(k => counts.get(k).asInt()))
+    }
+    assertEquals(0L, QualityBatch.profile(data.limit(0), plan).at("/batch/inputRows").asLong(-1))
+  }
+
   private def batch = session.sql("""
     SELECT * FROM VALUES
       (1, TIMESTAMP '2026-01-01 00:00:00Z'),

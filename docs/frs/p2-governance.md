@@ -31,3 +31,17 @@ ledger 目录必须跨执行器持久共享并支持排他建文件。Sink 必�
 XXHASH64_V1 按种子与行 JSON 排序，并以行 JSON 打破哈希平局。需要全量计数和排序，适用于同一 schema、相同序列化设置下的固定输入。返回总体、样本量、覆盖率、种子与算法。空表和未知总体不推算覆盖率。采样统计描述样本，不能证明全表唯一性。
 
 开启 evidence 后，`GET .../runs/{id}/samples` 最多返回 20 个失败规则数，不提供行标识、原始值或字段内容。申请及读取校验显式服务管理员和 SELECT，受保护表拒绝。仅在收到结果的副本内存保存最多 100 次运行，5 分钟后不可读，每分钟清理，重启、淘汰和其他副本可能返回 404。重复结果不会延长留存。
+
+发布规则时在原请求增加 dimension、column、expression，以下为片段。整数比较使用绝对差，含容差边界。两种规则仅支持 FLAG，UNKNOWN 计入已评估分母。字典为规则元数据，最多 100 个唯一字符串键，只允许使用可向规则读者公开的参照值。
+
+```json
+[
+  {"dimension":"CONSISTENCY","column":"paid_cents","action":"FLAG",
+   "expression":{"otherColumn":"due_cents","tolerance":1}},
+  {"dimension":"ACCURACY","column":"tax_bps","action":"FLAG",
+   "expression":{"keyColumn":"region","version":"rates-v1","tolerance":0,
+                 "entries":[{"key":"A","value":500}]}}
+]
+```
+
+缺失版本、空字典或重复键拒绝发布。空值、字典未命中计 UNKNOWN，损坏的参照导致执行错误。参照更新须发布新版本，旧运行按冻结字典计算。

@@ -1409,6 +1409,15 @@ FRS-0125 通过
 
 FRS-0126 通过
 
+## FRS-0127
+
+[data-quality · 扩展规则维度](../../openspec/specs/data-quality/spec.md#requirement-扩展规则维度) · [第二批复验说明](p2-governance.md) · [原始范围](backlog-review-plan.md#frs-0127)
+
+- 场景验收 FRS-0127 · 发布冻结与重复键 · 通过 · 验证版本、唯一键和引用快照不可变。 [QualityRuleContractTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/QualityRuleContractTests.java) `freezesReference`
+- 场景验收 FRS-0127 · 整数容差和未知参照 · 通过 · 两个维度各通过 1、失败 1、未知 2，写入 4 行。 [QualityEnhancedTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/QualityEnhancedTests.scala) `frozenComparison`
+
+FRS-0127 通过
+
 ## FRS-0128
 
 [data-quality · 流式幂等与自动对账](../../openspec/specs/data-quality/spec.md#requirement-流式幂等与自动对账) · [第二批复验说明](p2-governance.md) · [原始范围](backlog-review-plan.md#frs-0128)

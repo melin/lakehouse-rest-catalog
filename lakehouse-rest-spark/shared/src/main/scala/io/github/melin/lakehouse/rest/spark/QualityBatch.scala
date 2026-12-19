@@ -84,6 +84,21 @@ object QualityBatch {
     val name = definition.path("column").asText()
     val value = attribute(name)
     definition.path("dimension").asText() match {
+      case "CONSISTENCY" | "ACCURACY" =>
+        require(definition.path("action").asText() == "FLAG")
+        val spec = definition.path("predicate")
+        require(spec.path("tolerance").isIntegralNumber && spec.path("tolerance").asLong() >= 0)
+        val expected = if (definition.path("dimension").asText() == "CONSISTENCY") {
+          attribute(spec.path("otherColumn").asText())
+        } else {
+          val entries = spec.path("dictionary").fields().asScala.toVector
+          require(entries.nonEmpty && entries.size <= 100 && entries.forall(_.getValue.isIntegralNumber)
+            && spec.path("version").asText("").trim.nonEmpty, "Reference unavailable")
+          val dictionary = map_from_arrays(array(entries.map(e => lit(e.getKey)): _*),
+            array(entries.map(e => lit(e.getValue.asLong())): _*))
+          element_at(dictionary, attribute(spec.path("keyColumn").asText()))
+        }
+        abs(value.cast("decimal(20,0)") - expected.cast("decimal(20,0)")) <= lit(spec.path("tolerance").asLong())
       case "UNIQUENESS" =>
         require(input.columns.contains(name), "Missing uniqueness key")
         // 整组重复键均违规，不依赖分区内的行顺序。空键单列为 UNKNOWN。

@@ -124,6 +124,10 @@ public class QualityRuleController {
             throw ApiException.badRequest("Quality rule action and severity are required");
         }
         Long age = request.maxAgeSeconds();
+        if ((request.dimension() == Dimension.CONSISTENCY || request.dimension() == Dimension.ACCURACY)
+                && request.action() != Action.FLAG) {
+            throw ApiException.badRequest("Reference comparisons support FLAG only");
+        }
         if (request.dimension() == Dimension.TIMELINESS
                 ? age == null || age <= 0 || age > 315360000L : age != null) {
             throw ApiException.badRequest("Only TIMELINESS requires maxAgeSeconds between 1 and 315360000");

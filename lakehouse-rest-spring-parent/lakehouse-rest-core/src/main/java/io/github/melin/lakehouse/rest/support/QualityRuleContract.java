@@ -7,17 +7,66 @@ import java.util.Map;
 /** 质量规则的发布校验与逐规则统计契约。 */
 public final class QualityRuleContract {
 
-    public enum Dimension { COMPLETENESS, VALIDITY, UNIQUENESS, TIMELINESS }
+    public enum Dimension { COMPLETENESS, VALIDITY, UNIQUENESS, TIMELINESS, CONSISTENCY, ACCURACY }
     public enum Action { FLAG, DROP, FAIL, QUARANTINE }
     public enum Verdict { PASS, FAIL, NO_DATA }
 
     private QualityRuleContract() {
     }
 
+    private static long integer(Object raw) {
+        if (raw instanceof Integer || raw instanceof Long) return ((Number) raw).longValue();
+        throw ApiException.badRequest("Expected a signed integer");
+    }
+
+    private static Map<String, Object> comparison(Dimension dimension, String column, Object expression,
+                                                   PolicyExpressions.SchemaView schema) {
+        if (!(expression instanceof Map<?, ?> spec) || column == null
+                || !PolicyExpressions.INTEGER.equals(schema.types().get(column))) {
+            throw ApiException.badRequest("Comparison requires an integer column and reference");
+        }
+        long tolerance = integer(spec.get("tolerance"));
+        if (tolerance < 0) throw ApiException.badRequest("Negative tolerance");
+        var result = new java.util.LinkedHashMap<String, Object>();
+        result.put("op", "compare_reference");
+        result.put("tolerance", tolerance);
+        result.put("nullPolicy", "UNKNOWN");
+        result.put("denominator", "EVALUATED");
+        if (dimension == Dimension.CONSISTENCY) {
+            if (spec.size() != 2 || !(spec.get("otherColumn") instanceof String other)
+                    || other.equals(column) || !PolicyExpressions.INTEGER.equals(schema.types().get(other))) {
+                throw ApiException.badRequest("Expected a different integer column");
+            }
+            result.put("otherColumn", other);
+        } else {
+            if (spec.size() != 4 || !(spec.get("keyColumn") instanceof String key)
+                    || !PolicyExpressions.STRING.equals(schema.types().get(key))
+                    || !(spec.get("version") instanceof String version) || version.isBlank() || version.length() > 128
+                    || !(spec.get("entries") instanceof List<?> entries) || entries.isEmpty() || entries.size() > 100) {
+                throw ApiException.badRequest("A bounded versioned reference with a string key is required");
+            }
+            var dictionary = new java.util.TreeMap<String, Long>();
+            for (Object item : entries) {
+                if (!(item instanceof Map<?, ?> pair) || pair.size() != 2
+                        || !(pair.get("key") instanceof String id) || id.isBlank() || id.length() > 128
+                        || dictionary.putIfAbsent(id, integer(pair.get("value"))) != null) {
+                    throw ApiException.badRequest("Invalid or duplicate reference key");
+                }
+            }
+            result.put("version", version);
+            result.put("keyColumn", key);
+            result.put("dictionary", Map.copyOf(dictionary));
+        }
+        return Map.copyOf(result);
+    }
+
     public static Map<String, Object> predicate(Dimension dimension, String column, Object expression,
                                                 PolicyExpressions.SchemaView schema) {
         if (dimension == null) {
             throw ApiException.badRequest("Quality rule dimension is required");
+        }
+        if (dimension == Dimension.CONSISTENCY || dimension == Dimension.ACCURACY) {
+            return comparison(dimension, column, expression, schema);
         }
         if (dimension == Dimension.UNIQUENESS || dimension == Dimension.TIMELINESS) {
             if (column == null || column.isBlank() || expression != null || !schema.columns().contains(column)
@@ -112,6 +161,7 @@ public final class QualityRuleContract {
         boolean drop = false;
         for (Rule rule : rules) {
             if (rule.action() == Action.FAIL || rule.action() == Action.QUARANTINE
+                    || "compare_reference".equals(rule.predicate().get("op"))
                     || "unique_in_batch".equals(rule.predicate().get("op"))
                     || "within_window".equals(rule.predicate().get("op"))) {
                 throw ApiException.badRequest("This rule requires batch evaluation");
