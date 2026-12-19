@@ -206,6 +206,20 @@
 - **WHEN** 本地接收方已收到消息但未及时响应
 - **THEN** 本次确认回滚，重新领取时使用相同的幂等键，收到成功响应后确认。
 
+### Requirement: 流式幂等与自动对账
+
+受管 Spark 微批 SHALL 按管道、检查点世代、目标 ID 和批号固定运行，校验偏移及隔离目标，仅凭匹配的持久提交回执自动对账。
+
+#### Scenario: 故障恢复与偏移冲突
+
+- **WHEN** 同一检查点写前失败、隔离及主表分别提交后丢失响应并重启
+- **THEN** 按目标回执恢复，主表及隔离各新增一次提交，统计保持一致，变更偏移拒绝。
+
+#### Scenario: 缺少凭证停止重试
+
+- **WHEN** 写入结果未知且没有可核验的回执
+- **THEN** 禁止自动重写或推进检查点，保留人工对账。
+
 ## 依据
 
 - [第四批数据质量与写入恢复验收](../../../docs/frs/p1-quality-acceptance.md)
@@ -219,3 +233,4 @@
 - [qualityInput.test.mjs](../../../lakehouse-rest-console/tools/governance-tests/qualityInput.test.mjs)
 - [QualityProfileScheduler.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityProfileScheduler.java)
 - [P2 第一批复验记录](../../../docs/frs/p2-preview-monitoring.md)
+- [P2 第二批复验记录](../../../docs/frs/p2-governance.md)

@@ -26,6 +26,47 @@ class QualityEnhancedTests {
        |{"ruleId":"c","version":1,"definition":{"dimension":"UNIQUENESS","column":"id","action":"FAIL","minPassRate":$rate}}
        |]}""".stripMargin)
 
+  @Test def checkpointAndMissingReceipt(): Unit = {
+    val dir = java.nio.file.Files.createTempDirectory("quality-replay")
+    val source = dir.resolve("input")
+    session.range(3).write.parquet(source.toString)
+    val checkpoint = dir.resolve("checkpoint")
+    val keys = new java.util.concurrent.CopyOnWriteArrayList[String]()
+    def start(): Unit = {
+      val stream = session.readStream.schema(session.range(3).schema).parquet(source.toString)
+      val query = stream.writeStream.option("checkpointLocation", checkpoint.toString)
+        .trigger(org.apache.spark.sql.streaming.Trigger.AvailableNow())
+        .foreachBatch { (frame: org.apache.spark.sql.DataFrame, number: Long) =>
+          val offsets = java.nio.file.Files.readString(checkpoint.resolve("offsets").resolve(number.toString))
+          val b = QualityStream.Batch("orders", "epoch", "target", number, offsets)
+          assertEquals(3L, frame.count())
+          keys.add(b.id)
+          ()
+        }.start()
+      assertTrue(query.awaitTermination(60000))
+    }
+    start()
+    start()
+    assertEquals(1, keys.size())
+    val request = json.readTree("""{"status":"QUEUED","rules":[]}""")
+    var writes = 0
+    val sink = new QualityStream.Sink {
+      def targetId = "target"
+      def receipt(key: String) = None
+      def append(key: String, rows: org.apache.spark.sql.DataFrame): Unit = {
+        writes += 1
+        throw new java.io.IOException("no receipt")
+      }
+    }
+    def attempt() = QualityStream.execute(batch, request, dir, "only", "bad", sink, None, result => {
+      request.asInstanceOf[com.fasterxml.jackson.databind.node.ObjectNode].set[JsonNode]("result", result)
+      request
+    })
+    assertThrows(classOf[IllegalArgumentException], () => attempt())
+    assertThrows(classOf[IllegalStateException], () => attempt())
+    assertEquals(1, writes)
+  }
+
   @Test def overlappingFlagAndDropCountOneViolation(): Unit = {
     val request = json.readTree(
       """{"runId":"overlap","status":"QUEUED","rules":[

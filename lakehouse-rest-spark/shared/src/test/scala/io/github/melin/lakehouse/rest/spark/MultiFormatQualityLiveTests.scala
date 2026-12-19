@@ -284,5 +284,73 @@ class MultiFormatQualityLiveTests {
       assertEquals(newer, receipt(target))
       assertEquals(qRef, receipt(quarantine))
     } finally worker.close()
+
+    // 独占测试表。先固化写入回执，再模拟写端响应丢失。没有回执时绝不用最新版本猜测。
+    val ledger = java.nio.file.Files.createTempDirectory("quality-stream")
+    class TestSink(val targetId: String, table: String) extends QualityStream.Sink {
+      override def receipt(key: String): Option[String] = {
+        val proof = ledger.resolve(key + ".ref")
+        if (java.nio.file.Files.exists(proof)) Some(java.nio.file.Files.readString(proof)) else None
+      }
+      override def append(key: String, frame: org.apache.spark.sql.DataFrame): Unit = {
+        frame.writeTo(table).append()
+        java.nio.file.Files.writeString(ledger.resolve(key + ".ref"), prefix + version(table),
+          java.nio.file.StandardOpenOption.CREATE_NEW)
+        throw new java.io.IOException("lost acknowledgement")
+      }
+    }
+    // 以实表固定输入生成单个文件微批。相同检查点的失败批次必须从同一偏移继续。
+    val landing = ledger.resolve("landing")
+    val checkpoint = ledger.resolve("checkpoint")
+    val streamTime = new java.sql.Timestamp(System.currentTimeMillis())
+    input.withColumn("ts", org.apache.spark.sql.functions.lit(streamTime)).coalesce(1)
+      .write.parquet(landing.toString)
+    val staged = spark.read.parquet(landing.toString)
+    val streamToken = UUID.randomUUID().toString
+    def replay(b: QualityStream.Batch, frame: org.apache.spark.sql.DataFrame = staged) =
+      QualityStream.process(frame, b, ledger, client, streamToken,
+        new TestSink(tableId, target), Some(new TestSink(quarantine, quarantine)))
+    def microBatch() = QualityStream.Batch("orders", db, tableId, 0L,
+      frozen + ":" + java.nio.file.Files.readString(checkpoint.resolve("offsets/0")))
+    def start(missingColumn: Boolean): Unit = {
+      val query = spark.readStream.schema(staged.schema).parquet(landing.toString).writeStream
+        .option("checkpointLocation", checkpoint.toString)
+        .trigger(org.apache.spark.sql.streaming.Trigger.AvailableNow())
+        .foreachBatch { (frame: org.apache.spark.sql.DataFrame, number: Long) =>
+          assertEquals(0L, number)
+          replay(microBatch(), if (missingColumn) frame.drop("ts") else frame)
+          ()
+        }.start()
+      try assertTrue(query.awaitTermination(90000))
+      finally if (query.isActive) query.stop()
+    }
+    def expectStop(missingColumn: Boolean): Unit = {
+      assertThrows(classOf[org.apache.spark.sql.streaming.StreamingQueryException], () => start(missingColumn))
+      assertFalse(java.nio.file.Files.exists(checkpoint.resolve("commits/0")))
+    }
+    expectStop(missingColumn = true)
+    val batch = microBatch()
+    assertEquals("QUEUED", client.load(batch.id).path("status").asText())
+    checkCommits(2, 1)
+    expectStop(missingColumn = false)
+    assertEquals("UNKNOWN", client.load(batch.id).at("/result/quarantine/commit").asText())
+    checkCommits(2, 2)
+    expectStop(missingColumn = false)
+    assertEquals("UNKNOWN", client.load(batch.id).at("/result/commit").asText())
+    checkCommits(3, 2)
+    start(missingColumn = false)
+    assertTrue(java.nio.file.Files.exists(checkpoint.resolve("commits/0")))
+    val recovered = client.load(batch.id)
+    assertEquals("COMMITTED", recovered.at("/result/commit").asText())
+    assertEquals("COMMITTED", recovered.at("/result/quarantine/commit").asText())
+    assertEquals(4, recovered.at("/result/rules").size())
+    assertEquals(6L, recovered.at("/result/batch/inputRows").asLong())
+    assertEquals(recovered, replay(batch))
+    assertThrows(classOf[IllegalArgumentException], () => replay(batch.copy(offsets = frozen + "-different")))
+    assertEquals(6L, spark.table(quarantine).count())
+    assertEquals(3L + 6L - recovered.at("/result/batch/droppedRows").asLong() - 3L, spark.table(target).count())
+    checkCommits(3, 2)
+    println(s"FRS-0128 $catalog batch=${batch.id} main=${receipt(target)} isolation=${receipt(quarantine)}")
+
   }
 }

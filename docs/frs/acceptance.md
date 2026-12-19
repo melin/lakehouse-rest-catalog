@@ -1409,6 +1409,15 @@ FRS-0125 通过
 
 FRS-0126 通过
 
+## FRS-0128
+
+[data-quality · 流式幂等与自动对账](../../openspec/specs/data-quality/spec.md#requirement-流式幂等与自动对账) · [第二批复验说明](p2-governance.md) · [原始范围](backlog-review-plan.md#frs-0128)
+
+- 场景验收 FRS-0128 · 故障恢复与偏移冲突 · 通过 · 双版本三格式使用独占测试表和持久回执适配器，核对检查点、提交数、行数和运行详情。 [MultiFormatQualityLiveTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/MultiFormatQualityLiveTests.scala) `paimon、iceberg、lance`
+- 场景验收 FRS-0128 · 缺少凭证停止重试 · 通过 · 首次尝试后无凭证，重试未增加写入。 [QualityEnhancedTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/QualityEnhancedTests.scala) `checkpointAndMissingReceipt`
+
+FRS-0128 通过
+
 ## FRS-0129
 
 [data-quality · 质量告警](../../openspec/specs/data-quality/spec.md#requirement-质量告警) · [第一批复验说明](p2-preview-monitoring.md) · [原始范围](backlog-review-plan.md#frs-0129)
