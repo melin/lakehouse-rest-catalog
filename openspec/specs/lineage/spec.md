@@ -108,6 +108,20 @@
 - **WHEN** 按表翻页后清理过期运行
 - **THEN** 精确匹配表名，过期运行被清理，累计关系保留。
 
+### Requirement: 视图原始引用
+
+系统 SHALL 从 Spark 分析计划记录可识别的视图与底表，按运行保存，保持原有物理表边和列边语义。
+
+#### Scenario: 嵌套视图与同名 CTE
+
+- **WHEN** 临时视图嵌套持久视图并自连接，或同名 CTE 遮蔽临时视图
+- **THEN** 区分直接和嵌套引用，相同引用去重，直接读表或同名 CTE 不产生虚构视图。
+
+#### Scenario: 运行视图可见性
+
+- **WHEN** 普通读者读取含临时视图、不可见底表和可见持久视图的历史运行
+- **THEN** 仅返回可验权的持久视图和底表白名单字段，隐藏未授权资产及任意附加属性。
+
 ## 依据
 
 - [第三批真实表读写与血缘验收](../../../docs/frs/p1-warehouse-acceptance.md#frs-0113)
@@ -118,3 +132,4 @@
 - [LineageRefsTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/support/LineageRefsTests.java)
 - [LineageReporterTests.scala](../../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/lineage/LineageReporterTests.scala)
 - [LineageReporter.java](../../../lakehouse-rest-spark/lakehouse-rest-spark-common/src/main/java/io/github/melin/lakehouse/rest/spark/lineage/LineageReporter.java)
+- [P2 第二批复验记录](../../../docs/frs/p2-governance.md)

@@ -1,5 +1,7 @@
 # Spark SQL 血缘设计：从「执行过的 INSERT」里抽出表级与列级依赖
 
+> 当前运行详情通过 `lineage.views` 提供视图引用。下文的 AS_WRITTEN 图边仍为设计项，见[提取边界](architecture/lineage.md)。
+
 > 现行规范与回归测试见 [表与列血缘](../openspec/specs/lineage/spec.md)。
 
 Spark 3.5 与 4.1 共用计划抽取逻辑。服务端接收运行并维护累计血缘。运行详情按本次快照读取列边。V8 之前缺少快照的记录返回 `LEGACY_UNAVAILABLE`，不能用累计边补齐。引擎对比见 §3，运行接口与控制台分别见 §8、§9。

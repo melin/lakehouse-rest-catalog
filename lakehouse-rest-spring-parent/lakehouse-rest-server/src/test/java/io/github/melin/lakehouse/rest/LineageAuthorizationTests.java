@@ -67,6 +67,10 @@ class LineageAuthorizationTests {
                 "targets":[{"table":"paimon.dw.visible","columns":[{"targetColumn":"id","kind":"DIRECT",
                 "sources":[{"table":"paimon.dw.private_table","column":"x"}]}]},
                 {"table":"paimon.dw.private_target"}],
+                "attributes":{"lineage.views":[
+                  {"kind":"TEMPORARY","ref":"private_local","bases":["paimon.dw.visible"]},
+                  {"kind":"PERSISTENT","ref":"paimon.dw.visible","bases":["paimon.dw.private_table"]},
+                  {"kind":"PERSISTENT","ref":"paimon.dw.visible","bases":["paimon.dw.visible"],"raw":"private_text"}]},
                 "sources":[{"table":"paimon.dw.private_table","kind":"TABLE"}]}]}
                 """);
         assertEquals(200, result.getResponse().getStatus(), result.getResponse().getContentAsString());
@@ -76,6 +80,10 @@ class LineageAuthorizationTests {
                 "/runs?ref=paimon.dw.visible", "/runs/private-edge")) {
             String json = read(200, path);
             org.junit.jupiter.api.Assertions.assertFalse(json.contains("private_"), json);
+            if (path.equals("/runs/private-edge")) {
+                assertEquals(1, io.github.melin.lakehouse.rest.support.Json.readTree(json)
+                        .path("attributes").path("lineage.views").size());
+            }
             if (path.startsWith("/tables")) {
                 var budget = io.github.melin.lakehouse.rest.support.Json.readTree(json).get("budget");
                 assertEquals(0, budget.get("upstream").asInt());

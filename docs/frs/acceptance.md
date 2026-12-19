@@ -1322,6 +1322,15 @@ FRS-0116 通过
 
 FRS-0117 通过
 
+## FRS-0118
+
+[lineage · 视图原始引用](../../openspec/specs/lineage/spec.md#requirement-视图原始引用) · [第二批复验说明](p2-governance.md) · [原始范围](backlog-review-plan.md#frs-0118)
+
+- 场景验收 FRS-0118 · 嵌套视图与同名 CTE · 通过 · 双版本核对视图身份、底表去重和列来源。 [LineageExtractorTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/lineage/LineageExtractorTests.scala) `viewsKeepOriginalIdentityWithoutAddingPhysicalEdges`
+- 场景验收 FRS-0118 · 运行视图可见性 · 通过 · 核对图预算、历史运行及视图过滤。 [LineageAuthorizationTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/LineageAuthorizationTests.java) `unreadableTablesNeverEnterGraphsBudgetsOrRunDetails`
+
+FRS-0118 通过
+
 ## FRS-0120
 
 [preview · 列投影和历史快照](../../openspec/specs/preview/spec.md#requirement-列投影和历史快照) · [第一批复验说明](p2-preview-monitoring.md) · [原始范围](backlog-review-plan.md#frs-0120)

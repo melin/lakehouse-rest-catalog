@@ -267,6 +267,26 @@ class LineageExtractorTests {
       "临时视图不该作为节点出现，只留底表")
   }
 
+  @Test
+  def viewsKeepOriginalIdentityWithoutAddingPhysicalEdges(): Unit = {
+    execute("CREATE OR REPLACE VIEW lineage_db.saved_v AS SELECT a, b FROM lineage_db.s")
+    execute("CREATE OR REPLACE TEMP VIEW outer_v AS SELECT * FROM lineage_db.saved_v")
+    val run = extract("INSERT INTO lineage_db.t2 (x,y) SELECT l.a,r.b FROM outer_v l JOIN outer_v r ON l.a=r.a")
+    val views = run.attributes.get("lineage.views")
+      .asInstanceOf[java.util.List[java.util.Map[String, Object]]].asScala
+    assertEquals(2, views.size)
+    assertTrue(views.exists(v => v.get("kind") == "TEMPORARY" && v.get("ref") == "outer_v" &&
+      v.get("origin") == "DIRECT"))
+    assertTrue(views.exists(v => v.get("ref") == "spark_catalog.lineage_db.saved_v" &&
+      v.get("kind") == "PERSISTENT" && v.get("origin") == "NESTED"))
+    assertTrue(views.forall(_.get("bases") == List("spark_catalog.lineage_db.s").asJava))
+    assertEquals(Seq("spark_catalog.lineage_db.s"), tableSources(run))
+    assertTrue(sourcesOf(columnsOf(run)("x")).contains("spark_catalog.lineage_db.s" -> "a"))
+    val shadow = extract("INSERT INTO lineage_db.t2 (x,y) WITH outer_v AS (SELECT a,b FROM lineage_db.s) SELECT * FROM outer_v")
+    assertFalse(shadow.attributes.containsKey("lineage.views"))
+    assertFalse(extract("INSERT INTO lineage_db.t2 (x,y) SELECT a,b FROM lineage_db.s").attributes.containsKey("lineage.views"))
+  }
+
   // ------------------------------------------------------------------ 不认识的计划
 
   @Test

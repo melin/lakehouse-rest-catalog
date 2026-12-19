@@ -25,7 +25,7 @@ flowchart LR
 2. 检查运行 ID 是否重放、内容是否一致、列依赖是否因超限降级。
 3. 用当前查看者复核来源和目标的 DESCRIBE 权限。遍历前过滤不可见资产，列和历史详情仍过滤隐藏字段。
 
-Spark 对展开计划的解析不保证还原原始视图引用。Flink 血缘采集仍在[后续计划](../frs/backlog-review-plan.md#frs-0119)。参见[实表血缘验收](../frs/p1-warehouse-acceptance.md)。
+Spark 从分析计划中的 View 节点提取运行级 `lineage.views`，记录持久或临时视图、直接或嵌套引用和可识别的底表。列边仍从展开计划提取。计划中已消失的视图无法还原，底表无法定位时记录 UNRESOLVED。普通读者只看到可验权的持久视图及底表。Flink 血缘采集仍在[后续计划](../frs/backlog-review-plan.md#frs-0119)。参见[实表血缘验收](../frs/p1-warehouse-acceptance.md)。
 
 ## 核对依据
 

@@ -1247,7 +1247,7 @@ public class LineageService {
             }
         }
         return new RunDetail(summary(run, visibility), showAuditText ? run.getSqlText() : null, run.getSqlHash(),
-                List.copyOf(targets), visibility.unrestricted ? run.getAttributes() : Map.of(), rawSnapshot == null ? "LEGACY_UNAVAILABLE" : "AVAILABLE");
+                List.copyOf(targets), visibleAttributes(run, visibility), rawSnapshot == null ? "LEGACY_UNAVAILABLE" : "AVAILABLE");
     }
 
     private RunSummary summary(LineageRunEntity run, Visibility visibility) {
@@ -1271,6 +1271,28 @@ public class LineageService {
     }
 
     /** {@code (finishedAt, id)} 的复合游标：{@code base64url("ts:id")}。 */
+    // 临时视图没有可重新验权的目录身份。普通用户仅可见经逐项校验的持久视图与底表名。
+    private Map<String, Object> visibleAttributes(LineageRunEntity run, Visibility visibility) {
+        if (visibility.unrestricted) {
+            return run.getAttributes();
+        }
+        if (run.getAttributes() == null || !(run.getAttributes().get("lineage.views") instanceof List<?> views)) {
+            return Map.of();
+        }
+        var result = new ArrayList<Map<String, Object>>();
+        for (var raw : views) {
+            if (!(raw instanceof Map<?, ?> view) || !"PERSISTENT".equals(view.get("kind"))
+                    || !(view.get("ref") instanceof String ref) || !visibility.allows(ref)
+                    || !(view.get("bases") instanceof List<?> bases) || bases.isEmpty()
+                    || !bases.stream().allMatch(base -> base instanceof String name && visibility.allows(name))) {
+                continue;
+            }
+            result.add(Map.of("kind", "PERSISTENT", "ref", ref, "bases", bases,
+                    "origin", "DIRECT".equals(view.get("origin")) ? "DIRECT" : "NESTED", "status", "RESOLVED"));
+        }
+        return result.isEmpty() ? Map.of() : Map.of("lineage.views", result);
+    }
+
     private record Cursor(long finishedAt, long id) {
 
         static Cursor parse(String token) {

@@ -79,6 +79,7 @@ final class LineageExtractor(
           targetsOf(write, plan),
           write.sources.asJava,
           (Map[String, Object]("spark.app.id" -> session.sparkContext.applicationId) ++
+            viewAttributes(unwrap(plan)) ++
             (if (write.partialReasons.isEmpty) Map.empty
              else Map("lineage.status" -> "PARTIAL", "lineage.partialReasons" -> write.partialReasons.asJava))).asJava)
       }
@@ -87,6 +88,35 @@ final class LineageExtractor(
         // 抽取失败只影响这一条 run：WARN 一条，绝不让它冒到 spark.sql 上（§6.6）
         log.warn(s"Failed to extract lineage from ${plan.nodeName}: ${e.getClass.getSimpleName}")
         None
+    }
+  }
+
+  /** 在优化器内联前只识别真实 View 节点。别名和 CTE 不产生视图，底表仍走原有列追踪。 */
+  private def viewAttributes(root: LogicalPlan): Map[String, Object] = {
+    val views = mutable.LinkedHashMap.empty[(String, String, Boolean), mutable.LinkedHashSet[String]]
+    def collect(node: LogicalPlan, nested: Boolean): Set[String] = {
+      val children = node.children ++ node.expressions.flatMap(_.collect { case q: SubqueryExpression => q.plan })
+      val inside = nested || node.isInstanceOf[View]
+      val bases = children.flatMap(child => collect(child, inside)).toSet ++
+        LineageNames.refOfRelation(node, defaultCatalog, currentDatabase).filterNot(LineageNames.isExternal)
+      node match {
+        case v: View =>
+          val kind = if (v.isTempView) "TEMPORARY" else "PERSISTENT"
+          val name = if (v.isTempView) v.desc.identifier.unquotedString
+            else LineageNames.refOfCatalogTable(v.desc, defaultCatalog, currentDatabase)
+          views.getOrElseUpdate((kind, name, nested), mutable.LinkedHashSet.empty[String]) ++= bases
+        case _ =>
+      }
+      bases
+    }
+    collect(root, false)
+    if (views.isEmpty) Map.empty
+    else {
+      val refs = views.iterator.map { case ((kind, name, nested), bases) =>
+        Map[String, Object]("kind" -> kind, "ref" -> name, "origin" -> (if (nested) "NESTED" else "DIRECT"),
+          "bases" -> bases.toList.sorted.asJava, "status" -> (if (bases.isEmpty) "UNRESOLVED" else "RESOLVED")).asJava
+      }.toList
+      Map("lineage.views" -> refs.asJava)
     }
   }
 

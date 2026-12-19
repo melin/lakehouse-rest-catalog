@@ -125,6 +125,7 @@
 | FRS-0115 | lineage | [异步上报与故障隔离](openspec/specs/lineage/spec.md#requirement-异步上报与故障隔离) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0115) |
 | FRS-0116 | lineage | [上下游图与列可见性](openspec/specs/lineage/spec.md#requirement-上下游图与列可见性) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0116) |
 | FRS-0117 | lineage | [历史查询和清理](openspec/specs/lineage/spec.md#requirement-历史查询和清理) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0117) |
+| FRS-0118 | lineage | [视图原始引用](openspec/specs/lineage/spec.md#requirement-视图原始引用) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0118) |
 | FRS-0120 | preview | [列投影和历史快照](openspec/specs/preview/spec.md#requirement-列投影和历史快照) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0120) |
 | FRS-0121 | preview | [统计裁剪和超时降级](openspec/specs/preview/spec.md#requirement-统计裁剪和超时降级) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0121) |
 | FRS-0122 | data-quality | [完整性与有效性](openspec/specs/data-quality/spec.md#requirement-完整性与有效性) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0122) |
@@ -169,7 +170,6 @@
 | FRS-0060 | generic-table | [通用表注册与格式识别](docs/generic-table-design.md) · 分别定义 Parquet、ORC、Lance、Vortex 的只读范围与注册校验 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0060) | 待规划 | 0/0 | — |
 | FRS-0061 | generic-table | [通用表引擎与控制台](docs/generic-table-design.md) · 按格式声明 Spark 操作和页面入口，验证注销、审计与数据保留 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0061) | 待规划 | 0/0 | — |
 | FRS-0106 | data-policy | [属性驱动策略分发](docs/row-filter-column-mask-design.md) · 定义主体与资产属性匹配、冲突和解释能力，区别于已有标签脱敏 · [P2 第2批](docs/frs/backlog-review-plan.md#frs-0106) | 待规划 | 0/0 | — |
-| FRS-0118 | lineage | [视图原始引用](docs/lineage-design.md) · 区分 SQL 引用视图与展开后的底表关系 · [P2 第2批](docs/frs/backlog-review-plan.md#frs-0118) | 待规划 | 0/0 | — |
 | FRS-0119 | lineage | [Flink 血缘采集](docs/lineage-design.md) · 明确定义支持的语句、字段映射和降级边界 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0119) | 待规划 | 0/0 | — |
 | FRS-0127 | data-quality | [扩展规则维度](docs/data-quality-design.md) · 明确一致性、准确性等规则的基准数据和无法判定条件 · [P2 第2批](docs/frs/backlog-review-plan.md#frs-0127) | 待规划 | 0/0 | — |
 | FRS-0128 | data-quality | [流式幂等与自动对账](docs/data-quality-design.md) · 按稳定批次识别重放，缺少提交证据时禁止盲目重写 · [P2 第2批](docs/frs/backlog-review-plan.md#frs-0128) | 待规划 | 0/0 | — |
