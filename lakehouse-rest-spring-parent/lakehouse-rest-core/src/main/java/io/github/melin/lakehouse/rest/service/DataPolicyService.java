@@ -101,6 +101,46 @@ public class DataPolicyService {
      */
     private final TagMaskExpander tagExpander;
     private final GovernanceSchemaService schemas;
+    private final AttributePolicies attributes;
+
+    private boolean protectedByAttributes(String catalog, String db, String name) {
+        return !attributes.enforced().isEmpty() && tableEntityOf(catalog, db, name)
+                .map(t -> attributes.protects(t.getId())).orElse(false);
+    }
+
+    @Transactional(readOnly = true)
+    public AttributePolicies.Decision explain(String catalog, String db, String name, String principal) {
+        if (!authorizationService.isServiceAdmin(RequestContext.principal())) {
+            throw ApiException.forbidden("Attribute policy explanation requires a service administrator");
+        }
+        var table = requireTableExists(catalog, db, name);
+        return attributes.decide(table.getId(), principal, schemas.resolve(table), true);
+    }
+
+    private AttributePolicies.Decision decision(String catalog, String db, String name, String principal) {
+        var table = requireTableExists(catalog, db, name);
+        var decision = attributes.decide(table.getId(), principal, schemas.resolve(table), false);
+        decision.check();
+        return decision;
+    }
+
+    private static List<String> union(List<String> left, List<String> right) {
+        var columns = new LinkedHashSet<>(left);
+        columns.addAll(right);
+        return List.copyOf(columns);
+    }
+
+    private PreviewPolicy restrict(String catalog, String db, String name, String principal, PreviewPolicy base) {
+        var decision = decision(catalog, db, name, principal);
+        if (base == null) base = new PreviewPolicy(sha256(fullName(catalog, db, name)), 0,
+                null, Map.of(), List.of(), List.of());
+        if (!base.conflicts().isEmpty()) throw ApiException.forbidden("Conflicting column policies");
+        var hidden = union(base.hiddenColumns(), decision.hidden());
+        var masks = new LinkedHashMap<>(base.masks());
+        hidden.forEach(masks::remove);
+        return new PreviewPolicy(base.fullNameHash(), base.version(), decision.intersect(base.rowFilter()),
+                masks, hidden, base.conflicts());
+    }
 
     // ------------------------------------------------------------------ 管理面：读
 
@@ -372,6 +412,21 @@ public class DataPolicyService {
                     folded, policy.getRowFilterSql(), merged.masks(), hiddenOf(policy),
                     false, policy.getEnforcedScope(), merged.conflicts()));
         }
+        if (!attributes.enforced().isEmpty()) {
+            resolved.replaceAll(base -> {
+                var ref = TableRef.of(base.table());
+                if (!protectedByAttributes(catalogName, ref.database(), ref.table())) return base;
+                requireTableSelect(catalogName, base.table());
+                var decision = decision(catalogName, ref.database(), ref.table(), RequestContext.principal());
+                if (!base.conflicts().isEmpty()) throw ApiException.forbidden("Conflicting column policies");
+                var hidden = union(base.hiddenColumns(), decision.hidden());
+                var masks = base.masks().stream().filter(m -> !hidden.contains(m.column())).toList();
+                var row = decision.intersect(base.rowFilter());
+                if (row == null && hidden.isEmpty() && masks.isEmpty()) return base;
+                return new ResolvedPolicy(base.table(), "FOUND", base.version(), row, null, masks, hidden,
+                        false, "engine-abac", base.conflicts());
+            });
+        }
         return new ResolveResult(principal, resolved);
     }
 
@@ -393,6 +448,12 @@ public class DataPolicyService {
     @Transactional(readOnly = true)
     public PreviewPolicy previewPolicyOf(String catalogName, String databaseName,
                                          String tableName) {
+        var base = basePreview(catalogName, databaseName, tableName);
+        return protectedByAttributes(catalogName, databaseName, tableName)
+                ? restrict(catalogName, databaseName, tableName, RequestContext.principal(), base) : base;
+    }
+
+    private PreviewPolicy basePreview(String catalogName, String databaseName, String tableName) {
         DataPolicyEntity policy = findPolicy(catalogName, databaseName, tableName).orElse(null);
         if (policy == null || !policy.isEnabled()) {
             // 停用的只是那条策略，标签绑定仍然生效（与 resolve 的 DISABLED 分支同一口径）
@@ -416,6 +477,13 @@ public class DataPolicyService {
     public PrincipalPolicy policyForPrincipal(String catalogName, String databaseName,
                                               String tableName, String principal) {
         requireTableExists(catalogName, databaseName, tableName);
+        var base = baseForPrincipal(catalogName, databaseName, tableName, principal);
+        if (!protectedByAttributes(catalogName, databaseName, tableName)) return base;
+        return new PrincipalPolicy("FOUND", base.version(), null,
+                restrict(catalogName, databaseName, tableName, principal, base.policy()));
+    }
+
+    private PrincipalPolicy baseForPrincipal(String catalogName, String databaseName, String tableName, String principal) {
         DataPolicyEntity policy = findPolicy(catalogName, databaseName, tableName).orElse(null);
         if (policy == null || !policy.isEnabled()) {
             PreviewPolicy tags = previewPolicyOfTags(catalogName, databaseName, tableName);
@@ -582,7 +650,8 @@ public class DataPolicyService {
      */
     @Transactional(readOnly = true)
     public boolean hasActiveProtection(String catalogName, String databaseName, String tableName) {
-        return hasActivePolicy(catalogName, databaseName, tableName)
+        return protectedByAttributes(catalogName, databaseName, tableName)
+                || hasActivePolicy(catalogName, databaseName, tableName)
                 || tagExpander.hasAnyMask(catalogName, databaseName, tableName);
     }
 
@@ -637,7 +706,7 @@ public class DataPolicyService {
                 .filter(DataPolicyEntity::isEnabled)
                 .map(policy -> !maskRepository.findByPolicyId(policy.getId()).isEmpty())
                 .orElse(false);
-        return explicit
+        return explicit || attributes.protects(table.getId())
                 || tagExpander.hasAnyMask(catalogName, databaseName, table.getName());
     }
 
@@ -680,6 +749,18 @@ public class DataPolicyService {
         // 用 LinkedHashSet：两个来源可能指向同一张表（既有策略又有标签），
         // 调用方按前缀比对虽然不怕重复，但重复项会让这条列表在排障时难以阅读
         Set<String> paths = new LinkedHashSet<>();
+        if (!attributes.enforced().isEmpty()) {
+            var catalog = catalogRepository.findByPrefix(catalogName).orElseThrow();
+            for (var rule : attributes.enforced()) {
+                tableRepository.findById(rule.tableId()).filter(t -> catalog.getId().equals(t.getCatalogId()))
+                        .ifPresent(t -> {
+                            if (t.getPath() == null || t.getPath().isBlank()) {
+                                throw ApiException.forbidden("Missing protected table location");
+                            }
+                            paths.add(t.getPath());
+                        });
+            }
+        }
         for (DataPolicyEntity policy : policyRepository.findByCatalogName(catalogName)) {
             if (!policy.isEnabled()) {
                 continue;

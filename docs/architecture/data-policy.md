@@ -28,6 +28,10 @@ flowchart TD
 
 参见[策略设计](../row-filter-column-mask-design.md)、[预览验收](../frs/p2-preview-monitoring.md)与[Spark 接入](../integration/spark.md)。
 
+## 服务端属性限制
+
+`lakehouse.rest.abac` 将主体属性与稳定表 ID 的属性要求比较。预览和引擎都以已有表策略和标签掩码为基础，叠加属性限制。多条行条件同时满足才可见，隐藏列覆盖同列掩码，缺少属性或存在无法处理的冲突时拒绝。原始凭据、无范围凭据和文件下载沿用保护表判定。参见[配置与灰度](../frs/p2-governance.md#属性策略)。
+
 ## 核对依据
 
 规范 · [data-policy](../../openspec/specs/data-policy/spec.md)、[preview](../../openspec/specs/preview/spec.md)、[sensitive-data](../../openspec/specs/sensitive-data/spec.md)

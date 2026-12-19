@@ -45,3 +45,27 @@ XXHASH64_V1 按种子与行 JSON 排序，并以行 JSON 打破哈希平局。�
 ```
 
 缺失版本、空字典或重复键拒绝发布。空值、字典未命中计 UNKNOWN，损坏的参照导致执行错误。参照更新须发布新版本，旧运行按冻结字典计算。
+
+## 属性策略
+
+```yaml
+lakehouse:
+  rest:
+    policy:
+      enabled: true
+    abac:
+      subjects:
+        alice:
+          region: CN
+      rules:
+        - table-id: "替换为稳定表ID"
+          mode: SHADOW
+          attribute: region
+          required-value: CN
+          row-column: region
+          hidden: [email]
+```
+
+显式服务管理员通过 `GET /api/management/v1/policies/attributes/explain` 传入 catalog、database、table、principal，查看加入影子规则后的属性判定、命中数和限制。此接口不授予表权限。验证后按表切换 ENFORCE 并统一重启服务副本。属性由部署方维护，客户端不能自行声明。示例要求主体 region 等于 CN，只读 region 为 CN 的行并隐藏 email。多条规则同时生效，属性缺失或冲突拒绝，原有豁免不抵消属性限制。
+
+受管 Spark 在启动时固定 `spark.lakehouse.rest.policy.enforced=true`，关闭故障放行和策略缓存。属性限制响应标为 engine-abac，不写入 Spark 策略缓存。未受管引擎不能使用本机制取得受保护表原始凭据。部署前需自行隔离独立存储权限及已签发的票据。

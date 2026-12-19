@@ -1,5 +1,7 @@
 # 行过滤与列脱敏（Row Filter / Column Mask）技术方案
 
+> 已实现服务端配置的属性限制、影子试算和按表执行，范围见[第二批验收](frs/p2-governance.md#属性策略)。
+
 > 现行规范与回归测试见 [行过滤与列脱敏](../openspec/specs/data-policy/spec.md)。
 
 > 控制台可为 Paimon、Iceberg 和原生 Lance 表配置策略。发布时按当前顶层字段校验，非空列拒绝置空。原生 Lance 从最新 manifest 取列，跨库改名前按原表策略检查取票请求。Spark 3.5 和 4.1 的真实 Iceberg、Lance 表验收步骤及边界见 §10.3。

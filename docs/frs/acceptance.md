@@ -1195,6 +1195,15 @@ FRS-0104 通过
 
 FRS-0105 通过
 
+## FRS-0106
+
+[data-policy · 属性驱动策略分发](../../openspec/specs/data-policy/spec.md#requirement-属性驱动策略分发) · [第二批复验说明](p2-governance.md) · [原始范围](backlog-review-plan.md#frs-0106)
+
+- 场景验收 FRS-0106 · 影子试算和撤权 · 通过 · 核对影子模式、交集、撤权和取票拒绝。 [DataPolicyApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/DataPolicyApiTests.java) `attributeShadowAndRevocation`
+- 场景验收 FRS-0106 · 跨格式属性与凭据保护 · 通过 · 核对两格式预览、解析、凭据及互斥属性，Spark 明确拒绝另见 PolicySparkTests。 [MultiFormatGovernanceTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/MultiFormatGovernanceTests.java) `icebergRequiredColumnsAndCrossNamespaceRename、lanceLatestSchemaAndProtectedRename`
+
+FRS-0106 通过
+
 ## FRS-0107
 
 **P1 · 通过**　[第五批验收记录](p1-scan-console-acceptance.md#frs-0107)。

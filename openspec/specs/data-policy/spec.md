@@ -93,6 +93,20 @@
 - **WHEN** 多个范围的标签脱敏规则与显式规则同时命中
 - **THEN** 校验模板，显式规则优先，同类选择更具体范围，删除绑定后按剩余规则解析。
 
+### Requirement: 属性驱动策略分发
+
+系统 SHALL 仅使用服务端主体属性和稳定表 ID 对应的资产要求。影子规则仅参与管理员试算，执行规则拒绝优先，行取交集，隐藏列取并集，冲突无法处理时拒绝。
+
+#### Scenario: 影子试算和撤权
+
+- **WHEN** 管理员对 Paimon 试算后启用两条属性规则，随后移除主体属性
+- **THEN** 影子规则不改变预览，未授权试算被拒绝。启用后行过滤取交集且列去重，撤权后拒绝解析。
+
+#### Scenario: 跨格式属性与凭据保护
+
+- **WHEN** Iceberg 或 Lance 表匹配属性限制或缺少必需属性
+- **THEN** 预览与引擎返回相同行过滤及隐藏列。冲突或属性缺失时拒绝，受保护表不允许原始取票。
+
 ## 依据
 
 - [技术文档](../../../docs/row-filter-column-mask-design.md)
@@ -101,3 +115,4 @@
 - 多格式回归 · [MultiFormatGovernanceTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/MultiFormatGovernanceTests.java)
 - 真实表验收 · [MultiFormatPolicyLiveTests](../../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/MultiFormatPolicyLiveTests.scala)、[验收脚本](../../../scripts/e2e-lance-spark.sh)
 - [PolicyHiddenColumnsRule.scala](../../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/policy/PolicyHiddenColumnsRule.scala)
+- [P2 第二批复验记录](../../../docs/frs/p2-governance.md)

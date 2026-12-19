@@ -12,6 +12,10 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import io.github.melin.lakehouse.rest.service.AttributePolicies;
+import io.github.melin.lakehouse.rest.service.AttributePolicies.Rule;
+import io.github.melin.lakehouse.rest.service.AttributePolicies.Mode;
+import io.github.melin.lakehouse.rest.support.ApiException;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -29,6 +33,7 @@ import tools.jackson.databind.JsonNode;
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
 class MultiFormatGovernanceTests {
+    @Autowired AttributePolicies attributes;
     private static final String M = "/api/management/v1";
     private static final String LANCE = "/lance/v1/table/gov-lance$";
     private static final String POLICY = M + "/policies/tables/";
@@ -36,6 +41,7 @@ class MultiFormatGovernanceTests {
             {"masks":[{"column":"email","mask":{"fn":"show_first_n","args":[2]}}]}
             """;
 
+    @Autowired io.github.melin.lakehouse.rest.service.DataPolicyService service;
     @Autowired MockMvc mvc;
     @Autowired CatalogRepository catalogs;
     @Autowired TableRepository tables;
@@ -64,6 +70,26 @@ class MultiFormatGovernanceTests {
     }
 
     private void verifyPublication(String catalog) throws Exception {
+        var idOfTable = tableId(catalog);
+        var restriction = new Rule(idOfTable, Mode.ENFORCE, "team", "ops", "email", List.of("email"));
+        var principal = io.github.melin.lakehouse.rest.config.RequestContext.principal();
+        attributes.setRules(List.of(restriction));
+        try {
+            assertThrows(ApiException.class, () -> service.resolve(catalog, List.of("src.orders")));
+            attributes.setSubjects(java.util.Map.of(principal, java.util.Map.of("team", "ops")));
+            var preview = service.previewPolicyOf(catalog, "src", "orders");
+            var engine = service.resolve(catalog, List.of("src.orders")).policies().get(0);
+            assertEquals(List.of("email"), preview.hiddenColumns());
+            assertEquals(preview.hiddenColumns(), engine.hiddenColumns());
+            assertEquals(preview.rowFilter(), engine.rowFilter());
+            assertThrows(ApiException.class, () -> service.requireRawCredentialsAllowed(catalog, "src", "orders"));
+            assertTrue(service.blocksUnscopedCredentials(catalog));
+            attributes.setRules(List.of(restriction, new Rule(idOfTable, Mode.ENFORCE, "team", "hr", null, List.of())));
+            assertThrows(ApiException.class, () -> service.previewPolicyOf(catalog, "src", "orders"));
+        } finally {
+            attributes.setRules(List.of());
+            attributes.setSubjects(java.util.Map.of());
+        }
         String policy = POLICY + catalog + "/src/orders";
         call(400, put(policy), """
                 {"masks":[{"column":"id","mask":{"fn":"replace_with_null"}}]}

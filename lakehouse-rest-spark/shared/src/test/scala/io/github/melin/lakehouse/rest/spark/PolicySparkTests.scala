@@ -282,6 +282,8 @@ class PolicySparkTests {
     try {
       assertEquals(Seq(1L, 2L, 3L, 4L), idsOf(query(s"SELECT id FROM $icebergTable")),
         "fail-open 放行的是原始数据")
+      respondError(403, """{"message":"attribute denied"}""")
+      assertThrows(classOf[PolicyEnforcementException], () => query(s"SELECT id FROM $icebergTable").collect())
     } finally {
       session.conf.set("spark.lakehouse.rest.policy.fail-open", "false")
     }

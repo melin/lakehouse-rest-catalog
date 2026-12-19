@@ -88,6 +88,13 @@ public class DataPolicyController {
         return policyService.resolve(catalog, names);
     }
 
+    @GetMapping("/attributes/explain")
+    public io.github.melin.lakehouse.rest.service.AttributePolicies.Decision explain(
+            @RequestParam String catalog, @RequestParam String database, @RequestParam String table,
+            @RequestParam String principal) {
+        return policyService.explain(catalog, database, table, principal);
+    }
+
     /** {@code GET /policies/tables/{catalog}/{database}/{table}}：一张表的策略详情。 */
     @GetMapping("/tables/{catalogName}/{databaseName}/{tableName}")
     public ResponseEntity<PolicyDetail> detail(@PathVariable String catalogName,

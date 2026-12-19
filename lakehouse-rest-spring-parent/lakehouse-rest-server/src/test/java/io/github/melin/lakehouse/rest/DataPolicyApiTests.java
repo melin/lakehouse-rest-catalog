@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -29,6 +30,9 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
+import io.github.melin.lakehouse.rest.service.AttributePolicies;
+import io.github.melin.lakehouse.rest.service.AttributePolicies.Rule;
+import io.github.melin.lakehouse.rest.service.AttributePolicies.Mode;
 import java.util.Map;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
@@ -65,9 +69,11 @@ import tools.jackson.databind.node.JsonNodeFactory;
         "lakehouse.rest.policy.enabled=true",
         // 控制台端点默认要求先登录（console.required=true）。与 ConsoleApiTests 同一做法：
         // 登记一个静态令牌，预览 / 分区的请求统一带上——顺带覆盖「门禁开启时静态令牌可用」
+        "lakehouse.rest.authorization.service-admins[0]=attribute-admin",
         "lakehouse.rest.auth.tokens[0]=data-policy-test-token"})
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class DataPolicyApiTests {
+    @Autowired AttributePolicies attributes;
 
     private static final String M = "/api/management/v1/policies";
     private static final String PREFIX = "paimon";
@@ -828,6 +834,47 @@ class DataPolicyApiTests {
 
     private static String policyPath(String database, String table) {
         return M + "/tables/" + PREFIX + "/" + database + "/" + table;
+    }
+
+    @Test @Order(100)
+    void attributeShadowAndRevocation() throws Exception {
+        String name = "attribute_orders";
+        createPaimonTable(DB, name);
+        String id = table(DB, name).getId();
+        String principal = io.github.melin.lakehouse.rest.config.RequestContext.principal();
+        attributes.setRules(List.of(new Rule(id, Mode.SHADOW, "region", "CN", "dt", List.of("name"))));
+        try {
+            assertNull(policyService.previewPolicyOf(PREFIX, DB, name));
+            assertThrows(ApiException.class, () -> policyService.explain(PREFIX, DB, name, principal));
+            io.github.melin.lakehouse.rest.config.RequestContext.setPrincipal("attribute-admin");
+            try {
+                assertTrue(policyService.explain(PREFIX, DB, name, principal).denied());
+            } finally {
+                io.github.melin.lakehouse.rest.config.RequestContext.clear();
+            }
+            json(200, "PUT", policyPath(DB, name), """
+                    {"rowFilter":{"op":"eq","left":{"col":"dt"},"right":{"lit":"CN"}},
+                     "masks":[{"column":"name","mask":{"fn":"show_first_n","args":[1]}}]}
+                    """);
+            attributes.setSubjects(Map.of(principal, Map.of("region", "CN")));
+            var rule = new Rule(id, Mode.ENFORCE, "region", "CN", "dt", List.of("name"));
+            attributes.setRules(List.of(rule));
+            var resolved = policyService.resolve(PREFIX, List.of(DB + "." + name)).policies().get(0);
+            assertEquals("and", resolved.rowFilter().get("op"));
+            assertEquals(List.of("name"), resolved.hiddenColumns());
+            assertEquals("engine-abac", resolved.enforcedScope());
+            assertTrue(resolved.masks().isEmpty());
+            var preview = policyService.previewPolicyOf(PREFIX, DB, name);
+            assertTrue(preview.masks().isEmpty());
+            assertEquals(resolved.rowFilter(), preview.rowFilter());
+            assertEquals(resolved.hiddenColumns(), preview.hiddenColumns());
+            assertThrows(ApiException.class, () -> policyService.requireRawCredentialsAllowed(PREFIX, DB, name));
+            attributes.setSubjects(Map.of());
+            assertThrows(ApiException.class, () -> policyService.resolve(PREFIX, List.of(DB + "." + name)));
+        } finally {
+            attributes.setRules(List.of());
+            attributes.setSubjects(Map.of());
+        }
     }
 
     private void createPaimonTable(String database, String table) {

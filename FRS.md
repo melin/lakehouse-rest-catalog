@@ -114,6 +114,7 @@
 | FRS-0103 | data-policy | [策略主体与条件解析](openspec/specs/data-policy/spec.md#requirement-策略主体与条件解析) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0103) |
 | FRS-0104 | data-policy | [隐藏列与访问路径](openspec/specs/data-policy/spec.md#requirement-隐藏列与访问路径) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0104) |
 | FRS-0105 | data-policy | [标签绑定管理](openspec/specs/data-policy/spec.md#requirement-标签绑定管理) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0105) |
+| FRS-0106 | data-policy | [属性驱动策略分发](openspec/specs/data-policy/spec.md#requirement-属性驱动策略分发) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0106) |
 | FRS-0107 | sensitive-data | [探测与分类分级](openspec/specs/sensitive-data/spec.md#requirement-探测与分类分级) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0107) |
 | FRS-0108 | sensitive-data | [受限采样](openspec/specs/sensitive-data/spec.md#requirement-受限采样) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0108) |
 | FRS-0109 | sensitive-data | [扫描计划和执行路由](openspec/specs/sensitive-data/spec.md#requirement-扫描计划和执行路由) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0109) |
@@ -172,7 +173,6 @@
 | FRS-0059 | lance | [批量创建表版本](docs/lance-rest-catalog-design.md) · 定义批量提交、冲突和重试语义后再启用 BatchCreateTableVersions · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0059) | 待规划 | 0/0 | — |
 | FRS-0060 | generic-table | [通用表注册与格式识别](docs/generic-table-design.md) · 分别定义 Parquet、ORC、Lance、Vortex 的只读范围与注册校验 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0060) | 待规划 | 0/0 | — |
 | FRS-0061 | generic-table | [通用表引擎与控制台](docs/generic-table-design.md) · 按格式声明 Spark 操作和页面入口，验证注销、审计与数据保留 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0061) | 待规划 | 0/0 | — |
-| FRS-0106 | data-policy | [属性驱动策略分发](docs/row-filter-column-mask-design.md) · 定义主体与资产属性匹配、冲突和解释能力，区别于已有标签脱敏 · [P2 第2批](docs/frs/backlog-review-plan.md#frs-0106) | 待规划 | 0/0 | — |
 | FRS-0119 | lineage | [Flink 血缘采集](docs/lineage-design.md) · 明确定义支持的语句、字段映射和降级边界 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0119) | 待规划 | 0/0 | — |
 | FRS-0144 | semantic-layer | [模型和指标定义](docs/semantic-layer-design.md) · 校验指标、维度、实体、关系、粒度和同名冲突 · [P3 第3批](docs/frs/backlog-review-plan.md#frs-0144) | 待规划 | 0/0 | — |
 | FRS-0145 | semantic-layer | [引用完整性与版本](docs/semantic-layer-design.md) · 检查表列引用、描述变化、依赖失效和并发修订 · [P3 第3批](docs/frs/backlog-review-plan.md#frs-0145) | 待规划 | 0/0 | — |

@@ -87,7 +87,7 @@ private[spark] class PolicyFetcher(session: SparkSession) {
     try {
       fetched = client.resolvePolicies(catalog, tables).asScala.toSeq
     } catch {
-      case e: ManagementApiException if PolicySettings.failOpen(session) =>
+      case e: ManagementApiException if PolicySettings.failOpen(session) && (e.status() == 0 || e.status() >= 500) =>
         log.warn(PolicyFetcher.warnText(catalog, refs, e)
           + " — continuing WITHOUT policies because spark.lakehouse.rest.policy.fail-open=true;"
           + " queries on protected tables will return UNFILTERED / UNMASKED data", e)
@@ -109,7 +109,7 @@ private[spark] class PolicyFetcher(session: SparkSession) {
       info.status match {
         case "FOUND" if info.masks != null && info.hiddenColumns != null &&
             (info.rowFilter != null || !info.masks.isEmpty || !info.hiddenColumns.isEmpty) =>
-          cache.put(key, info)
+          if (info.enforcedScope != "engine-abac") cache.put(key, info)
           result.put(ref, Some(info))
         case "NONE" | "DISABLED" | "EXEMPT" =>
           result.put(ref, None)
