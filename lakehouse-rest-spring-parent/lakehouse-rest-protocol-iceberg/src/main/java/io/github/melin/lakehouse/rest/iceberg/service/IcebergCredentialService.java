@@ -12,6 +12,8 @@ import io.github.melin.lakehouse.rest.service.DataPolicyService;
 import io.github.melin.lakehouse.rest.service.StorageCredentialCache;
 import io.github.melin.lakehouse.rest.service.StorageRuntimePolicy;
 import io.github.melin.lakehouse.rest.support.NamespacePaths;
+import io.github.melin.lakehouse.rest.support.ApiException;
+import io.github.melin.lakehouse.rest.support.CatalogFormat;
 import io.github.melin.lakehouse.rest.support.StorageConfigs;
 import io.github.melin.lakehouse.rest.support.VendedStorageCredential;
 import java.util.LinkedHashMap;
@@ -114,6 +116,10 @@ public class IcebergCredentialService {
             log.debug("client asked for access delegation \"{}\" on {}.{}; only vended-credentials"
                             + " is implemented, sending no credentials",
                     delegation, table.getDatabaseId(), table.getName());
+            return null;
+        }
+        if (StorageConfigs.tableCredentialIssue(StorageConfigs.of(catalog), table.getPath(),
+                CatalogFormat.ICEBERG) != null) {
             return null;
         }
         if (dataPolicyService.hasActiveProtection(catalog.getPrefix(), String.join(".", levels), table.getName())) {
@@ -250,6 +256,10 @@ public class IcebergCredentialService {
                                                  List<String> levels) {
         storagePolicy.requireCurrent(catalog);
         StorageConfigInfo storage = StorageConfigs.of(catalog);
+        String issue = StorageConfigs.tableCredentialIssue(storage, table.getPath(), CatalogFormat.ICEBERG);
+        if (issue != null) {
+            throw ApiException.notImplemented(issue);
+        }
         // 写权限的判据是调用者对这张表的 UPDATE（设计稿 §2.3），不是建 catalog 时的选择。
         // 判在缓存之前：读写两种票的键不同，先判完再取键，才不会拿到另一方向的票。
         boolean allowWrite = authorization.allows(catalog.getPrefix(), ResourceType.TABLE, levels,

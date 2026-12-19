@@ -232,4 +232,61 @@
 		</pluginManagement>
 	</build>
 
+	<!-- 只在兼容矩阵验收时添加连接器，保留两版 Spark 自带的 Hadoop 客户端。 -->
+	<profiles>
+		<profile>
+			<id>storage-matrix</id>
+			<activation>
+				<property><name>storage.matrix</name><value>true</value></property>
+			</activation>
+			<dependencies>
+				<dependency>
+					<groupId>org.apache.paimon</groupId>
+					<artifactId>paimon-cosn</artifactId>
+					<version>${paimon.version}</version>
+					<scope>test</scope>
+					<exclusions>
+						<exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion>
+					</exclusions>
+				</dependency>
+				<dependency>
+					<groupId>org.apache.hadoop</groupId>
+					<artifactId>hadoop-cos</artifactId>
+					<version>3.4.3</version>
+					<scope>test</scope>
+					<exclusions>
+						<exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion>
+					</exclusions>
+				</dependency>
+				<dependency>
+					<groupId>com.qcloud</groupId>
+					<artifactId>cos_api-bundle</artifactId>
+					<version>5.6.69</version>
+					<scope>test</scope>
+					<exclusions>
+						<exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion>
+					</exclusions>
+				</dependency>
+				<dependency>
+					<groupId>org.apache.hadoop</groupId>
+					<artifactId>hadoop-huaweicloud</artifactId>
+					<version>3.4.3</version>
+					<scope>test</scope>
+					<exclusions>
+						<exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion>
+					</exclusions>
+				</dependency>
+				<dependency>
+					<groupId>com.huaweicloud</groupId>
+					<artifactId>esdk-obs-java</artifactId>
+					<version>3.20.4.2</version>
+					<scope>test</scope>
+					<exclusions>
+						<exclusion><groupId>org.apache.logging.log4j</groupId><artifactId>*</artifactId></exclusion>
+						<exclusion><groupId>com.fasterxml.jackson.core</groupId><artifactId>*</artifactId></exclusion>
+					</exclusions>
+				</dependency>
+			</dependencies>
+		</profile>
+	</profiles>
 </project>

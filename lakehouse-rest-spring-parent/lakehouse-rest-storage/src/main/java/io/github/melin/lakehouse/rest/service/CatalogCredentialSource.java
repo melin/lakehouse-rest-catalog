@@ -103,7 +103,10 @@ public final class CatalogCredentialSource {
             return new Source(Mode.INVALID, "没有存储配置：取票会 500，请先补全 storageConfigInfo");
         }
         return switch (storage.storageType()) {
-            case FILE -> new Source(Mode.LOCAL,
+            case FILE -> storage.allowedLocations() != null && storage.allowedLocations().stream()
+                    .anyMatch(location -> StorageConfigs.hasScheme(location, "hdfs"))
+                    ? new Source(Mode.LEGACY_ENV, "HDFS 由 Hadoop 身份访问，目录不签发委派令牌")
+                    : new Source(Mode.LOCAL,
                     "本地文件系统：没有密钥可发，服务端只回一个自包含令牌（内容是表 id 与过期时刻）");
             case AZURE -> azure((AzureStorageConfigInfo) storage, properties);
             case GCS -> gcs((GcpStorageConfigInfo) storage, properties);

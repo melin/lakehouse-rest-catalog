@@ -59,7 +59,7 @@
 
 ### Requirement: 云存储兼容矩阵
 
-系统 SHALL 按存储类型返回兼容的配置和凭据字段。
+系统 SHALL 按存储类型返回兼容的配置和凭据字段。系统 SHALL 区分目录配置、凭据下发、引擎加载和真实读写，未验证的远端能力必须单独标注。
 
 #### Scenario: 解析 COS、OBS 的目录配置
 
@@ -69,7 +69,7 @@
 #### Scenario: 按后端加载 HDFS、COS、OBS 的引擎配置并检查不支持的组合
 
 - **WHEN** 按后端加载 HDFS、COS、OBS 的引擎配置并检查不支持的组合
-- **THEN** 仅使用已声明支持的转发或签发组合。
+- **THEN** Spark 3.5 和 4.1 分别验证 Paimon、Iceberg 文件系统适配器及 Lance Catalog 加载。HDFS 使用 Hadoop 身份，Paimon 与 Iceberg 显式请求 HDFS 委派令牌、无密钥的 COSN 或 OBS 凭据、存储类型与对应协议不匹配时返回 501。匹配的 COSN、OBS 静态转发要求长期密钥权限，不承诺自动续期。Iceberg 可选委派省略不可用凭据。Lance 对这三种后端显式取票返回 406（code 0），普通描述不携带密钥。
 
 ## 依据
 

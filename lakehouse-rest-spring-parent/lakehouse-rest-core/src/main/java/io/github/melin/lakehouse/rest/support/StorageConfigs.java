@@ -61,6 +61,32 @@ public final class StorageConfigs {
      */
     public static final String MASKED = "******";
 
+    /** 只约束发给引擎的票。服务端 FileIO 可以使用进程身份，定位信息本身不是票。 */
+    public static String tableCredentialIssue(StorageConfigInfo storage, String location, CatalogFormat format) {
+        if (hasScheme(location, "hdfs")) {
+            return "HDFS uses Hadoop identity; delegation token vending is not supported";
+        }
+        boolean cos = storage instanceof TencentCosStorageConfigInfo;
+        boolean obs = storage instanceof HuaweiObsStorageConfigInfo;
+        if (hasScheme(location, "cos") || cos != hasScheme(location, "cosn")
+                || obs != hasScheme(location, "obs")) {
+            return "Table location must match COS (cosn://) or OBS (obs://) storage";
+        }
+        if (cos || obs) {
+            if (format == CatalogFormat.LANCE) {
+                return "Lance storage_options do not support COSN or OBS credentials";
+            }
+            if (isBlank(idOf(storage)) || isBlank(secretOf(storage))) {
+                return "COSN and OBS require stored static credentials for table vending";
+            }
+        }
+        return null;
+    }
+
+    public static boolean hasScheme(String location, String scheme) {
+        return location != null && location.regionMatches(true, 0, scheme + ":", 0, scheme.length() + 1);
+    }
+
     /**
      * 按 {@code storageType} 校验类型专属的必填字段。
      *

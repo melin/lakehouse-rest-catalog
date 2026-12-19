@@ -4,7 +4,7 @@
 
 ## 当前进度
 
-[第一、二批已完成](p0-warehouse-credential-acceptance.md)，[第三批静态凭据管理已完成](acceptance.md#frs-0073)。P0 已通过 28/32。尚待确认 0169、0077。0096 的实际分页入口在 CatalogDetailView，CatalogStoragePanel 用于存储统计。下表保留原估算。
+[第一、二批已完成](p0-warehouse-credential-acceptance.md)，[第三批静态凭据管理已完成](acceptance.md#frs-0073)。[第四批存储矩阵已完成](p0-storage-matrix.md)。P0 已通过 29/32。尚待确认 0077。0096 的实际分页入口在 CatalogDetailView，CatalogStoragePanel 用于存储统计。下表保留原估算。
 
 ## 执行顺序
 
@@ -44,6 +44,8 @@
 - 验收覆盖密文存储、更新保留、轮换、清除、停用、重启、跨实例和恢复。停用不能收回已经发出的长期密钥，需由存储侧轮换或吊销。已签发短票的实际失效时间由云端验证。
 
 ## FRS-0169
+
+本批已按[兼容矩阵](p0-storage-matrix.md)验收。下文保留原建议。
 
 **建议按具体组合声明支持级别。** [场景](acceptance.md#frs-0169)已有 COS、OBS 键名测试。[CatalogCredentialSource](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/CatalogCredentialSource.java) 未列出独立 HDFS 类型，[DefaultStorageCredentialManager](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/DefaultStorageCredentialManager.java) 的配置转换只能证明对应字段的处理。
 

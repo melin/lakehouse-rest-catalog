@@ -19,6 +19,7 @@ import io.github.melin.lakehouse.rest.service.AuthorizationService;
 import io.github.melin.lakehouse.rest.service.DataPolicyService;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.CatalogFormat;
+import io.github.melin.lakehouse.rest.support.StorageConfigs;
 import io.github.melin.lakehouse.rest.support.FileEntry;
 import io.github.melin.lakehouse.rest.support.LanceErrors;
 import io.github.melin.lakehouse.rest.support.Paths;
@@ -192,6 +193,13 @@ public class LanceCatalogSupport {
             dataPolicyService.requireRawCredentialsAllowed(catalog.getPrefix(), String.join(".", namespace), table);
         } else if (dataPolicyService.hasActiveProtection(catalog.getPrefix(), String.join(".", namespace), table)) {
             // 受保护表的普通元数据请求也不应触发签发，避免透传文件系统票据或预热凭据缓存。
+            return Map.of();
+        }
+        String issue = StorageConfigs.tableCredentialIssue(StorageConfigs.of(catalog), location, CatalogFormat.LANCE);
+        if (issue != null) {
+            if (vendCredentials) {
+                throw new LanceErrors.LanceException(LanceErrors.Code.UNSUPPORTED, issue);
+            }
             return Map.of();
         }
         // 票里要不要写权限，判据是调用者对这张表的 UPDATE（设计稿 §2.3）。

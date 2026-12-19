@@ -16,6 +16,7 @@ import io.github.melin.lakehouse.rest.service.StorageCredentialManager;
 import io.github.melin.lakehouse.rest.service.StorageRuntimePolicy;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.ResourceType;
+import io.github.melin.lakehouse.rest.support.CatalogFormat;
 import io.github.melin.lakehouse.rest.support.StorageConfigs;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -72,6 +73,10 @@ public class CredentialService {
                 .orElseThrow(() -> ApiException.managementNotExist(ResourceType.CATALOG, prefix));
         storagePolicy.requireCurrent(catalog);
         StorageConfigInfo storage = StorageConfigs.of(catalog);
+        String issue = StorageConfigs.tableCredentialIssue(storage, target.getPath(), CatalogFormat.PAIMON);
+        if (issue != null) {
+            throw ApiException.notImplemented(issue);
+        }
 
         // 票里要不要写权限，判据是这个调用者**对这张表**有没有 UPDATE——
         // 不是建 catalog 时谁选了什么（设计稿 §2.3）。协议形状不变：字段一个没多，

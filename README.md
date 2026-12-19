@@ -567,6 +567,8 @@ Catalog 侧与鉴权：
 仓库在对象存储上时，服务端自己也需要对应 scheme 的 FileIO 实现
 （`paimon-core` 只带 `file` / `hdfs` / `viewfs`），详见上述文档第 4.2 节。
 
+HDFS、腾讯云 COSN、华为云 OBS 的配置项、服务端插件、取票限制及 Spark 3.5 / 4.1 加载结果见[存储兼容矩阵](docs/frs/p0-storage-matrix.md)。
+
 管理面授权（RBAC）：
 
 | 配置 | 默认值 | 说明 |

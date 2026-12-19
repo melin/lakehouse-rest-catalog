@@ -1630,15 +1630,15 @@ FRS-0168 通过
 
 ## FRS-0169
 
-**P0 · 范围待确认**　[范围建议](p0-evidence-ce46f31.md#frs-0169)　COS 与 OBS 有各自的转发键。未见独立 HDFS 签发提供方，文件系统访问与对象存储签发不能共用结论。
-
-区分文件系统自身认证和目录转发，按格式列出支持、未支持与未实测组合。依据见[CatalogCredentialSource](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/CatalogCredentialSource.java)、[DefaultStorageCredentialManager](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/DefaultStorageCredentialManager.java)、[StorageDtos](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/dto/StorageDtos.java)。
+**P0 · 通过**　[18 个组合与复验命令](p0-storage-matrix.md)。本轮服务端定向回归 21 类 221 项，Spark 3.5.9、4.1.2 各 3 项，均通过且无跳过。验收覆盖目录与取票接口、配置加载和不支持组合。真实集群读写、云端权限和端到端刷新未实测。依据见[CatalogCredentialSource](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/CatalogCredentialSource.java)、[DefaultStorageCredentialManager](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/DefaultStorageCredentialManager.java)、[StorageDtos](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/dto/StorageDtos.java)。
 
 [vending · 云存储兼容矩阵](../../openspec/specs/vending/spec.md#requirement-云存储兼容矩阵) · [原始范围](../../docs/credential-vending-design.md) · 核对 COS、OBS、HDFS 等方案的实际签发或转发边界及各引擎配置，记录不支持组合。
 
 - 实现与配置 · [DefaultStorageCredentialManager.java](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/DefaultStorageCredentialManager.java)
 - 场景验收 FRS-0169 · 解析 COS、OBS 的目录配置 · 通过 · 使用各自的键名和转发规则，COS 不返回会话令牌或提供方类。[StorageCredentialResolutionTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StorageCredentialResolutionTests.java) `obsVendsCredentialsWithItsOwnKeyFamily`、`obsOmitsSessionTokenForLongTermCredentials`、`cosVendsItsOwnKeyFamilyWithExactCase`、`cosNeverVendsASessionTokenOrAProviderClass` [CatalogCredentialSourceTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/CatalogCredentialSourceTests.java) `obsRelaysTheCatalogCredentials`、`cosOnlyEverRelaysOrHasNothing`
-- 场景验收 FRS-0169 · 按后端加载 HDFS、COS、OBS 的引擎配置并检查不支持的组合 · 待验收 · 仅使用已声明支持的转发或签发组合。
+- 场景验收 FRS-0169 · 按后端加载 HDFS、COS、OBS 的引擎配置并检查不支持的组合 · 通过 · Spark 3.5 和 4.1 分别验证 Paimon、Iceberg 文件系统适配器及 Lance Catalog 加载。HDFS 使用 Hadoop 身份，Paimon 与 Iceberg 显式请求 HDFS 委派令牌、无密钥的 COSN 或 OBS 凭据、存储类型与对应协议不匹配时返回 501。匹配的 COSN、OBS 静态转发要求长期密钥权限，不承诺自动续期。Iceberg 可选委派省略不可用凭据。Lance 对这三种后端显式取票返回 406（code 0），普通描述不携带密钥。 [StorageMatrixApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StorageMatrixApiTests.java) · [StorageMatrixTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/StorageMatrixTests.scala)
+
+FRS-0169 通过
 
 ## FRS-0170
 
