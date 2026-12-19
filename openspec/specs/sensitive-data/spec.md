@@ -43,9 +43,94 @@
 - **WHEN** 进程内元数据扫描读取不到 Lance manifest 或 manifest 损坏
 - **THEN** 该表计入 tablesFailed，其他表可继续扫描。
 
+### Requirement: 探测与分类分级
+
+系统 SHALL 按证据强度、阈值和类型限制决定是否自动分类。
+
+#### Scenario: 元数据与样本命中探测器且置信度达到阈值
+
+- **WHEN** 元数据与样本命中探测器且置信度达到阈值
+- **THEN** 按权重及校验结果评分，限制自动应用等级，纯元数据和禁用自动应用时不能自动确认。
+
+#### Scenario: 复验注释命中与自定义类型白名单
+
+- **WHEN** 复验注释命中与自定义类型白名单
+- **THEN** 仅满足自动应用条件的命中直接生效。
+
+### Requirement: 受限采样
+
+系统 SHALL 限制敏感探测的样本范围及原值留存。
+
+#### Scenario: 采样行中缺少目标列
+
+- **WHEN** 采样行中缺少目标列
+- **THEN** 按列组织样本，缺失列返回空值集合。
+
+#### Scenario: 检查采样上限及报告、存储、日志中无原始样本
+
+- **WHEN** 检查采样上限及报告、存储、日志中无原始样本
+- **THEN** 采样量受限，输出中不保留原始敏感值。
+
+### Requirement: 扫描计划和执行路由
+
+系统 SHALL 按触发来源、执行策略和计划状态选择扫描路径。
+
+#### Scenario: 手动、结构变更或到期计划触发扫描
+
+- **WHEN** 手动、结构变更或到期计划触发扫描
+- **THEN** 按执行策略选择本地或派发，停用计划不领取，元数据扫描限制 Spark 模式。
+
+### Requirement: 扫描回调
+
+系统 SHALL 将扫描回报与对应运行绑定并核对结果。
+
+#### Scenario: 外部任务回报扫描进度和分项结果
+
+- **WHEN** 外部任务回报扫描进度和分项结果
+- **THEN** 校验扫描回调身份并累计结果，进程内扫描不签发回调令牌。
+
+#### Scenario: 重放相同结果及冲突结果并核对计数
+
+- **WHEN** 重放相同结果及冲突结果并核对计数
+- **THEN** 重放不重复累计，不一致回报不能覆盖已确认结果。
+
+### Requirement: 血缘传播与人工优先
+
+系统 SHALL 按血缘边类型和人工决策控制分类传播。
+
+#### Scenario: 沿直接、派生和聚合列边传播分类
+
+- **WHEN** 沿直接、派生和聚合列边传播分类
+- **THEN** 区分继承和建议，在深度上限停止，保留人工否决及删标抑制。
+
+### Requirement: 分类结果消费
+
+系统 SHALL 根据表身份和查看权限提供分类结果。
+
+#### Scenario: 查询已分类列并解析关联标签规则
+
+- **WHEN** 查询已分类列并解析关联标签规则
+- **THEN** 分类跟随表身份，列标签可独立产生脱敏规则。
+
+#### Scenario: 按不同主体筛选发现列表并核对可见的关联策略
+
+- **WHEN** 按不同主体筛选发现列表并核对可见的关联策略
+- **THEN** 仅显示调用者可见的分类和策略信息。
+
 ## 依据
 
 - [技术文档](../../../docs/sensitive-data-design.md)
 - 实现 · [SensitivityScanService](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivityScanService.java)、[SensitivityDecisionService](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivityDecisionService.java)、[SensitivityLifecycleListener](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivityLifecycleListener.java)
 - 回归 · [SensitivityApiTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SensitivityApiTests.java)、[SensitivityLifecycleTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SensitivityLifecycleTests.java)、[SensitivityScheduleApiTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SensitivityScheduleApiTests.java)
 - 多格式回归 · [MultiFormatGovernanceTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/MultiFormatGovernanceTests.java)
+- [SensitivityDetectionTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SensitivityDetectionTests.java)
+- [SensitivityScorer.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-scan-kernel/src/main/java/io/github/melin/lakehouse/rest/scan/SensitivityScorer.java)
+- [SensitivitySamplingTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SensitivitySamplingTests.java)
+- [SensitivitySampler.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivitySampler.java)
+- [SensitivityPushScanTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SensitivityPushScanTests.java)
+- [SensitivityScanDispatcher.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivityScanDispatcher.java)
+- [ScanCallbackAuthTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ScanCallbackAuthTests.java)
+- [SensitivityPropagationTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SensitivityPropagationTests.java)
+- [SensitivityPropagationService.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivityPropagationService.java)
+- [TagMaskBindingApiTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/TagMaskBindingApiTests.java)
+- [ColumnTagService.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/ColumnTagService.java)

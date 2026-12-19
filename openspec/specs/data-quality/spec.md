@@ -122,6 +122,76 @@
 - **WHEN** 首次申请后出现新快照并再次检查同一窗口
 - **THEN** 已申请的快照不变，下一窗口才重新选取最新快照。
 
+### Requirement: 完整性与有效性
+
+系统 SHALL 校验质量规则的适用列并保留 SQL 三值逻辑。
+
+#### Scenario: 发布完整性及有效性规则并计算含 NULL 的批次
+
+- **WHEN** 发布完整性及有效性规则并计算含 NULL 的批次
+- **THEN** 校验列约束，保留 SQL 未知值并按违规统计，空批返回 NO_DATA。
+
+#### Scenario: 补测跨列类型错误和非法有效性表达式
+
+- **WHEN** 补测跨列类型错误和非法有效性表达式
+- **THEN** 不符合列类型的规则不能发布。
+
+### Requirement: 运行申请与单次授权
+
+系统 SHALL 将规则快照和回写权限绑定到单次质量运行。
+
+#### Scenario: 申请质量运行并使用不匹配的令牌回写
+
+- **WHEN** 申请质量运行并使用不匹配的令牌回写
+- **THEN** 绑定运行及规则版本，错误令牌被拒绝，同一运行跨执行器取票稳定。
+
+#### Scenario: 分别验证管理员、普通表用户和跨运行令牌
+
+- **WHEN** 分别验证管理员、普通表用户和跨运行令牌
+- **THEN** 申请受身份及表权限约束，运行令牌只能回写所属运行。
+
+### Requirement: 逐规则统计与质量结论
+
+系统 SHALL 分别记录规则统计、质量结论与数据提交结果。
+
+#### Scenario: 同一行命中多条规则或提交不一致的回执
+
+- **WHEN** 同一行命中多条规则或提交不一致的回执
+- **THEN** 保留逐规则违规统计，区分隔离行数并拒绝伪造提交和冲突回执。
+
+#### Scenario: 对照失败率分母、质量结论及主表和隔离表分别提交的状态
+
+- **WHEN** 对照失败率分母、质量结论及主表和隔离表分别提交的状态
+- **THEN** 每条规则按实际评估记录统计，质量结论与提交结果可分别核对。
+
+### Requirement: 批量写入与响应丢失
+
+系统 SHALL 依据处置策略分流批量数据并支持提交后对账。
+
+#### Scenario: Spark 批次触发阈值、运行巡检或重做对账
+
+- **WHEN** Spark 批次触发阈值、运行巡检或重做对账
+- **THEN** 巡检不写主表，分流后按提交状态对账。
+
+#### Scenario: 两版 Spark 对三格式逐一执行 FLAG、DROP、FAIL、隔离，注入提交后回写超时并复查写入次数
+
+- **WHEN** 两版 Spark 对三格式逐一执行 FLAG、DROP、FAIL、隔离，注入提交后回写超时并复查写入次数
+- **THEN** 重试回写不重复提交数据，违规行按处置策略分流。
+
+### Requirement: 巡检派发与控制台
+
+系统 SHALL 将调度窗口绑定到固定数据版本并跟踪派发状态。
+
+#### Scenario: 编辑计划或在同一窗口重复调度巡检
+
+- **WHEN** 编辑计划或在同一窗口重复调度巡检
+- **THEN** 按版本编辑，校验格式对应的版本标识，同一窗口固定一次数据版本。
+
+#### Scenario: 实测无执行器、派发超时和重试，核对控制台启停、详情及版本
+
+- **WHEN** 实测无执行器、派发超时和重试，核对控制台启停、详情及版本
+- **THEN** 同一窗口重试沿用固定版本，未执行的运行不显示成功。
+
 ## 依据
 
 - [技术文档](../../../docs/data-quality-design.md)
@@ -130,3 +200,6 @@
 - 多格式回归 · [MultiFormatGovernanceTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/MultiFormatGovernanceTests.java)
 - 增强验收 · [QualityEnhancedTests](../../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/QualityEnhancedTests.scala)、[QualityScheduleTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/QualityScheduleTests.java)
 - Iceberg 与 Lance 实表验收 · [MultiFormatQualityLiveTests](../../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/MultiFormatQualityLiveTests.scala)、[双版本脚本](../../../scripts/e2e-lance-spark.sh)
+- [QualityResultChecks.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityResultChecks.java)
+- [qualityInput.test.mjs](../../../lakehouse-rest-console/tools/governance-tests/qualityInput.test.mjs)
+- [QualityProfileScheduler.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityProfileScheduler.java)

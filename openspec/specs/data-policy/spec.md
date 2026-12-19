@@ -61,6 +61,38 @@
 - **WHEN** 相同身份再次请求该表的存储凭据
 - **THEN** Iceberg 委派加载和 Lance 普通描述均不携带凭据，Iceberg 凭据刷新和 Lance 显式取票返回 403。
 
+### Requirement: 策略主体与条件解析
+
+系统 SHALL 根据用户、角色及表达式类型解析有效策略。
+
+#### Scenario: 按用户与角色解析策略并应用不匹配类型的掩码
+
+- **WHEN** 按用户与角色解析策略并应用不匹配类型的掩码
+- **THEN** 展开主体条件并核对适用范围，非法表达式或不兼容类型不能放行。
+
+### Requirement: 隐藏列与访问路径
+
+系统 SHALL 在启用策略的 Spark 读取路径上限制隐藏列可见性。
+
+#### Scenario: 启用 Spark 策略后查询含隐藏列的表
+
+- **WHEN** 启用 Spark 策略后查询含隐藏列的表
+- **THEN** 普通主体星号投影裁掉隐藏列，豁免主体保留原列。
+
+#### Scenario: 逐连接器对过滤、连接、聚合和视图中的显式隐藏列引用复验
+
+- **WHEN** 逐连接器对过滤、连接、聚合和视图中的显式隐藏列引用复验
+- **THEN** 隐藏列不能经受支持的查询路径显式引用。
+
+### Requirement: 标签绑定管理
+
+系统 SHALL 按明确的优先级解析标签与显式掩码。
+
+#### Scenario: 多个范围的标签脱敏规则与显式规则同时命中
+
+- **WHEN** 多个范围的标签脱敏规则与显式规则同时命中
+- **THEN** 校验模板，显式规则优先，同类选择更具体范围，删除绑定后按剩余规则解析。
+
 ## 依据
 
 - [技术文档](../../../docs/row-filter-column-mask-design.md)
@@ -68,3 +100,4 @@
 - 回归 · [DataPolicyApiTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/DataPolicyApiTests.java)、[TagMaskBindingApiTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/TagMaskBindingApiTests.java)、[PolicySparkTests](../../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/PolicySparkTests.scala)
 - 多格式回归 · [MultiFormatGovernanceTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/MultiFormatGovernanceTests.java)
 - 真实表验收 · [MultiFormatPolicyLiveTests](../../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/MultiFormatPolicyLiveTests.scala)、[验收脚本](../../../scripts/e2e-lance-spark.sh)
+- [PolicyHiddenColumnsRule.scala](../../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/policy/PolicyHiddenColumnsRule.scala)

@@ -43,8 +43,68 @@
 - **WHEN** 较早提交代次携带旧围栏值上报
 - **THEN** 旧结果无法覆盖当前执行结果。
 
+### Requirement: 维护动作与格式适配
+
+系统 SHALL 按 Paimon 和 Iceberg 的过程定义安排维护动作。
+
+#### Scenario: 为 Paimon 和 Iceberg 同时指定合并、过期和孤儿清理
+
+- **WHEN** 为 Paimon 和 Iceberg 同时指定合并、过期和孤儿清理
+- **THEN** 按格式生成参数及固定执行顺序。
+
+#### Scenario: 实际执行后对比文件数、快照保留和孤儿清理结果
+
+- **WHEN** 实际执行后对比文件数、快照保留和孤儿清理结果
+- **THEN** 各维护动作仅改变适用的文件和快照。
+
+### Requirement: 手动与定时批次
+
+系统 SHALL 对手动和定时任务应用并发限制并记录表级结果。
+
+#### Scenario: 手动触发或调度多张到期表且存在部分失败
+
+- **WHEN** 手动触发或调度多张到期表且存在部分失败
+- **THEN** 到期表合批，手动任务也受并发限制，保留表级失败原因并只重试失败项。
+
+### Requirement: 优化任务执行
+
+系统 SHALL 保护优化任务状态免受过期回调影响。
+
+#### Scenario: 提交优化任务后取消、超时或收到过期回报
+
+- **WHEN** 提交优化任务后取消、超时或收到过期回报
+- **THEN** 记录提交及回报，终态不可重复推进，拒绝过期回报。
+
+#### Scenario: 在真实 Spark 集群检查回调身份、任务取消和控制台详情
+
+- **WHEN** 在真实 Spark 集群检查回调身份、任务取消和控制台详情
+- **THEN** 未授权回调不改变任务，详情反映最终执行状态。
+
+### Requirement: Lance 维护
+
+系统 SHALL 使用 Lance 专属维护选项并限制不适用的动作。
+
+#### Scenario: 选择 Lance 维护动作
+
+- **WHEN** 选择 Lance 维护动作
+- **THEN** 按 Lance 参数先合并再清理，拒绝孤儿文件动作。
+
+#### Scenario: 实表执行 OPTIMIZE 和 VACUUM 并对照前后统计
+
+- **WHEN** 实表执行 OPTIMIZE 和 VACUUM 并对照前后统计
+- **THEN** 统计与维护前后数据集的实际变化一致。
+
 ## 依据
 
 - [技术文档](../../../docs/table-optimization.md)
 - 实现 · [TableOptimizationService](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/TableOptimizationService.java)、[OptimizationJobService](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/OptimizationJobService.java)
 - 回归 · [OptimizationApiTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/OptimizationApiTests.java)、[OptimizationAuthorizationTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/OptimizationAuthorizationTests.java)
+- [IcebergProceduresTests.java](../../../lakehouse-rest-optimizer/src/test/java/io/github/melin/lakehouse/rest/optimizer/IcebergProceduresTests.java)
+- [PaimonProceduresTests.java](../../../lakehouse-rest-optimizer/src/test/java/io/github/melin/lakehouse/rest/optimizer/PaimonProceduresTests.java)
+- [TableOptimizerJob.java](../../../lakehouse-rest-optimizer/src/main/java/io/github/melin/lakehouse/rest/optimizer/TableOptimizerJob.java)
+- [TableOptimizerJobTests.java](../../../lakehouse-rest-optimizer/src/test/java/io/github/melin/lakehouse/rest/optimizer/TableOptimizerJobTests.java)
+- [OptimizationBatchService.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/OptimizationBatchService.java)
+- [OptimizerJobTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/OptimizerJobTests.java)
+- [LanceProceduresTests.java](../../../lakehouse-rest-optimizer/src/test/java/io/github/melin/lakehouse/rest/optimizer/LanceProceduresTests.java)
+- [optimization.test.mjs](../../../lakehouse-rest-console/tools/optimization-tests/optimization.test.mjs)
+- [LanceOptimizationOptions.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/support/LanceOptimizationOptions.java)

@@ -1,0 +1,57 @@
+# 调度协调与故障恢复 Specification
+
+## Purpose
+
+调度协调与故障恢复的适用范围包括多实例调度、租约与失效接管、外部副作用幂等。适用于多个实例共享元数据库的部署，区分调度器领取任务、执行器提交及外部投递三个阶段。
+
+## Requirements
+
+### Requirement: 多实例调度
+
+系统 SHALL 通过互斥调度和过期提交检查协调多个实例。
+
+#### Scenario: 调度器争抢同一批次且旧提交稍后返回
+
+- **WHEN** 调度器争抢同一批次且旧提交稍后返回
+- **THEN** 调度租约互斥，过期提交不能覆盖当前结果。
+
+#### Scenario: 两个服务副本同时调度并故障切换，核对实际任务数量
+
+- **WHEN** 两个服务副本同时调度并故障切换，核对实际任务数量
+- **THEN** 同一调度窗口不重复创建有效批次。
+
+### Requirement: 租约与失效接管
+
+系统 SHALL 限制失效租约持有者继续推进任务。
+
+#### Scenario: 租约易主后原持有者继续回报
+
+- **WHEN** 租约易主后原持有者继续回报
+- **THEN** 以当前租约及栅栏标记判定有效性，拒绝旧回报。
+
+#### Scenario: 对照数据库时钟实测申请、续期、释放和失效
+
+- **WHEN** 对照数据库时钟实测申请、续期、释放和失效
+- **THEN** 按数据库时间判断租约，失效持有者停止推进。
+
+### Requirement: 外部副作用幂等
+
+系统 SHALL 按业务键去重并对交付失败执行退避重试。
+
+#### Scenario: 重复投递业务键或外部交付失败
+
+- **WHEN** 重复投递业务键或外部交付失败
+- **THEN** 按业务键去重，成功后记录交付，失败退避重试。
+
+#### Scenario: 在事务提交与外部执行之间强制中断，重启核对最终副作用
+
+- **WHEN** 在事务提交与外部执行之间强制中断，重启核对最终副作用
+- **THEN** 重新投递收敛到同一业务结果。
+
+## 依据
+
+- [OptimizationApiTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/OptimizationApiTests.java)
+- [OptimizationDispatcher.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/OptimizationDispatcher.java)
+- [SchedulerLease.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SchedulerLease.java)
+- [SideEffectOutboxTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SideEffectOutboxTests.java)
+- [SideEffectOutbox.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SideEffectOutbox.java)

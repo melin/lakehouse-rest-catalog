@@ -1213,22 +1213,19 @@ Iceberg 协议面落地的 9 个新列也由它产出（`catalog_format` 是
 
 ### 8.1 镜像
 
-#### 通过 GitHub Actions 发布到阿里云 ACR
+#### 手动发布到阿里云 ACR
 
-[发布工作流](.github/workflows/publish-acr.yml) 使用 JDK 17 和 Maven 打包服务端及控制台，再用 Buildx 构建并推送 `linux/amd64`、`linux/arm64` 双架构镜像。使用 GitHub 托管运行器时，请确保 ACR 公网入口允许该运行器访问。
+使用 JDK 17 在本地打包服务端和控制台。登录目标仓库后，显式设置 `PUSH=1` 发布双架构镜像。推送 Git 分支或标签不会自动发布镜像。
 
-先在阿里云容器镜像服务创建命名空间和镜像仓库，再到 GitHub 仓库的 **Settings → Secrets and variables → Actions** 配置以下值。
+```bash
+mvn -B -ntp -pl :lakehouse-rest-server -am clean package -DskipTests
+docker login registry.cn-hangzhou.aliyuncs.com
+image="registry.cn-hangzhou.aliyuncs.com/melin_1204/lakehouse-rest-catalog:sha-$(git rev-parse HEAD)"
+IMAGE="$image" PLATFORMS=linux/amd64,linux/arm64 PUSH=1 ./scripts/build-image.sh
+docker buildx imagetools inspect "$image"
+```
 
-| 类型 | 名称 | 配置 |
-| --- | --- | --- |
-| Secret | `ACR_USERNAME` | ACR 登录用户名，建议使用仅有目标仓库拉取和推送权限的专用账号 |
-| Secret | `ACR_PASSWORD` | 对应的镜像仓库登录密码 |
-| Variable | `ACR_REGISTRY` | 默认 `registry.cn-hangzhou.aliyuncs.com`，仅填写公网域名 |
-| Variable | `ACR_REPOSITORY` | 默认 `melin_1204/lakehouse-rest-catalog`，格式为 `命名空间/仓库名` |
-
-推送到 `main` 或从 Actions 页面选中 `main` 手动运行会更新 `main` 镜像标签。推送 `v1.2.3`、`v1.2.3-rc.1` 等 Git 标签会发布去掉前缀 v 的版本。每次发布还会写入 `sha-<完整提交哈希>`，可用于回滚。请限制发布标签的创建权限。
-
-推送后工作流会从 ACR 回读两个标签，确认清单一致且包含两种目标架构。运行摘要提供镜像地址和清单摘要。此工作流跳过 Maven 测试，不修改 Kubernetes 部署。若缺少登录凭据，补齐 Secrets 后可重新运行失败的任务。
+发布前确认工作区与目标提交一致。发布后核对清单中的两个平台和摘要。更新 Kubernetes 部署需另行操作。
 
 #### 本地构建
 
@@ -1240,7 +1237,7 @@ mvn -o -pl :lakehouse-rest-server -am clean package -DskipTests
 docker build -t registry.cn-hangzhou.aliyuncs.com/melin_1204/lakehouse-rest-catalog:1.0.0 .
 ```
 
-单阶段：基础镜像是 `eclipse-temurin:17-jdk`（本地默认使用镜像源，Actions 通过 BASE_IMAGE 直接使用官方镜像），`Dockerfile` 只做三件事——
+单阶段：基础镜像是 `eclipse-temurin:17-jdk`（默认使用镜像源，可通过 `BASE_IMAGE` 指定基础镜像），`Dockerfile` 只做三件事——
 建一个非 root 用户、复制上面那份 jar、设好 JVM 参数。
 **运行镜像钉 17，不要升到 18 及以上**——理由见第 2 节开头（S3 物化的 DNS 解析）。
 jar 是 17 编的还是 21 编的都不影响：根 POM 钉了 `maven.compiler.release=17`，

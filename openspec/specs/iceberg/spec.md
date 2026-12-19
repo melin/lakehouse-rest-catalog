@@ -1,0 +1,81 @@
+# Iceberg目录协议 Specification
+
+## Purpose
+
+Iceberg目录协议的适用范围包括协议发现和命名空间、表注册与卸载、元数据与提交要求、多表事务、视图与函数投影、分区与统计展示。
+
+## Requirements
+
+### Requirement: 协议发现和命名空间
+
+系统 SHALL 声明实际支持的 Iceberg 端点并保持命名空间层级。
+
+#### Scenario: 发现协议端点并使用两种分隔符管理多层命名空间
+
+- **WHEN** 发现协议端点并使用两种分隔符管理多层命名空间
+- **THEN** 声明与已实现端点一致，层级可往返，非空命名空间拒绝删除。
+
+### Requirement: 表注册与卸载
+
+系统 SHALL 将已有表的目录登记与物理文件生命周期分离。
+
+#### Scenario: 注册已有元数据并卸载，另尝试越界位置
+
+- **WHEN** 注册已有元数据并卸载，另尝试越界位置
+- **THEN** 只变更目录条目并保留文件，拒绝越界位置。
+
+### Requirement: 元数据与提交要求
+
+系统 SHALL 先检查提交要求再更新当前元数据。
+
+#### Scenario: 带提交条件更新表并加载元数据
+
+- **WHEN** 带提交条件更新表并加载元数据
+- **THEN** 执行条件检查，拒绝不满足的更新，快照记录反映提交摘要。
+
+### Requirement: 多表事务
+
+系统 SHALL 对一次多表事务提供原子可见性。
+
+#### Scenario: 事务同时修改多表且其中一张表条件不满足
+
+- **WHEN** 事务同时修改多表且其中一张表条件不满足
+- **THEN** 所有表均保留原状态，条件全部满足时一起可见。
+
+### Requirement: 视图与函数投影
+
+系统 SHALL 区分可管理的视图和只读的函数投影。
+
+#### Scenario: 管理视图并读取已有函数
+
+- **WHEN** 管理视图并读取已有函数
+- **THEN** 可管理视图定义，按 Iceberg 结构投影函数。
+
+#### Scenario: 核对函数只读边界和未支持操作的响应
+
+- **WHEN** 核对函数只读边界和未支持操作的响应
+- **THEN** 仅暴露已声明的只读函数映射。
+
+### Requirement: 分区与统计展示
+
+系统 SHALL 按所选快照中的文件生成分区统计。
+
+#### Scenario: 按分区汇总当前快照中的数据文件
+
+- **WHEN** 按分区汇总当前快照中的数据文件
+- **THEN** 按分区返回文件数、字节数和记录数，处理空文件集合。
+
+#### Scenario: 切换真实快照并对照控制台与元数据统计
+
+- **WHEN** 切换真实快照并对照控制台与元数据统计
+- **THEN** 统计与选定快照的实际文件一致。
+
+## 依据
+
+- [IcebergRestCatalogApiTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/IcebergRestCatalogApiTests.java)
+- [IcebergNamespaceService.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergNamespaceService.java)
+- [IcebergTableService.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergTableService.java)
+- [IcebergViewService.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergViewService.java)
+- [IcebergFunctionService.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergFunctionService.java)
+- [IcebergPartitionsTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/iceberg/preview/IcebergPartitionsTests.java)
+- [IcebergPartitions.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/preview/IcebergPartitions.java)
