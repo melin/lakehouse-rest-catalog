@@ -2,7 +2,7 @@
   <div class="pc-page">
     <PageHeader
       title="事件"
-      subtitle="目录的事件流：catalog / 库 / 表 / 视图 / 授权 / 主体与角色 / 优化策略与批次终态都记进同一张 audit_event 表，Paimon 与 Iceberg 两种表格式在同一个流里。这里的「刷新」是带游标的增量拉取，只取上次之后新发生的事件。"
+      subtitle="按事件时间、目录和类别查看操作记录。列表按事件 ID 倒序排列，刷新会重新读取当前页。"
     >
       <template #actions>
         <el-button size="small" :loading="loading" @click="load">
@@ -15,6 +15,15 @@
     <PanelCard flush>
       <div class="pc-list-head">
         <span class="pc-list-title">事件（{{ total }}）</span>
+        <el-date-picker
+          v-model="filter.range"
+          type="datetimerange"
+          value-format="x"
+          size="small"
+          start-placeholder="开始时间"
+          end-placeholder="结束时间"
+          :default-time="[new Date(2000, 0, 1), new Date(2000, 0, 1, 23, 59, 59, 999)]"
+        />
         <el-select v-model="filter.catalog" size="small" class="pc-evt-filter" placeholder="Catalog">
           <el-option label="全部 Catalog" value="" />
           <el-option
@@ -270,7 +279,7 @@ const TARGET_LABELS = {
   'JOB': '任务',
 }
 
-const filter = reactive({ catalog: '', category: '', type: '' })
+const filter = reactive({ catalog: '', category: '', type: '', range: null })
 
 /**
  * 是否完成过至少一次成功加载：空态提示只在这个前提下出现，否则和加载失败
@@ -286,6 +295,8 @@ const loaded = ref(false)
  */
 async function fetchPage({ page: index, pageSize: size }) {
   const payload = await consoleApi.listEvents({
+    fromMs: filter.range?.[0],
+    toMs: filter.range?.[1],
     catalog: filter.catalog,
     category: filter.category,
     type: filter.type,
@@ -329,11 +340,11 @@ function attrSummary(event) {
 /**
  * 换筛选就回第一页重取。
  *
- * <p>三个条件合成一个 watch：换 `category` 时会把不匹配的 `type` 清掉（见下一个
+ * <p>筛选条件合成一个 watch：换 `category` 时会把不匹配的 `type` 清掉（见下一个
  * watch），拆成两个 watch 会各发一次请求；合成后 Vue 的调度器只跑一次，且读到
  * 的是 cleared 之后的最终值。
  */
-watch(() => [filter.catalog, filter.category, filter.type], () => reload())
+watch(() => [filter.catalog, filter.category, filter.type, filter.range], () => reload())
 
 // 换类别时把不匹配的类型筛选清掉：留着它只会得到一张空表，而看的人会以为
 // 「这个类别下没有事件」

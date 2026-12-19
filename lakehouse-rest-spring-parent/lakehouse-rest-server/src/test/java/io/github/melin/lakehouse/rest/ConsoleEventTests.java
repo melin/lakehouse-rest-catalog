@@ -307,4 +307,21 @@ class ConsoleEventTests {
         field.setType(type);
         return field;
     }
+
+    @Test
+    void eventWindowIncludesBothBoundsAndRetainsCategory() throws Exception {
+        createDatabase("evt_window");
+        var created = findLatest(fetchEvents("?category=NAMESPACE"), "namespace.created", "evt_window");
+        long time = created.get("occurredAt").asLong();
+        String range = "?category=NAMESPACE&fromMs=" + time + "&toMs=" + time;
+        var page = fetchEvents(range + "&page=1&pageSize=200");
+        assertEquals(created, findLatest(page, "namespace.created", "evt_window"));
+        for (JsonNode event : page.get("events")) {
+            assertEquals(time, event.get("occurredAt").asLong());
+            assertEquals("NAMESPACE", event.get("category").asString());
+        }
+        assertEquals(0, countByTarget(fetchEvents("?toMs=" + (time - 1)), "namespace.created", "evt_window"));
+        assertEquals(400, mockMvc.perform(get(EVENTS + "?fromMs=2&toMs=1")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN)).andReturn().getResponse().getStatus());
+    }
 }

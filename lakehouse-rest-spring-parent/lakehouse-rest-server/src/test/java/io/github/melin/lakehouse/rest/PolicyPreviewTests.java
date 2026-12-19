@@ -452,4 +452,78 @@ class PolicyPreviewTests {
         }
         return out;
     }
+
+    @Test
+    void lastSplitCanSpanPagesAndFilterColumnsStayPrivate(@TempDir Path dir) throws Exception {
+        preparePartitioned(dir);
+        var previews = service(dir);
+        var table = target(dir, "customers_part");
+        var cn = new PreviewDtos.PartitionSelectionRequest("explicit",
+                List.of(new PreviewDtos.PartitionValue("region", "identity", "CN")), false);
+        var filter = new io.github.melin.lakehouse.rest.preview.ColumnFilter("name", "contains", "a");
+        var ids = new java.util.HashSet<Object>();
+        String cursor = null;
+        Long snapshot = null;
+        do {
+            var page = previews.preview(table, new PreviewDtos.PreviewRequest(
+                    List.of(filter), cn, List.of("id"), 1, cursor, null), null);
+            if (snapshot == null) snapshot = page.snapshotId();
+            assertEquals(snapshot, page.snapshotId());
+            assertEquals(1, page.rows().size());
+            assertEquals(1, page.rows().get(0).size());
+            assertTrue(ids.add(page.rows().get(0).get(0)));
+            assertEquals(ids.size() == 1, page.hasMore());
+            cursor = page.cursor();
+            assertEquals(page.hasMore(), cursor != null);
+        } while (cursor != null);
+        assertEquals(java.util.Set.of(1, 3), ids);
+        var onlyCarol = previews.preview(table, new PreviewDtos.PreviewRequest(List.of(
+                new io.github.melin.lakehouse.rest.preview.ColumnFilter("name", "contains", "o")),
+                cn, List.of("id"), 10, null, null), null);
+        assertEquals(List.of(List.of(3)), onlyCarol.rows());
+        assertEquals(1, previews.sample(table, List.of("id"), 1).rows().size());
+    }
+
+    @Test
+    void fileBudgetContinuesWithoutDuplicates(@TempDir Path dir) throws Exception {
+        FileStoreTable store = partitionedTable(dir);
+        GenericRow[] extra = new GenericRow[10];
+        for (int i = 0; i < extra.length; i++) {
+            extra[i] = GenericRow.of(4 + i, null, null, BinaryString.fromString("R" + i));
+        }
+        write(store, extra);
+        var previews = service(dir);
+        var table = target(dir, "customers_part");
+        var all = new PreviewDtos.PartitionSelectionRequest("all", null, false);
+        var ids = new java.util.HashSet<Object>();
+        String cursor = null;
+        for (int i = 0; i < 2; i++) {
+            var page = previews.preview(table, new PreviewDtos.PreviewRequest(
+                    null, all, List.of("name", "id"), 20, cursor, null), null);
+            assertEquals(i == 0 ? 8 : 4, page.scanned().filesRead());
+            assertEquals(i == 0, page.hasMore());
+            if (i == 0) {
+                assertTrue(page.sampled());
+                assertTrue(page.warnings().stream().anyMatch(w -> w.contains("8/12")));
+            }
+            for (var row : page.rows()) {
+                assertTrue(ids.add(row.get(1)));
+                if ((Integer) row.get(1) >= 4) assertEquals(null, row.get(0));
+            }
+            cursor = page.cursor();
+        }
+        assertEquals(null, cursor);
+        assertEquals(13, ids.size());
+    }
+
+    @Test
+    void missingPreviewReaderNamesFormatAndModule(@TempDir Path dir) {
+        var target = target(dir);
+        target.catalog().setCatalogFormat("ICEBERG");
+        var error = assertThrows(ApiException.class, () -> service(dir).preview(target,
+                new PreviewDtos.PreviewRequest(null, null, null, 10, null, null), null));
+        assertEquals(400, error.getStatus());
+        assertTrue(error.getMessage().contains("ICEBERG"));
+        assertTrue(error.getMessage().contains("protocol module"));
+    }
 }

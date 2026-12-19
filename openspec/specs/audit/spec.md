@@ -36,7 +36,7 @@
 
 ### Requirement: 增量读取和分页
 
-系统 SHALL 按条件提供有序的事件分页和增量读取。
+系统 SHALL 在分页和增量读取中按事件时间闭区间、目录、类别和类型联合过滤。时间起点晚于终点时返回 400。
 
 #### Scenario: 按类别首次拉取事件再用游标续读
 
@@ -50,6 +50,7 @@
 
 ## 依据
 
+- [第五批扫描、预览与控制台验收](../../../docs/frs/p1-scan-console-acceptance.md#frs-0141)
 - [ConsoleEventTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ConsoleEventTests.java)
 - [CatalogEventTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/event/CatalogEventTests.java)
 - [CatalogEventPublisher.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/event/CatalogEventPublisher.java)

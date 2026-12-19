@@ -13,6 +13,7 @@ import io.github.melin.lakehouse.rest.support.Json;
 import io.github.melin.lakehouse.rest.support.Paging;
 import io.github.melin.lakehouse.rest.support.ResourceType;
 import io.github.melin.lakehouse.rest.scan.SensitivityDetectors.CandidateType;
+import io.github.melin.lakehouse.rest.scan.SensitivityEnums;
 import io.github.melin.lakehouse.rest.scan.SensitivityEnums.DetectorKind;
 import io.github.melin.lakehouse.rest.scan.SensitivityEnums.SensitiveCategory;
 import io.github.melin.lakehouse.rest.scan.SensitivityEnums.SensitivityLevel;
@@ -99,7 +100,8 @@ public class SensitiveTypeService {
                 continue;
             }
             candidates.add(new CandidateType(entity.getTypeCode(), entity.getLevel(),
-                    entity.getMinConfidence(), entity.isAutoApply(),
+                    entity.getMinConfidence(), entity.isAutoApply()
+                            && SensitivityEnums.AUTO_APPLY_ALLOWED_TYPES.contains(entity.getTypeCode()),
                     DetectorConfigJson.parse(entity.getDetectorsJson())));
         }
         return candidates;
@@ -247,6 +249,9 @@ public class SensitiveTypeService {
             entity.setDetectorsJson(normalizeDetectors(request.detectors()));
         }
         if (request.autoApply() != null) {
+            if (request.autoApply() && !SensitivityEnums.AUTO_APPLY_ALLOWED_TYPES.contains(entity.getTypeCode())) {
+                throw ApiException.badRequest("Auto apply is not allowed for " + entity.getTypeCode());
+            }
             entity.setAutoApply(request.autoApply());
         }
         if (request.minConfidence() != null) {

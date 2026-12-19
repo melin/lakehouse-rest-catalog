@@ -36,6 +36,7 @@
 
 ## 依据
 
+- [第五批扫描、预览与控制台验收](../../../docs/frs/p1-scan-console-acceptance.md#frs-0097)
 - [verify-console.py](../../../scripts/verify-console.py)
 - [TableView.vue](../../../lakehouse-rest-console/src/views/TableView.vue)
 - [IcebergTableView.vue](../../../lakehouse-rest-console/src/views/IcebergTableView.vue)

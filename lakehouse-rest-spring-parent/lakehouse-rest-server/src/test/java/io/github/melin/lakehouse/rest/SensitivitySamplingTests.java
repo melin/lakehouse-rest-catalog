@@ -29,6 +29,7 @@ import io.github.melin.lakehouse.rest.scan.SensitivityDetectors;
 import io.github.melin.lakehouse.rest.scan.SensitivityDetectors.CandidateType;
 import io.github.melin.lakehouse.rest.scan.SensitivityDetectors.ColumnValues;
 import io.github.melin.lakehouse.rest.scan.SensitivityDetectors.Match;
+import io.github.melin.lakehouse.rest.scan.SensitivityEnums;
 import io.github.melin.lakehouse.rest.scan.SensitivityEnums.DetectorKind;
 import io.github.melin.lakehouse.rest.scan.SensitivityEnums.FindingState;
 import io.github.melin.lakehouse.rest.scan.SensitivityMasking;
@@ -175,6 +176,27 @@ class SensitivitySamplingTests {
                 List.of(candidate("CN_ID_CARD")), sample.values("id_card_no"));
 
         assertEquals(1, matches.size(), () -> "500 个真身份证应当恰好命中一个类型：" + matches);
+        var builtin = candidate("CN_ID_CARD");
+        var comment = new ScanColumn("c1", "VARCHAR(18)", "id_card_no");
+        var metadata = SensitivityDetectors.detect(CATALOG, TABLE, comment, List.of(builtin)).get(0);
+        assertEquals(FindingState.PENDING, metadata.state());
+        assertEquals(1.0, metadata.scores().get(DetectorKind.NAME));
+        // 白名单外即使历史配置开启自动应用，也只能待审。
+        assertTrue(SensitivityEnums.defaultAutoApply("CN_ID_CARD"));
+        assertFalse(SensitivityEnums.defaultAutoApply("CUSTOM_CARD"));
+        for (boolean enabled : List.of(false, true)) {
+            for (double threshold : List.of(0.84, 0.85, 0.86)) {
+                var custom = new CandidateType("CUSTOM_CARD", "L3", threshold, enabled, builtin.detectors());
+                Match result = SensitivityDetectors.detect(CATALOG, TABLE, comment,
+                        List.of(custom), sample.values("id_card_no")).get(0);
+                assertEquals(0.85, result.confidence(), 1e-9);
+                assertEquals(FindingState.PENDING, result.state());
+                var allowed = new CandidateType("CN_ID_CARD", "L3", threshold, enabled, builtin.detectors());
+                assertEquals(enabled && threshold <= 0.85 ? FindingState.AUTO_APPLIED : FindingState.PENDING,
+                        SensitivityDetectors.detect(CATALOG, TABLE, comment, List.of(allowed),
+                                sample.values("id_card_no")).get(0).state());
+            }
+        }
         Match match = matches.get(0);
         assertEquals("CN_ID_CARD", match.typeCode());
         assertEquals(1.0, match.scores().get(DetectorKind.VALUE), 1e-9,

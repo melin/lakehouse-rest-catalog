@@ -254,22 +254,28 @@ public class PaimonPreviewTable implements PreviewTable {
                 while (!limitReached && (batch = reader.readBatch()) != null) {
                     InternalRow row;
                     while ((row = batch.next()) != null) {
+                        // 最后一个分片也可能跨页。只向前看一行，不计入游标偏移。
+                        if (rows.size() >= spec.limit()) {
+                            limitReached = true;
+                            break;
+                        }
                         rowsRead++;
                         consumedInSplit++;
                         if (skip > 0) {
                             skip--;
                             continue;
                         }
-                        List<Object> values = RowValues.toJava(row, projectedTypes, spec.outputCount());
+                        List<Object> values = RowValues.toJava(row, projectedTypes, projectedTypes.size());
                         // 判定用完整值，结果用截短的那一份：contains 命中的位置可能在
                         // 512 个字符之后，先截再判会把该命中的行悄悄判成不命中
                         if (PreviewFilters.testAll(values, spec.filters())) {
-                            rows.add(PreviewValues.truncate(values));
+                            // 过滤列可以只参与判定，判定之后再收窄输出。
+                            rows.add(PreviewValues.truncate(values.subList(0, spec.outputCount())));
                         }
                         if (rowsRead % DEADLINE_CHECK_EVERY == 0) {
                             checkDeadline(spec.deadlineNanos(), rowsRead);
                         }
-                        if (rows.size() >= spec.limit()) {
+                        if (rows.size() >= spec.limit() && index + 1 < splits.size()) {
                             limitReached = true;
                             break;
                         }
@@ -285,7 +291,7 @@ public class PaimonPreviewTable implements PreviewTable {
             filesRead++;
             bytesRead += splitSize(split);
             if (limitReached) {
-                exhausted = index == splits.size() - 1;
+                exhausted = false;
                 nextSplit = index;
                 nextSplitRows = consumedInSplit;
                 break;

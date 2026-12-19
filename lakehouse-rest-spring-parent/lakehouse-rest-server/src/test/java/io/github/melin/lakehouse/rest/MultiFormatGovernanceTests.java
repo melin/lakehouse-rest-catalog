@@ -204,4 +204,25 @@ class MultiFormatGovernanceTests {
         call(200, post(moved + "/declare"), "{}");
         verifyReplacement(catalog, original);
     }
+
+    @Test
+    void damagedAndMissingManifestsDoNotStopCatalogScan() throws Exception {
+        catalog("mixed", "LANCE");
+        call(200, post("/lance/v1/namespace/mixed$db/create"), "{}");
+        for (String name : List.of("broken", "missing", "valid")) {
+            String location = call(200, post("/lance/v1/table/mixed$db$" + name + "/declare"), "{}")
+                    .get("location").asString();
+            if (name.equals("missing")) continue;
+            Path root = Files.createDirectories(Path.of(URI.create(location)).resolve("_versions"));
+            Files.write(root.resolve("1.manifest"), name.equals("broken") ? LanceManifestFixture.truncated()
+                    : LanceManifestFixture.manifest(1, null,
+                            List.of(new FieldSpec(2, "id", 1, 0, "int64", false)), 0, 0));
+        }
+        var scan = call(202, post(M + "/sensitivity-scans"), """
+                {"catalog":"mixed","scope":"CATALOG","mode":"METADATA_ONLY","execution":"IN_PROCESS"}
+                """);
+        var result = call(200, get(M + "/sensitivity-scans/" + scan.get("scanId").asString()), null);
+        assertEquals(2, result.get("tablesFailed").asInt(), result.toString());
+        assertEquals(1, result.get("columnsScanned").asInt(), result.toString());
+    }
 }

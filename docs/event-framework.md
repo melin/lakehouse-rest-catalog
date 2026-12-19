@@ -258,7 +258,8 @@ CatalogEventListener（Spring 收集全部 bean，逐个分发）
 
 ## 4. 读取契约：增量流与远程分页
 
-同一个端点上有两种翻法，**互斥**（判据是 `page` 是否为空）：
+同一个端点上有两种翻法，**互斥**（给出 page 或 pageSize 即进入分页模式）。两种模式都支持 fromMs 和 toMs，按 occurredAt 的 Unix 毫秒值过滤，包含两端，可单独指定任一端。起点晚于终点时返回 400。
+
 
 ```
 GET /api/console/v1/events?since=<id>&catalog=<name>&category=<name>&type=<wire>&limit=100

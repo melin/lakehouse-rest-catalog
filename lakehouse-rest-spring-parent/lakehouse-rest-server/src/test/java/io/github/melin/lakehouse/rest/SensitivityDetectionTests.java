@@ -294,17 +294,22 @@ class SensitivityDetectionTests {
      */
     @Test
     void coreLevelIsDowngradedToPending() {
-        DetectorConfig config = DetectorConfigJson.parse("{\"name\":{\"patterns\":[\"id_card\"]},"
-                + "\"type\":{\"types\":[\"char\"],\"lengths\":[[15,18]]}}");
-        // 阈值压到 0.40：0.45 的元数据判定本该自动落标，好让分级闸门成为唯一变量
+        DetectorConfig config = DetectorConfigJson.parse("""
+                {"name":{"patterns":["id_card"]},"type":{"types":["char"],"lengths":[[15,18]]},
+                 "value":{"regex":"^sample$"}}
+                """);
+        // 即使降低阈值，纯元数据也不能落标。再用带样本的对照组验证分级限制。
         CandidateType core = new CandidateType("CN_ID_CARD", "CORE", 0.40, true, config);
         CandidateType l4 = new CandidateType("CN_ID_CARD", "L4", 0.40, true, config);
         ScanColumn column = new ScanColumn("id_card_no", "CHAR(18)", null);
 
-        Match l4Match = SensitivityDetectors.detect("cat", "t", column, List.of(l4)).get(0);
-        Match coreMatch = SensitivityDetectors.detect("cat", "t", column, List.of(core)).get(0);
+        assertEquals(FindingState.PENDING,
+                SensitivityDetectors.detect("cat", "t", column, List.of(l4)).get(0).state());
+        var samples = new SensitivityDetectors.ColumnValues(java.util.Collections.nCopies(500, "sample"));
+        Match l4Match = SensitivityDetectors.detect("cat", "t", column, List.of(l4), samples).get(0);
+        Match coreMatch = SensitivityDetectors.detect("cat", "t", column, List.of(core), samples).get(0);
 
-        assertEquals(0.45, l4Match.confidence(), 1e-9);
+        assertEquals(0.85, l4Match.confidence(), 1e-9);
         assertEquals(l4Match.confidence(), coreMatch.confidence(), 1e-9,
                 "两个对照的分数必须完全相同");
         assertEquals(FindingState.AUTO_APPLIED, l4Match.state(), "L4 + 过阈值 → 自动落标");

@@ -307,7 +307,7 @@ confidence = clamp( 0.35·s_name + 0.10·s_type + 0.40·s_value + 0.10·s_dict +
 - 允许：`CN_ID_CARD`、`CN_MOBILE`、`BANK_CARD`、`CN_USCC`、`EMAIL`、`IP`、`CREDENTIAL`
 - **永不允许**：`PERSON_NAME`、`ADDRESS`、`SALARY`、`MEDICAL_DIAGNOSIS`——这几类的误报率天然高（`name` 可能是商品名、`amount` 可能是库存），一旦自动应用就是**误脱敏**：数据被 mask 掉但没人知道为什么，业务侧只会看到「值突然全是 `****`」。
 
-这两条独立开关：`auto_apply` 是类型属性，`min_confidence` 是阈值，**两者同时满足**才自动落标。反过来说，治理员想让「姓名」也自动，必须显式改类型配置——这个动作本身会被审计，责任可追。
+白名单外的类型（含自定义类型）不能开启自动应用。白名单内仍要求已采样、分级为 L1–L4、开启 auto_apply 并达到 min_confidence。纯元数据命中最多进入待审。服务端接收作业结果时会复核当前生效的配置，已有人工结论不随配置变化回溯调整。
 
 ### 5.4 采样与安全（识别系统自己不能变成泄漏面）
 

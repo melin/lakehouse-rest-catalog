@@ -234,24 +234,29 @@ class SensitivityPushScanTests {
                 {"database": "push_db", "table": "push_a", "status": "SCANNED", "columnsScanned": 2,
                  "findings": [{"column": "id_card", "typeCode": "CN_ID_CARD", "confidence": 0.92,
                                "state": "AUTO_APPLIED", "scores": {"name": 0.35, "value": 0.40},
-                               "maskedSamples": ["1101**********1234"], "samplingMode": "HEAD"}]}
+                               "maskedSamples": ["1101**********1234"], "samplingMode": "HEAD"},
+                              {"column":"id","typeCode":"PERSON_NAME","confidence":0.99,"state":"AUTO_APPLIED"},
+                              {"column":"id","typeCode":"CN_MOBILE","confidence":0.20,"state":"AUTO_APPLIED"}]}
                 """;
 
         jsonWithToken(204, "POST", M + "/sensitivity-scans/" + scanId + "/items", body, CALLBACK_TOKEN);
         JsonNode first = json(200, "GET", M + "/sensitivity-scans/" + scanId, null);
         assertEquals(1, first.get("tablesScanned").asInt());
-        assertEquals(1, first.get("findingsCreated").asInt());
+        assertEquals(3, first.get("findingsCreated").asInt());
         assertEquals(0, first.get("tablesFailed").asInt());
 
         JsonNode findings = json(200, "GET", M + "/sensitivity-findings?catalog=" + PREFIX
                 + "&table=" + DB + ".push_a", null).get("items");
-        assertEquals(1, findings.size(), "一条回调只产一条 finding：" + findings);
-        assertEquals("AUTO_APPLIED", findings.get(0).get("state").asString());
-        assertEquals("id_card", findings.get(0).get("column").asString());
+        assertEquals(3, findings.size());
+        for (JsonNode finding : findings) {
+            // 回调要求自动落标时仍需核对类型和阈值。
+            String expected = "id_card".equals(finding.get("column").asString()) ? "AUTO_APPLIED" : "PENDING";
+            assertEquals(expected, finding.get("state").asString());
+        }
 
         jsonWithToken(204, "POST", M + "/sensitivity-scans/" + scanId + "/items", body, CALLBACK_TOKEN);
         JsonNode second = json(200, "GET", M + "/sensitivity-scans/" + scanId, null);
-        assertEquals(1, second.get("findingsCreated").asInt(),
+        assertEquals(3, second.get("findingsCreated").asInt(),
                 "重复回调不该再落一条同列同型的 finding（作业重投、多副本竞争都走这条路）");
         assertEquals(1, second.get("tablesScanned").asInt());
         assertEquals(2, second.get("columnsScanned").asInt());
@@ -278,7 +283,7 @@ class SensitivityPushScanTests {
         JsonNode after = json(200, "GET", M + "/sensitivity-scans/" + scanId, null);
         assertEquals(1, after.get("tablesScanned").asInt());
         assertEquals(1, after.get("tablesFailed").asInt());
-        assertEquals(1, after.get("findingsCreated").asInt());
+        assertEquals(3, after.get("findingsCreated").asInt());
 
         // 自动应用会落**两行**：列级一条（id_card）+ 表级一条（tagKey=sensitivity.level，
         // column 是空串）。表级标签是设计里的既定形状（§4.3），因此这里按 tableLevel 分开数，

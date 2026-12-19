@@ -45,7 +45,7 @@
 
 ### Requirement: 探测与分类分级
 
-系统 SHALL 按证据强度、阈值和类型限制决定是否自动分类。
+系统 SHALL 仅对有采样、位于白名单、启用自动应用、分级允许且达到阈值的命中自动分类。纯元数据命中只进入待审。接收作业回调时按当前有效类型复核。
 
 #### Scenario: 元数据与样本命中探测器且置信度达到阈值
 
@@ -119,6 +119,7 @@
 
 ## 依据
 
+- [第五批扫描、预览与控制台验收](../../../docs/frs/p1-scan-console-acceptance.md#frs-0031)
 - [技术文档](../../../docs/sensitive-data-design.md)
 - 实现 · [SensitivityScanService](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivityScanService.java)、[SensitivityDecisionService](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivityDecisionService.java)、[SensitivityLifecycleListener](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivityLifecycleListener.java)
 - 回归 · [SensitivityApiTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SensitivityApiTests.java)、[SensitivityLifecycleTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SensitivityLifecycleTests.java)、[SensitivityScheduleApiTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SensitivityScheduleApiTests.java)

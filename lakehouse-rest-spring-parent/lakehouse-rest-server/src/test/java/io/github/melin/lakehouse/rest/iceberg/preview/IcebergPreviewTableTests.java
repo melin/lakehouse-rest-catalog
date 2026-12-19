@@ -20,15 +20,7 @@ import org.apache.iceberg.types.Types;
 import org.junit.jupiter.api.Test;
 
 /**
- * Iceberg 预览表对象上**不需要数据文件**就能成立的那些契约。
- *
- * <p>能在这里钉住的是四件事：列怎么描述（类型文本 / 粗分类 / 是否分区列）、
- * 分区字段与变换怎么暴露、快照 id 怎么回答、空表读一页该是什么结果。它们都是
- * "把格式翻译成预览契约"的翻译层，也正是最容易把 {@code timestamptz} 当成
- * {@code timestamp}、或者把 {@code day(ts)} 暴露成 {@code ts_day} 的地方。
- *
- * <p>真实的数据读取（parquet / delete 文件 / 分区裁剪）需要真的写一个 Iceberg 表，
- * 那属于端到端验收（设计文档 §14 的 M2 条目），不在这里造假。
+ * 同时覆盖纯元数据场景和真实本地文件读取。
  */
 class IcebergPreviewTableTests {
 
@@ -127,5 +119,49 @@ class IcebergPreviewTableTests {
     private static TableMetadata metadata(PartitionSpec spec) {
         return TableMetadata.newTableMetadata(SCHEMA, spec, "file:///tmp/warehouse/db/orders",
                 Map.of("format-version", "2"));
+    }
+
+    @Test
+    void realParquetProjectionNullAndContinuation(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        var tables = new org.apache.iceberg.hadoop.HadoopTables(new org.apache.hadoop.conf.Configuration());
+        var live = tables.create(SCHEMA, dir.resolve("live").toUri().toString());
+        var output = live.io().newOutputFile(dir.resolve("rows.parquet").toUri().toString());
+        var writer = org.apache.iceberg.parquet.Parquet.write(output).schema(SCHEMA)
+                .createWriterFunc(org.apache.iceberg.data.parquet.GenericParquetWriter::create)
+                .<org.apache.iceberg.data.Record>build();
+        try (writer) {
+            for (long id = 1; id <= 2; id++) {
+                var row = org.apache.iceberg.data.GenericRecord.create(SCHEMA);
+                row.setField("id", id);
+                row.setField("name", id == 1 ? "alpha" : null);
+                writer.add(row);
+            }
+        }
+        live.newAppend().appendFile(org.apache.iceberg.DataFiles.builder(live.spec())
+                .withPath(output.location()).withFileSizeInBytes(writer.length()).withRecordCount(2).build()).commit();
+        var repo = org.mockito.Mockito.mock(io.github.melin.lakehouse.rest.domain.repo.CatalogRepository.class);
+        org.mockito.Mockito.when(repo.findById("cat")).thenReturn(java.util.Optional.of(
+                new io.github.melin.lakehouse.rest.domain.entity.CatalogEntity()));
+        var factory = org.mockito.Mockito.mock(io.github.melin.lakehouse.rest.service.StorageFileIoFactory.class);
+        org.mockito.Mockito.when(factory.open(org.mockito.Mockito.any(), org.mockito.Mockito.any()))
+                .thenReturn(org.apache.paimon.fs.local.LocalFileIO.create());
+        var access = new io.github.melin.lakehouse.rest.service.StorageFileAccess(repo, factory);
+        var operations = ((org.apache.iceberg.BaseTable) live).operations();
+        var reader = new IcebergPreviewTable(access, "cat", operations.current(), "live", null);
+        var page = reader.read(new PreviewTable.ReadSpec(new int[] {1, 0}, 2, List.of(), List.of(),
+                0, 0, 1, 8, 64000000L, 0));
+        assertEquals(List.of(List.of("alpha", 1L)), page.rows());
+        assertFalse(page.exhausted());
+        var next = reader.read(new PreviewTable.ReadSpec(new int[] {1, 0}, 2, List.of(), List.of(),
+                page.nextSplitOffset(), page.nextSplitRows(), 1, 8, 64000000L, 0));
+        assertEquals(List.of(java.util.Arrays.asList(null, 2L)), next.rows());
+        assertTrue(next.exhausted());
+        var filter = new io.github.melin.lakehouse.rest.preview.PreviewFilters.Compiled(1, "eq", "alpha", Kind.TEXT);
+        var selected = reader.read(new PreviewTable.ReadSpec(new int[] {0, 1}, 1, List.of(filter), List.of(),
+                0, 0, 10, 8, 64000000L, 0));
+        assertEquals(List.of(List.of(1L)), selected.rows());
+        assertEquals(List.of(Kind.NUMBER, Kind.TEXT, Kind.TEMPORAL),
+                reader.columns().stream().map(PreviewColumn::kind).toList());
     }
 }

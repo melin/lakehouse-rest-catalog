@@ -368,13 +368,13 @@ FRS-0030 通过
 
 ## FRS-0031
 
-**其余模块 · 缺验收证据**　缺失及损坏清单会报错，扫描循环有逐表失败计数。
-
-补一坏一好混合目录的进程内扫描结果，分别记录缺失和损坏。依据见[LanceGovernanceSchema](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-lance/src/main/java/io/github/melin/lakehouse/rest/lance/service/LanceGovernanceSchema.java)、[SensitivityScanService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivityScanService.java)。
+**P1 · 通过**　[第五批验收记录](p1-scan-console-acceptance.md#frs-0031)。
 
 [sensitive-data · 多格式元数据扫描和标签迁移](../../openspec/specs/sensitive-data/spec.md#requirement-多格式元数据扫描和标签迁移)
 
-- 场景验收 FRS-0031 · 进程内元数据扫描读取不到 Lance manifest 或 manifest 损坏 · 待验收 · 需确认该表计入 tablesFailed，其他表可继续扫描。
+- 场景验收 FRS-0031 · 进程内元数据扫描读取不到 Lance manifest 或 manifest 损坏 · 通过 · 同一 Lance 目录的缺失、截断和有效清单分别扫描，tablesFailed=2，正常表扫描 1 列。
+
+FRS-0031 通过
 
 ## FRS-0032
 
@@ -1011,15 +1011,15 @@ FRS-0089 通过
 
 ## FRS-0090
 
-**其余模块 · 缺验收证据**　托管入口及回退已有断言，连接设置有独立入口。
-
-补切换地址后成功、不可达与认证失败的诊断。依据见[SettingsView.vue](../../lakehouse-rest-console/src/views/SettingsView.vue)、[ConsoleApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ConsoleApiTests.java)。
+**P1 · 通过**　[第五批验收记录](p1-scan-console-acceptance.md#frs-0090)。
 
 [console · 控制台托管与连接自检](../../openspec/specs/console/spec.md#requirement-控制台托管与连接自检) · [原始范围](../../docs/console.md) · 验证静态资源、前端路由回退、服务地址变更和连接诊断。
 
 - 实现与配置 · [IndexController.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/IndexController.java)
 - 场景验收 FRS-0090 · 访问控制台根、前端路由或不存在的静态资源 · 通过 · 入口可访问，客户端路由回退至入口，缺失资源返回 404。[ConsoleApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ConsoleApiTests.java) `consoleRootRedirectsToTrailingSlash`、`consoleDirectoryUrlForwardsToEntryPage`、`consoleEntryIsServedAtItsRealUrl`、`clientSideRoutesFallBackToEntryPage`、`missingAssetStillReturns404`、`consoleHtmlReferencesExistingAssets`
-- 场景验收 FRS-0090 · 切换服务地址后检查连接诊断及错误提示 · 待验收 · 诊断反映当前服务地址的可达性。
+- 场景验收 FRS-0090 · 切换服务地址后检查连接诊断及错误提示 · 通过 · Chrome 切换不可达和可达地址，三项诊断跟随新地址，先显示无法连接，恢复后通过。
+
+FRS-0090 通过
 
 ## FRS-0091
 
@@ -1032,15 +1032,15 @@ FRS-0091 通过
 
 ## FRS-0092
 
-**其余模块 · 缺验收证据**　存在三个格式的浏览视图，Lance 路径编码已有单测。
-
-补浏览器从目录进入库表与详情的请求及显示结果。依据见[BrowseView.vue](../../lakehouse-rest-console/src/views/BrowseView.vue)、[IcebergBrowseView.vue](../../lakehouse-rest-console/src/views/IcebergBrowseView.vue)、[LanceBrowseView.vue](../../lakehouse-rest-console/src/views/LanceBrowseView.vue)。
+**P1 · 通过**　[第五批验收记录](p1-scan-console-acceptance.md#frs-0092)。
 
 [console · 三格式目录浏览](../../openspec/specs/console/spec.md#requirement-三格式目录浏览) · [原始范围](../../docs/console.md) · 分格式加载库表与详情，核对 Lance 命名空间和 Iceberg 入口。
 
 - 实现与配置 · [BrowseView.vue](../../lakehouse-rest-console/src/views/BrowseView.vue)、[IcebergBrowseView.vue](../../lakehouse-rest-console/src/views/IcebergBrowseView.vue)、[LanceBrowseView.vue](../../lakehouse-rest-console/src/views/LanceBrowseView.vue)
 - 场景验收 FRS-0092 · 控制台解析 Lance 多段命名空间 · 通过 · 按层级生成浏览标识。[lance.test.mjs](../../lakehouse-rest-console/tools/lance-tests/lance.test.mjs)（Node 单测）
-- 场景验收 FRS-0092 · 逐格式打开目录、库表和详情，检查入口及请求路径 · 待验收 · 各入口解析到所属协议的表详情。
+- 场景验收 FRS-0092 · 逐格式打开目录、库表和详情，检查入口及请求路径 · 通过 · 三格式 shop.orders 逐级打开，REST 路径、详情路由和返回对象相符，Lance 分隔符编码为 %24。
+
+FRS-0092 通过
 
 ## FRS-0093
 
@@ -1058,27 +1058,27 @@ FRS-0093 通过
 
 ## FRS-0094
 
-**其余模块 · 缺验收证据**　请求序号过滤过期响应，卸载时清理定时器。偏好测试未覆盖页面生命周期。
-
-补乱序返回与切页卸载的交互证据。依据见[composables/index.js](../../lakehouse-rest-console/src/composables/index.js)、[autoRefresh.js](../../lakehouse-rest-console/src/utils/autoRefresh.js)。
+**P1 · 通过**　[第五批验收记录](p1-scan-console-acceptance.md#frs-0094)。
 
 [console · 列表自动刷新](../../openspec/specs/console/spec.md#requirement-列表自动刷新) · [原始范围](../../docs/console.md) · 分页和筛选变化后丢弃过期响应，离开页面停止轮询。
 
 - 实现与配置 · [autoRefresh.js](../../lakehouse-rest-console/src/utils/autoRefresh.js)
 - 场景验收 FRS-0094 · 切换列表页并修改自动刷新偏好 · 通过 · 按列表独立保存偏好，按页面状态决定是否跳过轮询。[autoRefresh.test.mjs](../../lakehouse-rest-console/tools/auto-refresh-tests/autoRefresh.test.mjs)（Node 单测）
-- 场景验收 FRS-0094 · 分页、筛选后模拟响应乱序和页面卸载，检查旧响应与定时器 · 待验收 · 旧结果不能覆盖新页，离开页面后停止刷新。
+- 场景验收 FRS-0094 · 分页、筛选后模拟响应乱序和页面卸载，检查旧响应与定时器 · 通过 · 真实 Vue 组合函数按新筛选、旧页、旧静默请求的顺序回包，保留新结果，卸载后计时器归零。
+
+FRS-0094 通过
 
 ## FRS-0095
 
-**其余模块 · 缺验收证据**　后端已有旧版本返回 409 的记录。
-
-补两会话同时编辑时页面提示、重载和最终值。依据见[CatalogDetailView.vue](../../lakehouse-rest-console/src/views/CatalogDetailView.vue)、[ManagementApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ManagementApiTests.java)。
+**P1 · 通过**　[第五批验收记录](p1-scan-console-acceptance.md#frs-0095)。
 
 [console-catalog · 目录配置及并发编辑](../../openspec/specs/console-catalog/spec.md#requirement-目录配置及并发编辑) · [原始范围](../../docs/console-catalog-detail.md) · 查看概览和存储，修改默认属性时检测并发冲突。
 
 - 实现与配置 · [CatalogDetailView.vue](../../lakehouse-rest-console/src/views/CatalogDetailView.vue)
 - 场景验收 FRS-0095 · 更新已有目录配置时提交旧版本 · 通过 · 检测并发版本冲突。[ManagementApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ManagementApiTests.java) `catalogLifecycleAndVersioning`
-- 场景验收 FRS-0095 · 在两个浏览器会话检查概览、存储和默认属性编辑冲突 · 待验收 · 后提交的过期版本不能覆盖先前修改。
+- 场景验收 FRS-0095 · 在两个浏览器会话检查概览、存储和默认属性编辑冲突 · 通过 · Chrome 双会话覆盖存储、表默认值和交错提交，三次过期提交均为 409，概览只读，回读保留成功版本。
+
+FRS-0095 通过
 
 ## FRS-0096
 
@@ -1094,15 +1094,15 @@ FRS-0096 通过
 
 ## FRS-0097
 
-**其余模块 · 缺验收证据**　各格式的详情和操作入口不同，部分危险操作位于浏览页。
-
-按实际入口核对确认、取消及无副作用。依据见[TableView.vue](../../lakehouse-rest-console/src/views/TableView.vue)、[IcebergTableView.vue](../../lakehouse-rest-console/src/views/IcebergTableView.vue)、[LanceTableView.vue](../../lakehouse-rest-console/src/views/LanceTableView.vue)。
+**P1 · 通过**　[第五批验收记录](p1-scan-console-acceptance.md#frs-0097)。
 
 [console-table · 表详情与操作保护](../../openspec/specs/console-table/spec.md#requirement-表详情与操作保护) · [原始范围](../../docs/console-table-detail.md) · 按表类型展示结构、分区、快照、配置和可用操作，危险操作需确认。
 
 - 实现与配置 · [TableView.vue](../../lakehouse-rest-console/src/views/TableView.vue)、[IcebergTableView.vue](../../lakehouse-rest-console/src/views/IcebergTableView.vue)、[LanceTableView.vue](../../lakehouse-rest-console/src/views/LanceTableView.vue)
 - 场景验收 FRS-0097 · 切换不同格式的表详情 · 通过 · 按格式提供对应的详情视图和操作入口。[verify-console.py](../../scripts/verify-console.py)（静态校验）
-- 场景验收 FRS-0097 · 逐类检查结构、分区、快照、配置与危险操作二次确认 · 待验收 · 仅展示适用操作，取消确认时不执行危险操作。
+- 场景验收 FRS-0097 · 逐类检查结构、分区、快照、配置与危险操作二次确认 · 通过 · 核对两种快照表和 Lance 版本、结构及属性，取消两次删表未发 DELETE，Lance 浏览页无删表入口。
+
+FRS-0097 通过
 
 ## FRS-0098
 
@@ -1120,39 +1120,39 @@ FRS-0098 通过
 
 ## FRS-0099
 
-**其余模块 · 缺验收证据**　两读取器有本地投影和空表证据。
-
-补相同类型值的转换对照及未支持格式提示。依据见[PaimonPreviewTable](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/preview/PaimonPreviewTable.java)、[IcebergPreviewTable](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/preview/IcebergPreviewTable.java)。
+**P1 · 通过**　[第五批验收记录](p1-scan-console-acceptance.md#frs-0099)。
 
 [preview · 预览读取器](../../openspec/specs/preview/spec.md#requirement-预览读取器) · [原始范围](../../docs/table-data-preview-design.md) · Paimon 与 Iceberg 分别验证类型转换、空表及不支持格式提示。
 
 - 实现与配置 · [PaimonPreviewTable.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/preview/PaimonPreviewTable.java)、[IcebergPreviewTable.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/preview/IcebergPreviewTable.java)
 - 场景验收 FRS-0099 · 预览本地 Paimon Parquet 表和无快照 Iceberg 表 · 通过 · 保持投影顺序，返回列类型，空表读取正常结束。[PaimonPreviewReadTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/paimon/preview/PaimonPreviewReadTests.java) `readsRowsFromALocalParquetTable`、`projectionKeepsColumnOrder` [IcebergPreviewTableTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/iceberg/preview/IcebergPreviewTableTests.java) `columnsDescribeTypeKindAndThePartitionFlag`、`aTableWithoutSnapshotsReportsNullSnapshotIds`、`readingAnEmptyTableIsExhaustedInsteadOfAnError`
-- 场景验收 FRS-0099 · 两种格式对照类型转换与不支持格式提示 · 待验收 · 返回值符合列类型，未支持的读取方式明确提示。
+- 场景验收 FRS-0099 · 两种格式对照类型转换与不支持格式提示 · 通过 · 本地 Paimon 和 Iceberg Parquet 验证逆序投影、空值及列类型。未装配对应读取器时返回 400，指出格式与模块。
+
+FRS-0099 通过
 
 ## FRS-0100
 
-**其余模块 · 缺验收证据**　分区规划、过滤列补读和请求限额分别实现。
-
-补组合过滤时实际样本行、行数和限额。依据见[PartitionPlanner](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/PartitionPlanner.java)、[TablePreviewService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/TablePreviewService.java)。
+**P1 · 通过**　[第五批验收记录](p1-scan-console-acceptance.md#frs-0100)。
 
 [preview · 分区过滤与采样](../../openspec/specs/preview/spec.md#requirement-分区过滤与采样) · [原始范围](../../docs/table-data-preview-design.md) · 核对默认分区、显式分区、列过滤和采样限额。
 
 - 实现与配置 · [PartitionPlanner.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/PartitionPlanner.java)
 - 场景验收 FRS-0100 · 自动选择分区或同时指定过滤条件和显式分区 · 通过 · 优先考虑分区过滤条件，回显显式选择，拒绝缺少值的显式模式。[PartitionPlannerTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/PartitionPlannerTests.java) `autoLocksTheNewestIdentityPartition`、`aSinglePartitionOverBudgetIsReportedInWarnings`、`aFilterOnAPartitionFieldWinsOverTheAutomaticCondition`、`anExplicitPartitionIsEchoedBack`、`explicitModeWithoutValuesIsA400`
-- 场景验收 FRS-0100 · 对照采样限额及普通列过滤后的记录 · 待验收 · 采样不超过限额且返回行符合过滤条件。
+- 场景验收 FRS-0100 · 对照采样限额及普通列过滤后的记录 · 通过 · CN 分区与普通列过滤共同生效，筛选列未输出，采样上限 1 行。
+
+FRS-0100 通过
 
 ## FRS-0101
 
-**其余模块 · 缺验收证据**　游标校验已有断言，预览服务按读取进度生成下一页及扫描统计。
-
-补连续翻页、读取预算耗尽和截断提示。依据见[PreviewCursorCodec](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/PreviewCursorCodec.java)、[TablePreviewService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/TablePreviewService.java)。
+**P1 · 通过**　[第五批验收记录](p1-scan-console-acceptance.md#frs-0101)。
 
 [preview · 游标和读取上限](../../openspec/specs/preview/spec.md#requirement-游标和读取上限) · [原始范围](../../docs/table-data-preview-design.md) · 验证续页一致性、篡改游标拒绝和达到扫描预算时的截断提示。
 
 - 实现与配置 · [PreviewCursorCodec.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/PreviewCursorCodec.java)
 - 场景验收 FRS-0101 · 提交空游标、有效游标或被改动的游标 · 通过 · 空值从首页开始，保留续读上下文并拒绝校验失败的游标。[PreviewCursorCodecTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/PreviewCursorCodecTests.java) `everyFieldSurvivesARoundTrip`、`blankMeansFirstPage`、`aTamperedPayloadIsRejected`、`aCursorSignedWithAnotherKeyIsRejected`、`theFingerprintCoversTheResolvedPartition`
-- 场景验收 FRS-0101 · 连续读取多页至扫描预算耗尽，核对截断提示及重复行 · 待验收 · 续页保持读取上下文并明确报告截断。
+- 场景验收 FRS-0101 · 连续读取多页至扫描预算耗尽，核对截断提示及重复行 · 通过 · 单分片每页 1 行无遗漏，跨 12 分片按 8+4 续读，首屏提示 8/12，13 个主键无重漏，末页无游标。
+
+FRS-0101 通过
 
 ## FRS-0102
 
@@ -1197,15 +1197,15 @@ FRS-0105 通过
 
 ## FRS-0107
 
-**其余模块 · 缺验收证据**　名称命中会读取列注释，评分和自动应用门槛有独立实现。
-
-补仅注释命中、自定义类型允许及禁止自动应用的对照。依据见[SensitivityDetectors](../../lakehouse-rest-spring-parent/lakehouse-rest-scan-kernel/src/main/java/io/github/melin/lakehouse/rest/scan/SensitivityDetectors.java)、[SensitivityScorer](../../lakehouse-rest-spring-parent/lakehouse-rest-scan-kernel/src/main/java/io/github/melin/lakehouse/rest/scan/SensitivityScorer.java)。
+**P1 · 通过**　[第五批验收记录](p1-scan-console-acceptance.md#frs-0107)。
 
 [sensitive-data · 探测与分类分级](../../openspec/specs/sensitive-data/spec.md#requirement-探测与分类分级) · [原始范围](../../docs/sensitive-data-design.md) · 验证名称、注释、样本和校验器的评分、阈值与自动应用白名单。
 
 - 实现与配置 · [SensitivityScorer.java](../../lakehouse-rest-spring-parent/lakehouse-rest-scan-kernel/src/main/java/io/github/melin/lakehouse/rest/scan/SensitivityScorer.java)
 - 场景验收 FRS-0107 · 元数据与样本命中探测器且置信度达到阈值 · 通过 · 按权重及校验结果评分，限制自动应用等级，纯元数据和禁用自动应用时不能自动确认。[SensitivityDetectionTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SensitivityDetectionTests.java) `weightsMatchTheDesignFormula`、`valueScoreIsPiecewiseLinear`、`validatorPassRateDampensValueScore`、`smallSampleDampensOnlyWhenSampled`、`decisionBandsAreInclusiveAtTheLowerBound`、`autoApplyFalseNeverAutoApplies`、`onlyL1ToL4AreAutomatable`、`metadataOnlyNeverReachesAutoApply`、`coreLevelIsDowngradedToPending`
-- 场景验收 FRS-0107 · 复验注释命中与自定义类型白名单 · 待验收 · 仅满足自动应用条件的命中直接生效。
+- 场景验收 FRS-0107 · 复验注释命中与自定义类型白名单 · 通过 · 注释命中、白名单内外类型及 0.84、0.85、0.86 阈值对照，检查 API、进程内判定与回调状态。
+
+FRS-0107 通过
 
 ## FRS-0108
 
@@ -1513,15 +1513,15 @@ FRS-0140 通过
 
 ## FRS-0141
 
-**其余模块 · 缺验收证据**　服务端有类别和游标断言，页面采用远程分页。
-
-补页面组合筛选、翻页及新增事件到达时的顺序。依据见[ConsoleEventService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/ConsoleEventService.java)、[EventsView.vue](../../lakehouse-rest-console/src/views/EventsView.vue)。
+**P1 · 通过**　[第五批验收记录](p1-scan-console-acceptance.md#frs-0141)。
 
 [audit · 增量读取和分页](../../openspec/specs/audit/spec.md#requirement-增量读取和分页) · [原始范围](../../docs/event-framework.md) · 验证游标续读、按条件翻页及事件控制台筛选。
 
 - 实现与配置 · [ConsoleEventService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/ConsoleEventService.java)
 - 场景验收 FRS-0141 · 按类别首次拉取事件再用游标续读 · 通过 · 返回最近窗口的升序事件，后续只返回游标之后的匹配事件。[ConsoleEventTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ConsoleEventTests.java) `categoryFilterNarrowsTheStreamAndRejectsUnknownValues`、`cursorReturnsOnlyNewerEvents`、`firstPageIsLatestWindowInAscendingOrder`
-- 场景验收 FRS-0141 · 在控制台联动分页与筛选，确认没有漏项或重复 · 待验收 · 页面与查询条件及事件顺序一致。
+- 场景验收 FRS-0141 · 在控制台联动分页与筛选，确认没有漏项或重复 · 通过 · 真实事件页按时间和类别筛选，20+4 条与基准 ID 逐一相符，切换类别回到第一页。
+
+FRS-0141 通过
 
 ## FRS-0160
 

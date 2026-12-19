@@ -907,7 +907,6 @@ watch([prefix, database, table], () => {
   previewLookup.error = ''
   overview.load()
   if (tab.value !== 'details') {
-    loadedTabs.add(tab.value)
     onTabChange(tab.value)
   }
   // 换表后策略与历史必须重拉。面板按 props 自己拼请求，不依赖 overview，

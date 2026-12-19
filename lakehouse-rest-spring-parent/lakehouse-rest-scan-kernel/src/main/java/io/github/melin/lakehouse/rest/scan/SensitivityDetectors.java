@@ -202,7 +202,8 @@ public final class SensitivityDetectors {
         // 分级本身不接受自动产出的类型（CORE / IMPORTANT）一律降级为待审：
         // 这两档按国标目录人工认定，探测器没有资格产出它们（§5.5）。
         if (state == SensitivityEnums.FindingState.AUTO_APPLIED
-                && !SensitivityScorer.levelAutomatable(type.level())) {
+                && (!values.sampled() || !SensitivityEnums.AUTO_APPLY_ALLOWED_TYPES.contains(type.typeCode())
+                    || !SensitivityScorer.levelAutomatable(type.level()))) {
             state = SensitivityEnums.FindingState.PENDING;
         }
         return Optional.of(new Match(type.typeCode(), scores, confidence, state));

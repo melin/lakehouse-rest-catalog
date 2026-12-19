@@ -40,9 +40,7 @@ public final class SensitivityEnums {
      * {@code amount} 可能是库存，一旦自动落标就是**误脱敏**——数据被 mask 掉但没人
      * 知道为什么，业务侧只看到值突然全成了星号。
      *
-     * <p><b>这个集合是「默认该开」的判据，不是「一定会开」的保证。</b>真正的开关是
-     * {@code SensitiveTypeEntity.autoApply}——治理员想让姓名也自动，必须显式去改类型
-     * 配置，而这个动作会被审计，责任可追（见 {@link #defaultAutoApply(String)}）。
+     * <p>白名单内仍可关闭自动应用。白名单外只允许人工确认。
      */
     public static final Set<String> AUTO_APPLY_ALLOWED_TYPES = Set.of(
             "CN_ID_CARD", "CN_MOBILE", "BANK_CARD", "CN_USCC", "EMAIL", "IP", "CREDENTIAL");

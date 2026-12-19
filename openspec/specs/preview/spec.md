@@ -22,7 +22,7 @@
 
 ### Requirement: 分区过滤与采样
 
-系统 SHALL 在采样限额内应用分区选择和过滤条件。
+系统 SHALL 在采样限额内应用分区选择和过滤条件。过滤完成后再移除仅用于判定的列。
 
 #### Scenario: 自动选择分区或同时指定过滤条件和显式分区
 
@@ -36,7 +36,7 @@
 
 ### Requirement: 游标和读取上限
 
-系统 SHALL 校验续页上下文并标明扫描预算导致的截断。
+系统 SHALL 校验续页上下文并标明扫描预算导致的截断。最后一个文件内还有未读行时仍须支持续页。
 
 #### Scenario: 提交空游标、有效游标或被改动的游标
 
@@ -59,6 +59,7 @@
 
 ## 依据
 
+- [第五批扫描、预览与控制台验收](../../../docs/frs/p1-scan-console-acceptance.md#frs-0099)
 - [PaimonPreviewReadTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/paimon/preview/PaimonPreviewReadTests.java)
 - [IcebergPreviewTableTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/iceberg/preview/IcebergPreviewTableTests.java)
 - [PaimonPreviewTable.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/preview/PaimonPreviewTable.java)

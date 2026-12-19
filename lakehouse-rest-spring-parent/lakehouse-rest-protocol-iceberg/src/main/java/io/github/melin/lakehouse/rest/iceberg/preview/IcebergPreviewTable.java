@@ -277,17 +277,19 @@ public class IcebergPreviewTable implements PreviewTable {
                         continue;
                     }
                     List<Object> values =
-                            IcebergRowValues.toJava(record, expectedFields, spec.outputCount());
+                            IcebergRowValues.toJava(record, expectedFields, expectedFields.size());
                     // 判定用完整值，结果用截短的那一份：contains 命中的位置可能在
                     // 512 个字符之后，先截再判会把该命中的行悄悄判成不命中
                     if (PreviewFilters.testAll(values, spec.filters())) {
-                        rows.add(PreviewValues.truncate(values));
+                        // 过滤列可以只参与判定，判定之后再收窄输出。
+                        rows.add(PreviewValues.truncate(values.subList(0, spec.outputCount())));
                     }
                     if (rowsRead % DEADLINE_CHECK_EVERY == 0) {
                         checkDeadline(spec.deadlineNanos(), rowsRead);
                     }
                     if (rows.size() >= spec.limit()) {
-                        limitReached = true;
+                        // 最后一个文件也可能跨页，不能仅按文件序号判定读完。
+                        limitReached = index + 1 < files.size() || iterator.hasNext();
                         break;
                     }
                 }
@@ -298,7 +300,7 @@ public class IcebergPreviewTable implements PreviewTable {
             filesRead++;
             bytesRead += task.file().fileSizeInBytes();
             if (limitReached) {
-                exhausted = index == files.size() - 1;
+                exhausted = false;
                 nextSplit = index;
                 nextSplitRows = consumedInSplit;
                 break;

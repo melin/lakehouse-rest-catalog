@@ -46,8 +46,17 @@ public class ConsoleEventService {
 
     @Transactional(readOnly = true)
     public ConsoleDtos.EventPage events(String catalog, String category, String type, Long since,
-                                        Integer limit, Integer page, Integer pageSize) {
+                                        Integer limit, Integer page, Integer pageSize, Long fromMs, Long toMs) {
         Specification<AuditEventEntity> filter = filter(catalog, category, type);
+        if (fromMs != null && toMs != null && fromMs > toMs) {
+            throw ApiException.badRequest("fromMs must not exceed toMs");
+        }
+        if (fromMs != null) {
+            filter = filter.and((root, query, cb) -> cb.greaterThanOrEqualTo(root.get("occurredAt"), fromMs));
+        }
+        if (toMs != null) {
+            filter = filter.and((root, query, cb) -> cb.lessThanOrEqualTo(root.get("occurredAt"), toMs));
+        }
 
         // 控制台的事件表是「倒序翻页」：第 1 页就是最新的那批，页码往前走就是往历史走。
         // 与增量流用的是同一份过滤条件，只是排序方向与翻法不同——两者互斥。

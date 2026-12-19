@@ -193,6 +193,9 @@ class SensitivityApiTests {
         assertFalse(created.get("autoApplyAllowed").asBoolean(),
                 "不在 §5.3 白名单里的类型不允许自动应用（防误脱敏）");
 
+        assertEquals(400, status("PUT", M + "/sensitive-types/CUSTOM_EMPNO", "{\"autoApply\":true}"));
+        assertFalse(json(200, "GET", M + "/sensitive-types/CUSTOM_EMPNO", null).get("autoApply").asBoolean());
+
         // 同一编码再建 → 409（唯一键是 type_code）
         assertEquals(409, status("POST", M + "/sensitive-types",
                 """

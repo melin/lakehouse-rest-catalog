@@ -602,6 +602,8 @@ async function loadDetailed() {
   const current = detailed.value
   try {
     current.data = await lanceApi.describeTable(fullId.value, { detailed: true })
+    // 外部客户端可能刚提交了首个 manifest，旧的空版本列表已经过期。
+    if (current === detailed.value) loadedTabs.delete('versions')
   } catch (cause) {
     if (cause?.payload?.code === 19) {
       current.notice = '这张表只有登记、还没有数据集：先由客户端写入数据，详细元数据才有内容。'
@@ -836,7 +838,6 @@ watch([prefix, namespace, table], () => {
   detailed.value = { loading: false, data: null, notice: '', error: '' }
   overview.load()
   if (tab.value !== 'details') {
-    loadedTabs.add(tab.value)
     onTabChange(tab.value)
   }
   // 换表后策略与历史必须重拉。面板按 props 自己拼请求，不依赖 overview，

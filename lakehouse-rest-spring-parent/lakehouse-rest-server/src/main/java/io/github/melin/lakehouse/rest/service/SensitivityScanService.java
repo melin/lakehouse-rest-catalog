@@ -45,6 +45,8 @@ import io.github.melin.lakehouse.rest.scan.SensitivityDetectors;
 import io.github.melin.lakehouse.rest.scan.SensitivityDetectors.CandidateType;
 import io.github.melin.lakehouse.rest.scan.SensitivityDetectors.ColumnValues;
 import io.github.melin.lakehouse.rest.scan.SensitivityDetectors.Match;
+import io.github.melin.lakehouse.rest.scan.SensitivityEnums;
+import io.github.melin.lakehouse.rest.scan.SensitivityScorer;
 import io.github.melin.lakehouse.rest.scan.SensitivityEnums.DetectorKind;
 import io.github.melin.lakehouse.rest.scan.SensitivityEnums.FindingState;
 import io.github.melin.lakehouse.rest.scan.SensitivityEnums.ScanExecution;
@@ -469,6 +471,16 @@ public class SensitivityScanService {
                 Set<String> written = existingKeys(scanId);
                 List<SensitivityFindingEntity> batch = new ArrayList<>(findings.size());
                 Set<String> columns = new HashSet<>();
+                // 作业可能仍持有旧配置。每批只加载一次当前生效的规则。
+                Map<String, CandidateType> allowed = new LinkedHashMap<>();
+                if (ScanMode.SAMPLED.name().equals(scan.getMode())) {
+                    for (CandidateType type : typeService.candidates()) {
+                        if (type.autoApply() && SensitivityEnums.AUTO_APPLY_ALLOWED_TYPES.contains(type.typeCode())
+                                && SensitivityScorer.levelAutomatable(type.level())) {
+                            allowed.put(type.typeCode(), type);
+                        }
+                    }
+                }
                 for (ScanFinding item : findings) {
                     String column = trimToNull(item.column());
                     if (column == null || trimToNull(item.typeCode()) == null) {
@@ -480,7 +492,7 @@ public class SensitivityScanService {
                     if (suppressed.contains(key) || !written.add(key)) {
                         continue;
                     }
-                    batch.add(remoteFinding(scan, database, table, column, hash, item, now));
+                    batch.add(remoteFinding(scan, database, table, column, hash, item, allowed.get(item.typeCode()), now));
                 }
                 if (!batch.isEmpty()) {
                     saved = findingRepository.saveAll(batch).size();
@@ -587,7 +599,7 @@ public class SensitivityScanService {
      */
     private SensitivityFindingEntity remoteFinding(SensitivityScanEntity scan, String database, String table,
                                                    String column, String referenceHash, ScanFinding item,
-                                                   long now) {
+                                                   CandidateType allowed, long now) {
         SensitivityFindingEntity entity = new SensitivityFindingEntity();
         entity.setScanId(scan.getId());
         entity.setCatalogName(scan.getCatalogName());
@@ -598,7 +610,8 @@ public class SensitivityScanService {
         entity.setTypeCode(item.typeCode());
         entity.setConfidence(item.confidence());
         entity.setMatchedDetectorsJson(Json.write(item.scores() == null ? Map.of() : item.scores()));
-        entity.setState(normalizeState(item.state()));
+        entity.setState(allowed != null && item.confidence() >= allowed.minConfidence()
+                ? normalizeState(item.state()) : FindingState.PENDING.name());
         List<String> masked = item.maskedSamples() == null ? List.of() : item.maskedSamples();
         if (!masked.isEmpty()) {
             entity.setMaskedSamplesJson(Json.write(masked));
