@@ -2,6 +2,7 @@ package io.github.melin.lakehouse.rest.lance.web;
 
 import io.github.melin.lakehouse.rest.lance.dto.LanceDtos;
 import io.github.melin.lakehouse.rest.lance.service.LanceTableService;
+import io.github.melin.lakehouse.rest.lance.support.LanceIds;
 import io.github.melin.lakehouse.rest.support.LanceErrors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -54,7 +55,18 @@ public class LanceTableController {
             @RequestParam(required = false) Boolean load_detailed_metadata,
             @RequestParam(required = false) Boolean check_declared,
             @RequestParam(required = false) Boolean with_table_uri,
-            @RequestParam(required = false) Boolean vend_credentials) {
+            @RequestParam(required = false) Boolean vend_credentials,
+            @RequestBody(required = false) LanceDtos.DescribeTableRequest request) {
+        // Lance Namespace 客户端通过 JSON 请求体传递取票意图。
+        if (request != null) {
+            LanceIds.requireSameAsBody(id, request.id(), delimiter);
+            if (request.vendCredentials() != null) {
+                if (vend_credentials != null && !vend_credentials.equals(request.vendCredentials())) {
+                    throw LanceErrors.invalidInput("conflicting vend_credentials values");
+                }
+                vend_credentials = request.vendCredentials();
+            }
+        }
         return tableService.describe(id, delimiter,
                 Boolean.TRUE.equals(load_detailed_metadata),
                 Boolean.TRUE.equals(check_declared),

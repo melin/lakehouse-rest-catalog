@@ -255,7 +255,12 @@ class LanceRestCatalogApiTests {
         json(200, "POST", "/lance/v1/table/" + TABLE_ID + "/declare?mode=exist_ok",
                 "{\"properties\":{}}");
 
-        // describe
+        // 两种取票标志矛盾、请求体表标识与路径不一致都必须拒绝。
+        String describePath = "/lance/v1/table/" + TABLE_ID + "/describe";
+        json(400, "POST", describePath + "?vend_credentials=false", "{\"vend_credentials\":true}");
+        json(400, "POST", describePath + "?vend_credentials=true", "{\"vend_credentials\":false}");
+        json(400, "POST", describePath, "{\"id\":[\"other\",\"db\",\"orders\"],\"vend_credentials\":true}");
+
         JsonNode described = json(200, "POST", "/lance/v1/table/" + TABLE_ID + "/describe", null);
         assertEquals(location, described.get("location").asString());
         assertEquals("v2", described.get("properties").get("lance.encoding").asString());

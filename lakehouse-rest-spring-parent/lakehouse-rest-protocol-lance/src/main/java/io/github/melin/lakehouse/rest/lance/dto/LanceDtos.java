@@ -107,6 +107,10 @@ public final class LanceDtos {
                                      @JsonProperty("page_token") String pageToken) {
     }
 
+    public record DescribeTableRequest(@JsonProperty("id") JsonNode id,
+                                       @JsonProperty("vend_credentials") Boolean vendCredentials) {
+    }
+
     /**
      * {@code POST .../declare}：登记建表意图。
      *

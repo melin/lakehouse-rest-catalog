@@ -236,6 +236,10 @@ public class IcebergCredentialService {
                 + "/tables/" + tableName + "/credentials";
         Map<String, String> config = new LinkedHashMap<>();
         config.put(KEY_REFRESH_ENDPOINT, endpoint);
+        // Iceberg 1.11 的 S3FileIO 后台刷新直接构造 VendedCredentialsProvider。
+        if (delegated.credentials().stream().anyMatch(entry -> entry.config().containsKey("s3.session-token"))) {
+            config.put("credentials.uri", endpoint.substring(1));
+        }
         return config;
     }
 

@@ -437,14 +437,19 @@ class VendingCredentialProviderTests {
         // 三个依赖都不参与 refreshConfig 的路径拼装，传 null 即可
         IcebergCredentialService service = new IcebergCredentialService(null, null, null, null);
         List<IcebergDtos.StorageCredential> entries =
-                List.of(new IcebergDtos.StorageCredential("s3://wh/db/t", Map.of("s3.region", "us-east-1")));
+                List.of(new IcebergDtos.StorageCredential("s3://wh/db/t", Map.of("s3.session-token", "fixture")));
 
         IcebergCredentialService.Delegated shortLived =
                 new IcebergCredentialService.Delegated(entries, true);
         Map<String, String> config = service.refreshConfig("lh", List.of("db"), "orders", shortLived);
         assertNotNull(config);
+        assertEquals("v1/lh/namespaces/db/tables/orders/credentials", config.get("credentials.uri"));
         assertEquals("/v1/lh/namespaces/db/tables/orders/credentials",
                 config.get("client.refresh-credentials-endpoint"));
+
+        var other = new IcebergCredentialService.Delegated(
+                List.of(new IcebergDtos.StorageCredential("gs://wh/db/t", Map.of())), true);
+        assertFalse(service.refreshConfig("lh", List.of("db"), "orders", other).containsKey("credentials.uri"));
 
         IcebergCredentialService.Delegated relay = new IcebergCredentialService.Delegated(entries, false);
         assertNull(service.refreshConfig("lh", List.of("db"), "orders", relay),
@@ -535,6 +540,18 @@ class VendingCredentialProviderTests {
         properties.getCredentialManager().setType("noop");
         assertEquals("DISABLED", CatalogCredentialSource.ofStored(config, properties).mode().name());
         assertEquals("DISABLED", CatalogCredentialSource.of(config, properties).mode().name());
+    }
+
+    @Test
+    void malformedStsSessionCannotBecomeStaticCredentials() {
+        for (StsSession invalid : List.of(new StsSession("key", "secret", "token", null),
+                new StsSession("key", "secret", "token", Instant.EPOCH),
+                new StsSession("key", "secret", "", Instant.now().plusSeconds(600)))) {
+            var manager = managerWith(new S3TokenCredentialProvider(properties, cipher, command -> invalid));
+            ApiException error = assertThrows(ApiException.class,
+                    () -> manager.vend(awsWithRole("arn:aws:iam::123:role/lakehouse"), "t1", "s3://wh/db/t"));
+            assertEquals(503, error.getStatus());
+        }
     }
 
     private DefaultStorageCredentialManager managerWith(S3TokenCredentialProvider provider) {

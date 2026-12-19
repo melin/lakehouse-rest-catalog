@@ -4,7 +4,7 @@
 
 ## 当前进度
 
-[第一、二批已完成](p0-warehouse-credential-acceptance.md)，[第三批静态凭据管理已完成](acceptance.md#frs-0073)。[第四批存储矩阵已完成](p0-storage-matrix.md)。P0 已通过 29/32。尚待确认 0077。0096 的实际分页入口在 CatalogDetailView，CatalogStoragePanel 用于存储统计。下表保留原估算。
+[第一、二批已完成](p0-warehouse-credential-acceptance.md)，[第三批静态凭据管理已完成](acceptance.md#frs-0073)。[第四批存储矩阵已完成](p0-storage-matrix.md)。[第五批三协议取票与刷新已完成](p0-credential-refresh.md)。P0 已通过 30/32，剩余 0075、0078 等待真实云资源。0096 的实际分页入口在 CatalogDetailView，CatalogStoragePanel 用于存储统计。下表保留原估算。
 
 ## 执行顺序
 
@@ -59,7 +59,7 @@
 
 ## FRS-0077
 
-**建议按三种协议分别验收，透明续期单独判定。** [场景](acceptance.md#frs-0077)已有取票触发测试。沿用 [WriteTicketTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/WriteTicketTests.java)、[IcebergCredentialService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergCredentialService.java)、[LanceCatalogSupport](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-lance/src/main/java/io/github/melin/lakehouse/rest/lance/service/LanceCatalogSupport.java) 的协议边界。FRS-0080 的主体令牌续期不能证明存储票据刷新。
+**已按三种协议分别验收，透明续期单独判定。** [结果与复验命令](p0-credential-refresh.md)。 [场景](acceptance.md#frs-0077)已有取票触发测试。沿用 [WriteTicketTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/WriteTicketTests.java)、[IcebergCredentialService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergCredentialService.java)、[LanceCatalogSupport](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-lance/src/main/java/io/github/melin/lakehouse/rest/lance/service/LanceCatalogSupport.java) 的协议边界。FRS-0080 的主体令牌续期不能证明存储票据刷新。
 
 | 格式 | 本期动作 | 必须记录 |
 | --- | --- | --- |

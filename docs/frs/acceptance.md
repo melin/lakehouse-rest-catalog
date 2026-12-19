@@ -853,15 +853,15 @@ FRS-0076 通过
 
 ## FRS-0077
 
-**P0 · 范围待确认**　[范围建议](p0-evidence-ce46f31.md#frs-0077)　Iceberg 有刷新配置，Paimon 有表级取票，Lance 返回存储选项。当前 Lance 连接器无自动续期钩子。
-
-分开验收显式重新取票和自动刷新。若要求 Lance 作业内无缝续期，需要连接器支持。依据见[IcebergCredentialService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergCredentialService.java)、[CredentialService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/CredentialService.java)、[LanceStorageOptions](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-lance/src/main/java/io/github/melin/lakehouse/rest/lance/service/LanceStorageOptions.java)。
+**P0 · 通过**　[双版本 Spark 结果与复验命令](p0-credential-refresh.md)。Paimon、Iceberg 验证同一表对象临期刷新和跨期读取，Lance 验证显式重取。Lance 长作业自动续期与真实云端验收不在本条结论内。
 
 [vending · 引擎取票与刷新](../../openspec/specs/vending/spec.md#requirement-引擎取票与刷新) · [原始范围](../../docs/credential-vending-design.md) · 区分 Paimon 请求、Iceberg 委派及刷新、Lance 描述及显式申请。
 
 - 实现与配置 · [CredentialService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/CredentialService.java)、[IcebergCredentialService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergCredentialService.java)、[LanceTableService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-lance/src/main/java/io/github/melin/lakehouse/rest/lance/service/LanceTableService.java)
 - 场景验收 FRS-0077 · 三种协议请求下发存储选项 · 通过 · Paimon 按权限取票，Iceberg 依赖委派请求，Lance 按显式下发标志返回。[WriteTicketTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/WriteTicketTests.java) `paimonTokenSignsAWriteTicketForACallerWhoMayUpdate`、`paimonTokenSignsAReadTicketForACallerWhoMayOnlySelect`、`icebergCredentialsFollowTheSameRule`、`icebergDelegationWithoutTheHeaderTouchesNothing`、`lanceStorageOptionsFollowTheSameRule`、`lanceWithoutTheVendFlagDoesNotCheckWriteAccess` [LanceCredentialAccessTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/LanceCredentialAccessTests.java) `withoutTheVendFlagNothingIsVendedOrChecked`
-- 场景验收 FRS-0077 · 分别通过引擎验证临期刷新与独立取票接口 · 待验收 · 只在对应协议允许并经授权时返回新票据。
+- 场景验收 FRS-0077 · 分别通过引擎验证临期刷新与独立取票接口 · 通过 · [StorageRefreshTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/StorageRefreshTests.scala) 的 `paimon`、`iceberg`、`lance` 在 Spark 3.5 和 4.1 各执行一次。[本地服务联调](../../scripts/test-storage-refresh.py) 逐协议验证撤权、签发失败与恢复。`VendingCredentialProviderTests` 验证长期票不宣告刷新和异常 STS 会话拒绝。
+
+FRS-0077 通过
 
 ## FRS-0078
 

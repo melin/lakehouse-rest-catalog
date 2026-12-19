@@ -31,17 +31,17 @@
 
 ### Requirement: 引擎取票与刷新
 
-系统 SHALL 遵循三种协议各自的取票触发条件。
+系统 SHALL 遵循三种协议各自的取票触发条件。每次请求都必须按当前主体和表策略重新授权。签发失败时不得回退到静态密钥或返回过期票，STS 会话必须包含完整密钥、会话令牌和未来的到期时间。
 
 #### Scenario: 三种协议请求下发存储选项
 
 - **WHEN** 三种协议请求下发存储选项
-- **THEN** Paimon 按权限取票，Iceberg 依赖委派请求，Lance 按显式下发标志返回。
+- **THEN** Paimon 按权限取票，Iceberg 依赖委派请求，Lance 普通描述不携带凭据。Lance describe 兼容查询参数和 JSON 请求体中的 `vend_credentials`，仅显式为真时可下发。标志冲突或请求体表标识与路径不一致时返回 400。
 
 #### Scenario: 分别通过引擎验证临期刷新与独立取票接口
 
 - **WHEN** 分别通过引擎验证临期刷新与独立取票接口
-- **THEN** 只在对应协议允许并经授权时返回新票据。
+- **THEN** Spark 3.5 和 4.1 中，Paimon 通过表级 `token` 临期重取，Iceberg 短票委派提供独立 `credentials` 端点，长期凭据不宣告刷新。两者复用原表的 FileIO 在首票到期前换票并在到期后继续读取。Lance 由调用方再次显式 describe 取票并使用新票读取，不承诺长作业自动续期。撤销 `USE_CREDENTIAL` 后再次取票返回 403。
 
 ### Requirement: 受保护表真实对象存储验收
 

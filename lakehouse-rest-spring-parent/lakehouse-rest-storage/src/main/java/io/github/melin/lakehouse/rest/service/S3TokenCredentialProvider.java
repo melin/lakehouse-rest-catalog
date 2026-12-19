@@ -134,6 +134,12 @@ public class S3TokenCredentialProvider implements CredentialProvider {
                 caller == null ? null : caller.id(),
                 caller == null ? null : caller.secret()));
 
+        if (session == null || session.expireTimeInMs() <= System.currentTimeMillis()
+                || session.accessKeyId() == null || session.accessKeyId().isBlank()
+                || session.secretAccessKey() == null || session.secretAccessKey().isBlank()
+                || session.sessionToken() == null || session.sessionToken().isBlank()) {
+            throw new ApiException(503, null, null, "STS returned incomplete or expired session credentials");
+        }
         Map<String, String> token = new LinkedHashMap<>();
         putLocators(token, s3);
         token.put(KEY_ACCESS, session.accessKeyId());
@@ -191,9 +197,6 @@ public class S3TokenCredentialProvider implements CredentialProvider {
      * 更短时会分叉，而分叉的方向恰好是「我们以为更长」——即客户端以为还能用。
      */
     private static long ttlSecondsOf(StsSession session) {
-        if (session.expiration() == null) {
-            return 1L;
-        }
         return Math.max(1L, Duration.between(Instant.now(), session.expiration()).toSeconds());
     }
 }
