@@ -260,6 +260,11 @@ open http://localhost:8080/doc.html
 `/v3/api-docs` 是 OpenAPI 原文（分组版 `/v3/api-docs/{group}`），
 `/swagger-ui.html` 保留原生 UI——knife4j 的页面出问题时可用来分辨问题在 UI 还是文档本身。
 
+要关闭文档，可在启动时指定 `--springdoc.api-docs.enabled=false`。默认情况下，
+Knife4j 和 Swagger UI 跟随该开关，`/doc.html`、`/swagger-ui.html` 和 OpenAPI 原文均返回 404。
+若另行配置过 `knife4j.enable` 或 `springdoc.swagger-ui.enabled`，请移除显式开启的覆盖值。
+控制台仍可访问，无需禁用全局静态资源映射。
+
 组名拼错（例如 `/v3/api-docs/paimonn`）回 **404** 并在 `message` 里带上写错的组名，
 不会变成 `500 Internal Server Error`——那是调用方的拼写错误，不是服务端故障。
 

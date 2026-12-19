@@ -662,8 +662,9 @@ spark.sql("CREATE PRINCIPAL IF NOT EXISTS svc_etl").collect()
 
 ## 10. 完整示例
 
-下面这段按顺序执行即可跑通全部 23 条语句，可直接粘贴进 `spark-sql`。
-前置：catalog `paimon` 存在（服务端默认配置会预置）。
+请在隔离测试环境的 `spark-sql` 会话中执行。预先在目录 `paimon` 中创建测试表
+`default.orders`（id INT、amount INT、phone STRING）。示例会修改并删除该表策略，
+并清理示例主体和角色，请勿使用已有业务表或业务身份。
 
 <!-- doc-example:begin -->
 ```sql
@@ -696,7 +697,18 @@ SHOW PERMISSIONS IN CATALOG paimon FOR USER doc_demo_etl;
 REVOKE DESCRIBE ON CATALOG_ALL paimon FROM USER doc_demo_etl;
 SHOW PERMISSIONS IN CATALOG paimon FOR USER doc_demo_etl;
 
--- ⑤ 清理：先撤授权与装配，再删角色与主体
+-- ⑤ 数据策略：行过滤、列脱敏、主体白名单、查询、清理
+SET `spark.lakehouse.rest.sql.confirm-destructive`=true;
+ALTER TABLE default.orders IN CATALOG paimon SET ROW FILTER amount > 100;
+ALTER TABLE default.orders IN CATALOG paimon ALTER COLUMN phone SET MASK show_last_n(4);
+ALTER TABLE default.orders IN CATALOG paimon SET POLICY FOR USER doc_demo_etl;
+SHOW POLICY ON TABLE default.orders IN CATALOG paimon;
+ALTER TABLE default.orders IN CATALOG paimon ALTER COLUMN phone DROP MASK;
+ALTER TABLE default.orders IN CATALOG paimon DROP ROW FILTER;
+ALTER TABLE default.orders IN CATALOG paimon DROP POLICY;
+SET `spark.lakehouse.rest.sql.confirm-destructive`=false;
+
+-- ⑥ 清理：先撤授权与装配，再删角色与主体
 REVOKE CREATEDATABASE ON CATALOG paimon FROM USER doc_demo_etl;
 REVOKE LIST, SELECT ON CATALOG_ALL paimon FROM USER doc_demo_etl;
 REVOKE UPDATE ON TABLE default.orders IN CATALOG paimon FROM USER doc_demo_etl;
@@ -706,17 +718,6 @@ REVOKE PRINCIPAL ROLE doc_demo_engineer FROM PRINCIPAL doc_demo_etl;
 DROP PRINCIPAL ROLE doc_demo_engineer;
 DROP PRINCIPAL doc_demo_etl;
 SHOW CATALOGS;
-
--- ⑥ 数据策略：行过滤、列脱敏、主体白名单、查询、清理
-SET `spark.lakehouse.rest.sql.confirm-destructive`=true;
-ALTER TABLE default.orders IN CATALOG paimon SET ROW FILTER amount > 100;
-ALTER TABLE default.orders IN CATALOG paimon ALTER COLUMN phone SET MASK show_last_n(4);
-ALTER TABLE default.orders IN CATALOG paimon SET POLICY FOR USER doc_demo_etl;
-SHOW POLICY ON TABLE default.orders IN CATALOG paimon;
-ALTER TABLE default.orders IN CATALOG paimon ALTER COLUMN phone DROP MASK;
-ALTER TABLE default.orders IN CATALOG paimon DROP ROW FILTER;
-ALTER TABLE default.orders IN CATALOG paimon DROP POLICY;
-UNSET spark.lakehouse.rest.sql.confirm-destructive;
 ```
 <!-- doc-example:end -->
 

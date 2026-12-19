@@ -1,8 +1,11 @@
 package io.github.melin.lakehouse.rest.config;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.ViewControllerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
@@ -61,6 +64,17 @@ public class WebConfig implements WebMvcConfigurer {
 
     private final BearerAuthInterceptor bearerAuthInterceptor;
     private final AuthorizationInterceptor authorizationInterceptor;
+
+    @Value("${knife4j.enable:true}")
+    private boolean knife4jEnabled;
+
+    @Override
+    public void addViewControllers(ViewControllerRegistry registry) {
+        // UI jar 中的静态入口在自动配置关闭后仍可被加载，只覆盖该路径以保留控制台资源。
+        if (!knife4jEnabled) {
+            registry.addStatusController("/doc.html", HttpStatus.NOT_FOUND);
+        }
+    }
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {

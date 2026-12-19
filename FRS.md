@@ -91,7 +91,7 @@
 | FRS-0080 | engine-auth | [长作业续期](openspec/specs/engine-auth/spec.md#requirement-长作业续期) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0080) |
 | FRS-0081 | spark-sql | [主体与角色 DDL](openspec/specs/spark-sql/spec.md#requirement-主体与角色-ddl) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0081) |
 | FRS-0082 | spark-sql | [角色和资源 DCL](openspec/specs/spark-sql/spec.md#requirement-角色和资源-dcl) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0082) |
-| FRS-0083 | spark-sql | [策略 SQL](openspec/specs/spark-sql/spec.md#requirement-策略-sql) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0083) |
+| FRS-0083 | spark-sql | [策略 SQL](openspec/specs/spark-sql/spec.md#requirement-策略-sql) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0083) |
 | FRS-0084 | spark-sql | [扩展加载与路由](openspec/specs/spark-sql/spec.md#requirement-扩展加载与路由) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0084) |
 | FRS-0085 | spark-connector | [Paimon 实表读写](openspec/specs/spark-connector/spec.md#requirement-paimon-实表读写) | 待验收 | 0/2 | [核对](docs/frs/acceptance.md#frs-0085) |
 | FRS-0086 | spark-connector | [Iceberg 实表读写](openspec/specs/spark-connector/spec.md#requirement-iceberg-实表读写) | 待验收 | 0/1 | [核对](docs/frs/acceptance.md#frs-0086) |
@@ -146,7 +146,7 @@
 | FRS-0161 | engineering | [模块与架构约束](openspec/specs/engineering/spec.md#requirement-模块与架构约束) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0161) |
 | FRS-0162 | operations | [JDK 17 与分发包](openspec/specs/operations/spec.md#requirement-jdk-17-与分发包) | 待验收 | 0/1 | [核对](docs/frs/acceptance.md#frs-0162) |
 | FRS-0163 | operations | [数据库初始化与升级](openspec/specs/operations/spec.md#requirement-数据库初始化与升级) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0163) |
-| FRS-0164 | operations | [生产配置与运行保护](openspec/specs/operations/spec.md#requirement-生产配置与运行保护) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0164) |
+| FRS-0164 | operations | [生产配置与运行保护](openspec/specs/operations/spec.md#requirement-生产配置与运行保护) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0164) |
 | FRS-0165 | operations | [双架构镜像发布](openspec/specs/operations/spec.md#requirement-双架构镜像发布) | 待验收 | 0/1 | [核对](docs/frs/acceptance.md#frs-0165) |
 | FRS-0166 | deployment | [共享仓库持久化](openspec/specs/deployment/spec.md#requirement-共享仓库持久化) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0166) |
 | FRS-0167 | deployment | [滚动升级与服务探针](openspec/specs/deployment/spec.md#requirement-滚动升级与服务探针) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0167) |
@@ -218,7 +218,7 @@
 
 **初次复核缺验收证据（20）**
 
-[本轮补验记录与五项范围建议](docs/frs/p0-evidence-ce46f31.md)中，16 条通过，FRS-0083 删除整条策略报错，FRS-0164 文档静态入口仍可访问，FRS-0075、FRS-0078 等待云资源。P0 共 23 条通过、9 条待验收（含 5 条范围待确认）。另发现 Spark 3.5 的 Paimon 别名结果包含隐藏列，需优先修复。以下保留初次分组。
+[首次补验](docs/frs/p0-evidence-ce46f31.md)通过 16 条。[修复回归](docs/frs/p0-evidence-ce46f31.md#修复回归)补齐 FRS-0083、FRS-0164，并验证三种格式的目录别名。P0 共 25 条通过、7 条待验收，其中 FRS-0075、FRS-0078 等待云资源，另 5 条范围待确认。以下保留初次分组。
 
 - [FRS-0002 授权范围](docs/frs/acceptance.md#frs-0002)、[FRS-0014 Spark 目录别名与受保护表取票](docs/frs/acceptance.md#frs-0014)、[FRS-0062 登录与认证开关](docs/frs/acceptance.md#frs-0062)、[FRS-0064 资源继承与管理边界](docs/frs/acceptance.md#frs-0064)、[FRS-0066 OIDC 授权码登录](docs/frs/acceptance.md#frs-0066)
 - [FRS-0067 登出和路由守卫](docs/frs/acceptance.md#frs-0067)、[FRS-0074 存储认证表单与读写预检](docs/frs/acceptance.md#frs-0074)、[FRS-0075 存储提供方与降权](docs/frs/acceptance.md#frs-0075)、[FRS-0078 受保护表真实对象存储验收](docs/frs/acceptance.md#frs-0078)、[FRS-0080 长作业续期](docs/frs/acceptance.md#frs-0080)

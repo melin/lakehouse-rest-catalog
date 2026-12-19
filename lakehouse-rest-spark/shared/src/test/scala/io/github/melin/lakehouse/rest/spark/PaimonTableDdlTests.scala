@@ -166,7 +166,7 @@ class PaimonTableDdlTests {
 
   /**
    * 主键表：Spark + Paimon 组合下只能用 `TBLPROPERTIES ('primary-key' = ...)` 声明，
-   * 见 {@link #inlinePrimaryKeyConstraintIsRejectedBySparkParser}。
+   * 见 {@link #inlinePrimaryKeyConstraintIsRejected}。
    */
   @Test
   def primaryKeyTableIsDeclaredThroughTableProperty(): Unit = {
@@ -244,18 +244,20 @@ class PaimonTableDdlTests {
 
   // ------------------------------------------------------------------ 易错点
 
-  /**
-   * `PRIMARY KEY (id) NOT ENFORCED` 这类内联约束在本组合下**解析不了**。
-   *
-   * <p>记录它是为了避免文档与示例写出这条语句：Spark 3.5 的 `CREATE TABLE` 语法不带
-   * 列级/表级 PRIMARY KEY 约束，Paimon 的主键只能通过 `TBLPROPERTIES` 表达。
-   */
+  /** 3.5 在解析阶段拒绝内联主键，4.1 能解析语法，但目录不支持该表约束。 */
   @Test
-  def inlinePrimaryKeyConstraintIsRejectedBySparkParser(): Unit = {
-    val error = assertThrows(classOf[ParseException], () =>
-      sql(s"CREATE TABLE $catalog.$database.inline_pk (" +
-        "id BIGINT, amount DECIMAL(18,2), PRIMARY KEY (id) NOT ENFORCED) USING paimon"))
-    assertTrue(error.getMessage.contains("Syntax error"), error.getMessage)
+  def inlinePrimaryKeyConstraintIsRejected(): Unit = {
+    val statement = s"CREATE TABLE $catalog.$database.inline_pk (" +
+      "id BIGINT, amount DECIMAL(18,2), PRIMARY KEY (id) NOT ENFORCED) USING paimon"
+    if (session.version.startsWith("4.")) {
+      val error = assertThrows(classOf[org.apache.spark.sql.AnalysisException], () => sql(statement))
+      assertTrue(error.getMessage.contains("UNSUPPORTED_FEATURE.TABLE_OPERATION"), error.getMessage)
+      assertTrue(error.getMessage.contains("table constraint"), error.getMessage)
+    } else {
+      val error = assertThrows(classOf[ParseException], () => sql(statement))
+      assertTrue(error.getMessage.contains("Syntax error"), error.getMessage)
+    }
+    assertFalse(session.catalog.tableExists(s"$catalog.$database.inline_pk"))
   }
 
   /**

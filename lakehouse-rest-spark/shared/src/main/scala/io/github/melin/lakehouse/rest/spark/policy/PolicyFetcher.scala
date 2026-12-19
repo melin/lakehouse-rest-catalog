@@ -141,6 +141,8 @@ private[spark] object PolicyRef {
     val catalog = rel.catalog.map { plugin =>
       val local = plugin.name()
       plugin.getClass.getName match {
+        case "org.apache.paimon.spark.SparkCatalog" =>
+          restCatalog(session, local, "metastore", "warehouse")
         case "org.apache.iceberg.spark.SparkCatalog" =>
           restCatalog(session, local, "type", "warehouse")
         case "org.lance.spark.LanceNamespaceSparkCatalog" =>

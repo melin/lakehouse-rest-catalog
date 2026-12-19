@@ -205,7 +205,7 @@ FRS-0013 通过
 - 场景验收 FRS-0014 · 同一张表通过两个本地目录名读取 · 通过 · 两次查询执行相同的行过滤、列脱敏和隐藏列规则，改写目录标识或撤销 SELECT 后的新查询失败。
 - 场景验收 FRS-0014 · 取票成功后管理员发布策略 · 通过 ·  Iceberg 委派加载和 Lance 普通描述均不携带凭据，Iceberg 凭据刷新和 Lance 显式取票返回 403。
 
-附加检查发现 Spark 3.5 下 Paimon 别名结果含隐藏列，未计入通过范围，需优先修复。
+Paimon 别名隐藏列问题已修复，[双版本回归](p0-evidence-ce46f31.md#修复回归)覆盖三种格式。
 
 FRS-0014 通过
 
@@ -911,13 +911,15 @@ FRS-0082 通过
 
 ## FRS-0083
 
-**P0 · 实现缺口**　整条策略删除返回码不一致。[本轮实测](p0-evidence-ce46f31.md#frs-0083)。依据见[PolicySqlCommands](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/PolicySqlCommands.scala)、[PolicySqlTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/PolicySqlTests.scala)。
+**P0 · 通过**　[修复回归](p0-evidence-ce46f31.md#修复回归)。依据见[PolicySqlCommands](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/PolicySqlCommands.scala)、[PolicySqlTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/PolicySqlTests.scala)。
 
 [spark-sql · 策略 SQL](../../openspec/specs/spark-sql/spec.md#requirement-策略-sql) · [原始范围](../../docs/spark-sql-reference.md) · 验证策略定义、查看和移除，非法语句不产生副作用。
 
 - 实现与配置 · [ManagementSparkExtensions.scala](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/ManagementSparkExtensions.scala)
 - 场景验收 FRS-0083 · 通过策略 SQL 设置行过滤、掩码并查看策略 · 通过 · 返回声明的策略，拒绝非确定表达式和移除不存在的规则。[PolicySqlTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/PolicySqlTests.scala) `setRowFilterCreatesVersionOneWithTheConvertedAst`、`standardMaskIsRecognizedByTextShapeAndExistingPolicyIsCarriedThrough`、`dropMaskFailsWhenTheColumnHasNoMask`、`dropRowFilterFailsWithoutAnExistingPolicy`、`showPolicyReturnsTheDeclaredColumnsAndZeroRowsWithoutPolicy`、`nonDeterministicExpressionsAreNamedAndRejected`
-- 场景验收 FRS-0083 · 实际移除有效规则，核对非法语句前后版本不变 · 未通过 · 已移除的规则不再命中，非法请求不改变策略。
+- 场景验收 FRS-0083 · 实际移除有效规则，核对非法语句前后版本不变 · 通过 · 已移除的规则不再命中，非法请求不改变策略。显式确认后 DROP POLICY 成功删除整条策略，再次查询详情返回 204。
+
+FRS-0083 通过
 
 ## FRS-0084
 
@@ -1166,7 +1168,7 @@ FRS-0103 通过
 - 场景验收 FRS-0104 · 启用 Spark 策略后查询含隐藏列的表 · 通过 · 普通主体星号投影裁掉隐藏列，豁免主体保留原列。[PolicySparkTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/PolicySparkTests.scala) `policySurvivesSubqueryCteViewAndSelfJoin`、`hiddenColumnsAreTrimmedFromStarAndRefusedExplicitly`、`hiddenColumnsVanishForExemptPrincipal`
 - 场景验收 FRS-0104 · 逐连接器对过滤、连接、聚合和视图中的显式隐藏列引用复验 · 通过 · 隐藏列不能经受支持的查询路径显式引用。
 
-附加检查发现 Spark 3.5 下 Paimon 别名结果含隐藏列，未计入通过范围，需优先修复。
+Paimon 别名隐藏列问题已修复，[双版本回归](p0-evidence-ce46f31.md#修复回归)覆盖三种格式。
 
 FRS-0104 通过
 
@@ -1554,13 +1556,15 @@ FRS-0161 通过
 
 ## FRS-0164
 
-**P0 · 实现缺口**　关闭文档后静态入口仍可访问。[本轮实测](p0-evidence-ce46f31.md#frs-0164)。依据见[ProductionConfigValidator](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/config/ProductionConfigValidator.java)、[ClientCredentialsService](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/ClientCredentialsService.java)、[application.yml](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/resources/application.yml)。
+**P0 · 通过**　[修复回归](p0-evidence-ce46f31.md#修复回归)。依据见[ProductionConfigValidator](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/config/ProductionConfigValidator.java)、[ClientCredentialsService](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/ClientCredentialsService.java)、[application.yml](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/resources/application.yml)。
 
 [operations · 生产配置与运行保护](../../openspec/specs/operations/spec.md#requirement-生产配置与运行保护) · [原始范围](../../README.md) · 验证危险默认值检查、请求限流、日志级别及 API 文档开关。
 
 - 实现与配置 · [ProductionConfigValidator.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/config/ProductionConfigValidator.java)
 - 场景验收 FRS-0164 · 生产配置缺失或登录请求持续失败 · 通过 · 生产环境校验必需变量，限制登录失败频率，文档开放不解除业务鉴权。[ProductionConfigValidatorTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/config/ProductionConfigValidatorTests.java) `prodWithAllVariablesPasses`、`prodWithMissingVariableFailsNamingIt`、`nonProdProfilesAreNotValidated` [ConsoleAuthEndpointTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ConsoleAuthEndpointTests.java) `tooManyPasswordFailuresAreRateLimited`、`tooManyFailuresAreRateLimited` [ApiDocEndpointTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ApiDocEndpointTests.java) `documentedButStillProtected`
-- 场景验收 FRS-0164 · 核对运行日志级别、文档关闭与其他请求限流范围 · 待验收 · 运行行为与当前配置开关一致。
+- 场景验收 FRS-0164 · 核对运行日志级别、文档关闭与其他请求限流范围 · 通过 · 运行行为与当前配置开关一致。关闭 springdoc.api-docs.enabled 时，默认一并关闭 Knife4j 与 Swagger UI，文档入口返回 404，控制台仍可加载。
+
+FRS-0164 通过
 
 ## FRS-0165
 

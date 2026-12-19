@@ -119,15 +119,11 @@ class MultiFormatPolicyLiveTests {
     refused(s"SELECT id FROM $table WHERE secret = 'a'", "secret")
     refused(s"SELECT max(secret) FROM $table", "secret")
     refused(s"CACHE TABLE $table", "CACHE TABLE")
-    // FRS-0014 约定 Iceberg 和 Lance 的目录映射。Paimon 别名单独复验。
-    val checkAlias = catalog != LiveSparkSession.catalog || sys.props.get("e2e.policy.paimon-alias").contains("true")
     val alias = "alt_" + table
-    if (checkAlias) {
-      val aliased = reader.sql(s"SELECT * FROM $alias ORDER BY id")
-      assertEquals(all.columns.toList, aliased.columns.toList)
-      assertEquals(rows, aliased.collect().toList)
-      refused(s"SELECT secret FROM $alias", "hidden")
-    }
+    val aliased = reader.sql(s"SELECT * FROM $alias ORDER BY id")
+    assertEquals(all.columns.toList, aliased.columns.toList)
+    assertEquals(rows, aliased.collect().toList)
+    refused(s"SELECT secret FROM $alias", "hidden")
     refused(s"SELECT a.id FROM $table a JOIN $table b ON a.secret=b.secret", "secret")
     val view = "hidden_" + db
     // Spark 允许延迟解析视图定义，因此要执行查询才能判定。
@@ -137,15 +133,16 @@ class MultiFormatPolicyLiveTests {
     } finally {
       reader.catalog.dropTempView(view)
     }
-    if (checkAlias) {
-      val option = if (catalog == LiveSparkSession.lanceCatalog) "parent" else "warehouse"
-      val key = s"spark.sql.catalog.alt_$catalog.$option"
-      reader.conf.set(key, "unrelated")
+    val option = if (catalog == LiveSparkSession.lanceCatalog) "parent" else "warehouse"
+    val key = s"spark.sql.catalog.alt_$catalog.$option"
+    reader.conf.set(key, "unrelated")
+    try {
       refused(s"SELECT id FROM $alias", "Untrusted catalog setting")
+    } finally {
       reader.conf.set(key, catalog)
     }
     admin.sql(s"REVOKE SELECT ON TABLE $db.orders IN CATALOG $catalog FROM USER e2e_limited").collect()
     refused(s"SELECT id FROM $table", "cannot resolve data policies")
-    if (checkAlias) refused(s"SELECT id FROM $alias", "cannot resolve data policies")
+    refused(s"SELECT id FROM $alias", "cannot resolve data policies")
   }
 }

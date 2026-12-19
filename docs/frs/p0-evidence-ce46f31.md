@@ -1,8 +1,28 @@
 # P0 验收与范围决策
 
+以下为首次补验记录。最新结论见[修复回归](#修复回归)。
+
 基于 [ce46f31](https://github.com/melin/lakehouse-rest-catalog/commit/ce46f31) 和本轮测试改动。回到[需求台账](../../FRS.md)或[逐场景记录](acceptance.md)。20 项中 16 项按下述场景通过，0083 实测失败，0164 关闭文档的边界未满足，0075、0078 等待真实云资源。另有 5 项待定范围，未变更 OpenSpec。
 
-**优先处理 Paimon 别名下的隐藏列异常。** Spark 3.5 额外测试发现别名的结果结构仍含隐藏列，断言在比对列名时失败，未判断数据内容。0014 明确限定 Iceberg 和 Lance。0104 的三格式结果限于原目录名。上线前应修复并在两版 Spark 重测，不能据此宣称所有别名安全。
+**首次补验发现 Paimon 别名下的隐藏列异常。** Spark 3.5 额外测试发现别名的结果结构仍含隐藏列，断言在比对列名时失败，未判断数据内容。0014 明确限定 Iceberg 和 Lance。0104 的三格式结果限于原目录名。上线前应修复并在两版 Spark 重测，不能据此宣称所有别名安全。
+
+## 修复回归
+
+以 [30d1acd](https://github.com/melin/lakehouse-rest-catalog/commit/30d1acd) 为基线，JDK 17，隔离 H2 服务与本地 FILE 仓库。下列回归均无跳过。此前未通过的 0083、0164 转为通过。真实云验收和五项范围建议不变。
+
+| 范围 | 验收操作和结果 |
+| --- | --- |
+| FRS-0014、0104 | Spark 3.5 与 4.1 各运行 MultiFormatPolicyLiveTests 3 项。Paimon REST 依据 warehouse 解析服务端目录，移除附加测试开关。三种格式原名、别名均只显示 id、region、phone，行集合和掩码一致，隐藏列显式访问、改写目录和撤权后的读取均被拒绝。 |
+| FRS-0083 | 两版 Spark 各通过 36 项真实 SQL 组合测试。ManagementSqlLiveServerTests 在非法修改、逐条移除后重新设置规则，确认 DROP POLICY 成功处理 200，随后 GET 返回 204。文档示例改用 SET 恢复删除保护。PolicySqlTests 保留 204 和未确认时拒绝删除的断言，与 PolicySparkTests 合计每版 34 项。 |
+| FRS-0164 | 服务端追加 ApiDocDisabledTests、DataPolicyApiTests，共 143 项通过。只设置 springdoc.api-docs.enabled=false，真实 HTTP 请求验证 /doc.html、OpenAPI 原文及三个分组、两个 Swagger UI 路径和 /knife4j-config 全部 404。/console/ 返回 200 且包含应用挂载点。ApiDocEndpointTests 另验默认开启和业务鉴权。限流和日志沿用首次实测。 |
+
+另用重新打包的服务端运行 `scripts/e2e-spark-sql.sh`。脚本在空 H2 库准备示例表后，Spark 3.5 六类测试 36 项通过。两版 Spark 对内联主键分别验证解析错误和目录不支持表约束的分析错误，并检查表未创建。
+
+复验时将下方服务端命令的测试类列表追加 `,ApiDocDisabledTests,DataPolicyApiTests`，SQL 六类在 3.5 和 4.1 各执行一次。策略单测单独运行，避免与真实服务端共用 SparkContext。
+
+```bash
+mvn -o -pl :lakehouse-rest-spark-3.5,:lakehouse-rest-spark-4.1 -am test -Dtest=PolicySqlTests,PolicySparkTests -Dsurefire.failIfNoSpecifiedTests=false
+```
 
 ## 复验条件
 

@@ -113,9 +113,7 @@ class SparkSqlDocExamplesTests {
       case (sql, rows) if sql.startsWith("SHOW PERMISSIONS") && sql.contains(sqlPart) => rows
     }
 
-    // 示例把四条资源授权都写给同一个主体。挑 `USER` 而不是 `ROLE`，是因为 `USER` 不依赖
-    // 服务端状态——`role:<名>` 要生效得先有同名 catalog role，而 catalog role 已经没有
-    // SQL 语句了（只剩管理 API），示例块不该隐含这种脚手架依赖。
+    // 四条资源授权均直接授予示例用户，清理前后按同一个主体核对。
     val views = picks("FOR USER doc_demo_etl")
     assertEquals(3, views.length,
       "示例里应有三次按主体查直授：撤销前、撤销后、清理后各一次")
@@ -178,7 +176,7 @@ class SparkSqlDocExamplesTests {
     assertTrue(views.last.isEmpty,
       "把四条直授都撤掉后，该主体名下不应再有直授")
 
-    // ⑤ 收尾：示例最后一条 SHOW CATALOGS 应仍能看到预置的 catalog
+    // ⑥ 收尾：示例最后一条 SHOW CATALOGS 应仍能看到预置的 catalog
     val catalogs = executed.last
     assertTrue(catalogs._1.startsWith("SHOW CATALOGS"), "示例最后一条应为 SHOW CATALOGS")
     assertTrue(catalogs._2.exists(_.getString(0) == "paimon"),

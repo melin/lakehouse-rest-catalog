@@ -107,6 +107,24 @@ if [ -z "${DOC_VERIFIED:-}" ]; then
   echo "  或指定：PYTHON=/path/to/python3 scripts/e2e-spark-sql.sh"
 fi
 
+# 示例会写入并删除表策略，必须在刚启动的隔离服务上使用新表。
+kill -0 "$SERVER_PID" 2>/dev/null || exit 1
+fixture_request() {
+  curl -fsS --noproxy '*' -o /dev/null -H 'Authorization: Bearer root' \
+    -H 'Content-Type: application/json' "$@"
+}
+fixture_request "$BASE/v1/config?warehouse=paimon" || exit 1
+if ! fixture_request "$BASE/v1/paimon/databases/default" 2>/dev/null; then
+  fixture_request -d '{"name":"default","options":{}}' "$BASE/v1/paimon/databases" || exit 1
+fi
+fixture_request -d '{
+  "identifier":{"database":"default","object":"orders"},
+  "schema":{"fields":[{"id":0,"name":"id","type":"INT"},
+                      {"id":1,"name":"phone","type":"STRING"},
+                      {"id":2,"name":"amount","type":"INT"}],
+            "primaryKeys":[],"partitionKeys":[],"options":{"bucket":"-1"}}}' \
+  "$BASE/v1/paimon/databases/default/tables" || exit 1
+
 echo "== 跑 Spark SQL 端到端验收 =="
 # 这六个类必须同批运行：一个 JVM 只能有一个 SparkContext，而
 # spark.sql.extensions 只在建会话时生效，因此它们共用 LiveSparkSession 的会话。
@@ -125,7 +143,7 @@ echo "== 跑 Spark SQL 端到端验收 =="
 #                                     只读身份的关键操作被 403 拒绝（Iceberg 侧写数据要
 #                                     UPDATE + ALTER，见 docs/spark-iceberg-rest-e2e.md §1.5）
 #   SparkSqlDocExamplesTests        : 执行参考文档第 10 节的示例，防止示例被改坏
-"$MVN" -o -pl :lakehouse-rest-spark-3.5 test \
+"$MVN" -o -pl :lakehouse-rest-spark-3.5 -am test -Dsurefire.failIfNoSpecifiedTests=false \
   -Dtest=ManagementSqlLiveServerTests,PaimonTableDdlTests,NonPaimonTableSqlTests,IcebergTableDdlTests,SparkSqlAuthorizationTests,SparkSqlDocExamplesTests \
   -DfailIfNoTests=false \
   -De2e.management.url="$BASE/api/management/v1" \

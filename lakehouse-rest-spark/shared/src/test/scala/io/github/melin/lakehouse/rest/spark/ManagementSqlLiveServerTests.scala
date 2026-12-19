@@ -324,6 +324,20 @@ class ManagementSqlLiveServerTests {
       assertFalse(cleared.contains("show_first_n") || cleared.contains("\"col\":\"id\""))
       val resolved = rawGet(s"/policies/resolve?catalog=$catalog&tables=default.$table")
       assertFalse(resolved.contains("show_first_n") || resolved.contains("\"col\":\"id\""))
+      // 删除整条策略必须同时满足 SQL 成功和服务端详情消失。
+      collect(s"$alter SET ROW FILTER id > 0")
+      val key = PolicySqlCommands.CONFIRM_DESTRUCTIVE
+      val previous = session.conf.getOption(key)
+      try {
+        session.conf.set(key, "true")
+        collect(s"$alter DROP POLICY")
+        assertEquals(204, rawSend("GET", path, null)._1)
+      } finally {
+        previous match {
+          case Some(value) => session.conf.set(key, value)
+          case None => session.conf.unset(key)
+        }
+      }
     } finally {
       collect(s"DROP TABLE IF EXISTS $catalog.default.$table")
     }

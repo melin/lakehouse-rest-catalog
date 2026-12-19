@@ -733,7 +733,13 @@ public final class ManagementApiClient {
 
     /** {@code DELETE /policies/tables/{catalog}/{database}/{table}}：物理删除整条策略（§13.3）。 */
     public void deletePolicy(String catalog, String database, String table) {
-        delete(policyPath(catalog, database, table));
+        // 策略控制器返回空的 200，兼容按无内容响应返回 204 的服务端。
+        String path = policyPath(catalog, database, table);
+        HttpRequest request = build(HttpRequest.newBuilder(uri(path)).DELETE());
+        HttpResponse<String> response = sendWithRefresh(request, path);
+        if (response.statusCode() != 200 && response.statusCode() != 204) {
+            throw error(request.method(), path, response.statusCode(), response.body());
+        }
     }
 
     private PolicyDetailInfo parsePolicyDetail(String body) {

@@ -543,8 +543,9 @@ lakehouse:
 # 消失，而不是报错）。协议面按格式分开：`/v1/{prefix}` 归属哪个协议要看
 # catalog 的 catalogFormat，混在一张表里读不出这条边界。
 # ===========================================================================
+# 关闭 OpenAPI 时同步关闭依赖它的页面，避免 Knife4j 初始化缺少 Springdoc 组件。
 knife4j:
-  enable: true
+  enable: ${springdoc.api-docs.enabled:true}
   setting:
     language: zh_cn
 
@@ -554,6 +555,7 @@ springdoc:
   # 原生 Swagger UI 一起留着：knife4j 的页面出问题（版本不匹配、静态资源 404）
   # 时，至少还有一个能确认「问题在 UI 还是在 OpenAPI 文档本身」的地方
   swagger-ui:
+    enabled: ${springdoc.api-docs.enabled:true}
     path: /swagger-ui.html
   group-configs:
     - group: paimon

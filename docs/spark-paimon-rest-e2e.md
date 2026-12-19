@@ -190,7 +190,7 @@ TBLPROPERTIES ('primary-key' = 'user_id', 'bucket' = '1');
 
 主键必须用表选项写。Spark 3.5 的解析器不接受把主键写在列定义里
 （`..., PRIMARY KEY (user_id) NOT ENFORCED)` 会直接 `ParseException`），
-这一点与 Paimon 文档里 Flink 侧的写法不同。
+Spark 4.1 能解析该语法，但在分析阶段因目录不支持该表约束而返回 `UNSUPPORTED_FEATURE.TABLE_OPERATION`。两个版本均不会建表。
 
 ### 2.4 其他形态
 

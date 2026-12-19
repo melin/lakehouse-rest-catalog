@@ -41,7 +41,7 @@
 #### Scenario: 核对运行日志级别、文档关闭与其他请求限流范围
 
 - **WHEN** 核对运行日志级别、文档关闭与其他请求限流范围
-- **THEN** 运行行为与当前配置开关一致。
+- **THEN** 运行行为与当前配置开关一致。关闭 springdoc.api-docs.enabled 时，默认一并关闭 Knife4j 与 Swagger UI，文档入口返回 404，控制台仍可加载。
 
 ### Requirement: 双架构镜像发布
 

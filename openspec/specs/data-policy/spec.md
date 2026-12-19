@@ -49,7 +49,7 @@
 
 ### Requirement: Spark 目录别名与受保护表取票
 
-系统 SHALL 在受管 Spark 会话中按 Iceberg REST 的 warehouse 和 Lance REST 的 parent 识别服务端目录，并阻止受保护表的原始凭据下发。
+系统 SHALL 在受管 Spark 会话中按 Paimon REST 和 Iceberg REST 的 warehouse、Lance REST 的 parent 识别服务端目录，并阻止受保护表的原始凭据下发。
 
 #### Scenario: 同一张表通过两个本地目录名读取
 
