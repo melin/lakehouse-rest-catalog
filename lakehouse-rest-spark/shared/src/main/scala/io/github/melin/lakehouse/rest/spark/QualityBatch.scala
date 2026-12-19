@@ -202,7 +202,7 @@ object QualityBatch {
       case "lt" => child("left") < child("right")
       case "le" => child("left") <= child("right")
       case "gt" => child("left") > child("right")
-      case "ge" => child("left") >= child("right")
+      case "gte" | "ge" => child("left") >= child("right")
       case "and" => child("left") && child("right")
       case "or" => child("left") || child("right")
       case "not" => !child("operand")

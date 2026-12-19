@@ -38,19 +38,56 @@ public final class QualityRuleContract {
                     Map.of("op", "is_not_null", "operand", Map.of("col", column)), schema);
         }
         Map<String, Object> validated = PolicyExpressions.parseBooleanPredicate(expression, schema);
-        requireDeterministicNodes(validated);
+        validateNode(validated, schema);
         return validated;
     }
 
-    private static void requireDeterministicNodes(Object value) {
-        if (value instanceof Map<?, ?> node) {
-            if (node.containsKey("fn") || node.containsKey("principal") || node.containsKey("principal_roles")) {
-                throw ApiException.badRequest("Quality predicates accept columns, literals and boolean operators");
-            }
-            node.values().forEach(QualityRuleContract::requireDeterministicNodes);
-        } else if (value instanceof List<?> items) {
-            items.forEach(QualityRuleContract::requireDeterministicNodes);
+    // 布尔根节点只说明返回类型。逐层检查操作数，避免依赖各引擎不同的隐式转换。
+    private static void validateNode(Object value, PolicyExpressions.SchemaView schema) {
+        if (!(value instanceof Map<?, ?> node)) return;
+        if (node.containsKey("fn") || node.containsKey("principal") || node.containsKey("principal_roles")) {
+            throw ApiException.badRequest("Quality predicates accept columns, literals and boolean operators");
         }
+        if (!(node.get("op") instanceof String op)) return;
+        for (String key : List.of("left", "right", "operand")) {
+            validateNode(node.get(key), schema);
+        }
+        String left = PolicyExpressions.inferType(node.get("left"), schema);
+        String right = PolicyExpressions.inferType(node.get("right"), schema);
+        String operand = PolicyExpressions.inferType(node.get("operand"), schema);
+        switch (op) {
+            case "and", "or" -> {
+                comparable(PolicyExpressions.BOOLEAN, left);
+                comparable(PolicyExpressions.BOOLEAN, right);
+            }
+            case "not" -> comparable(PolicyExpressions.BOOLEAN, operand);
+            case "like" -> {
+                comparable(PolicyExpressions.STRING, left);
+                if (!PolicyExpressions.STRING.equals(right)) {
+                    throw ApiException.badRequest("LIKE requires a string pattern");
+                }
+            }
+            case "in" -> {
+                for (Object item : (List<?>) node.get("values")) {
+                    comparable(operand, PolicyExpressions.inferType(item, schema));
+                }
+            }
+            case "is_null", "is_not_null" -> { }
+            default -> comparable(left, right);
+        }
+    }
+
+    private static void comparable(String left, String right) {
+        if (left != null && right != null && (left.equals(right) || PolicyExpressions.NULL_TYPE.equals(left)
+                || PolicyExpressions.NULL_TYPE.equals(right) || (numeric(left) && numeric(right)))) {
+            return;
+        }
+        throw ApiException.badRequest("Incompatible quality predicate types: " + left + " and " + right);
+    }
+
+    private static boolean numeric(String type) {
+        return PolicyExpressions.INTEGER.equals(type) || PolicyExpressions.DECIMAL.equals(type)
+                || PolicyExpressions.FLOAT.equals(type);
     }
 
     public enum Outcome { PASS, FAIL, UNKNOWN }

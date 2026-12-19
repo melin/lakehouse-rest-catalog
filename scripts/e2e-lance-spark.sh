@@ -14,7 +14,7 @@
 #   ./scripts/e2e-lance-spark.sh              # 默认端口 18081，3.5 与 4.1 各跑一遍
 #   SPARK_VERSIONS=4.1 ./scripts/e2e-lance-spark.sh   # 只跑 4.1
 #   SPARK_VERSIONS="4.1 3.5" ./scripts/e2e-lance-spark.sh   # 调换顺序
-#   QUALITY=1 ./scripts/e2e-lance-spark.sh    # 真实 Iceberg / Lance 质量规则、双写与对账
+#   QUALITY=1 ./scripts/e2e-lance-spark.sh    # 真实 Paimon / Iceberg / Lance 质量规则、双写与对账
 #   POLICY=1 ./scripts/e2e-lance-spark.sh     # 真实 Iceberg / Lance 策略与凭据保护
 #   PORT=19091 ./scripts/e2e-lance-spark.sh   # 换端口
 #   KEEP=1 ./scripts/e2e-lance-spark.sh       # 保留服务端不退出，便于手工继续调试
@@ -62,7 +62,7 @@ QUALITY_PORT=$((PORT + 1))
 QUALITY_TOKEN=local-test-only-quality-worker-credential
 QUALITY_ARGS=()
 if [ "$QUALITY_ENABLED" = true ]; then
-  QUALITY_ARGS=(--lakehouse.rest.quality.scheduler-enabled=true --lakehouse.rest.quality.poll-ms=1000
+  QUALITY_ARGS=(--lakehouse.rest.auto-create-catalog=true --lakehouse.rest.quality.scheduler-enabled=true --lakehouse.rest.quality.poll-ms=1000
                 --lakehouse.rest.quality.dispatch-url="http://127.0.0.1:$QUALITY_PORT/profile"
     --lakehouse.rest.quality.dispatch-token="$QUALITY_TOKEN")
 fi

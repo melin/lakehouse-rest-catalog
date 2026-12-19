@@ -26,6 +26,26 @@ class QualityEnhancedTests {
        |{"ruleId":"c","version":1,"definition":{"dimension":"UNIQUENESS","column":"id","action":"FAIL","minPassRate":$rate}}
        |]}""".stripMargin)
 
+  @Test def overlappingFlagAndDropCountOneViolation(): Unit = {
+    val request = json.readTree(
+      """{"runId":"overlap","status":"QUEUED","rules":[
+        |{"ruleId":"a","version":1,"definition":{"dimension":"VALIDITY","action":"FLAG",
+        |"predicate":{"op":"gte","left":{"col":"id"},"right":{"lit":2}}}},
+        |{"ruleId":"b","version":1,"definition":{"dimension":"VALIDITY","action":"DROP",
+        |"predicate":{"op":"gt","left":{"col":"id"},"right":{"lit":1}}}}]}""".stripMargin)
+    val input = session.sql("SELECT * FROM VALUES (1), (2) AS t(id)")
+    val report = QualityBatch.evaluate(input, request) { rows =>
+      assertEquals(List(2), rows.collect().map(_.getInt(0)).toList)
+      "snapshot:1"
+    }
+    assertEquals(1L, report.at("/batch/violatedRows").asLong())
+    assertEquals(1L, report.at("/batch/droppedRows").asLong())
+    for (idx <- 0 to 1) {
+      assertEquals(1L, report.at(s"/rules/$idx/counts/failed").asLong())
+      assertEquals(1L, report.at(s"/rules/$idx/counts/passed").asLong())
+    }
+  }
+
   @Test def thresholdAndProfileNeverWrite(): Unit = {
     var calls = 0
     val report = QualityBatch.evaluateWithQuarantine(batch, run("0.500000001"))(

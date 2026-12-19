@@ -148,7 +148,13 @@ async function changeSchedule(remove) {
     }
     await load()
   } catch (cause) {
-    error.value = describeError(cause)
+    if (cause.status === 409) {
+      // 其他管理员可能已经暂停、删除或接管该计划。只重读，不自动重放旧修改。
+      await load()
+      if (!error.value) error.value = '巡检计划已变更，已刷新最新配置。请核对后再提交。'
+    } else {
+      error.value = describeError(cause)
+    }
   } finally {
     saving.value = false
   }
@@ -196,6 +202,7 @@ function go(next) {
 async function queue() {
   if (!canManage.value || busy.value || !validInput.value || !config.value.dispatchConfigured) return
   submitting.value = true
+  handoff.value = null
   error.value = ''
   try {
     const input = inputRef.value.trim()
@@ -213,7 +220,9 @@ async function queue() {
     inputRef.value = ''
     await go(0)
   } catch (cause) {
-    error.value = describeError(cause)
+    // 派发超时前服务端可能已经保存运行，保留同一运行 ID 和回写授权供重试。
+    if (cause.status === 503) await go(0)
+    if (!error.value) error.value = describeError(cause)
   } finally {
     submitting.value = false
   }

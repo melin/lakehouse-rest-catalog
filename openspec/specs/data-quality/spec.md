@@ -101,7 +101,7 @@
 
 ### Requirement: 三格式表级巡检计划
 
-系统 SHALL 仅允许具备目标表读取权限的服务管理员维护控制台计划，使用保存者身份执行，按稳定表 ID 隔离计划。
+系统 SHALL 仅允许具备目标表读取权限的服务管理员维护控制台计划，使用保存者身份执行，按稳定表 ID 隔离计划。控制台收到 409 后 SHALL 重新加载计划并提示用户核对，禁止自动重放修改。
 
 #### Scenario: 修改已被其他管理员更新的计划
 
@@ -124,7 +124,7 @@
 
 ### Requirement: 完整性与有效性
 
-系统 SHALL 校验质量规则的适用列并保留 SQL 三值逻辑。
+系统 SHALL 在发布时校验质量规则的适用列和谓词操作数类型，拒绝不兼容的跨列比较并保留 SQL 三值逻辑。
 
 #### Scenario: 发布完整性及有效性规则并计算含 NULL 的批次
 
@@ -180,7 +180,7 @@
 
 ### Requirement: 巡检派发与控制台
 
-系统 SHALL 将调度窗口绑定到固定数据版本并跟踪派发状态。
+系统 SHALL 将调度窗口绑定到固定数据版本并跟踪派发状态。同一窗口派发超时后重试 SHALL 沿用原运行 ID 和数据版本，派发受理不能视为执行成功。
 
 #### Scenario: 编辑计划或在同一窗口重复调度巡检
 
@@ -194,6 +194,7 @@
 
 ## 依据
 
+- [第四批数据质量与写入恢复验收](../../../docs/frs/p1-quality-acceptance.md)
 - [技术文档](../../../docs/data-quality-design.md)
 - 实现 · [QualityRuleController](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityRuleController.java)、[QualityRunController](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityRunController.java)、[QualityRuleContract](../../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/support/QualityRuleContract.java)、[QualityBatch](../../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/QualityBatch.scala)、[QualityProfileDispatch](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityProfileDispatch.java)
 - 回归 · [QualityRuleContractTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/QualityRuleContractTests.java)、[DataPolicyApiTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/DataPolicyApiTests.java)、[LineageLiveServerTests](../../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/lineage/LineageLiveServerTests.scala)

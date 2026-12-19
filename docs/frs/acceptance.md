@@ -219,37 +219,37 @@ FRS-0015 通过
 
 ## FRS-0016
 
-**其余模块 · 缺验收证据**　已有逐规则 UNKNOWN 统计和批次分流。零行用例只断言提交状态，全跳过用例不能替代零行。
-
-补 FLAG 与 DROP 同行的批次去重数，以及零行 NO_DATA 和空通过率。依据见[QualityBatch](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/QualityBatch.scala)、[QualityRuleContractTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/QualityRuleContractTests.java)、[QualityEnhancedTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/QualityEnhancedTests.scala)。
+**P1 · 通过**　[第四批验收记录](p1-quality-acceptance.md#frs-0016)。
 
 [data-quality · 批次判定](../../openspec/specs/data-quality/spec.md#requirement-批次判定)
 
-- 场景验收 FRS-0016 · 一行同时命中 FLAG 与 DROP · 待验收 · 需确认两条规则分别计数，批次违规行和丢弃行各计一次。
-- 场景验收 FRS-0016 · 输入为空 · 待验收 · 当前单测验证了全跳过时的 NO_DATA 和空通过率，仍需实际零行批次验证。
+- 场景验收 FRS-0016 · 一行同时命中 FLAG 与 DROP · 通过 · 两行中一行同时命中两条规则，各失败一次，批次违规、丢弃各一行。
+- 场景验收 FRS-0016 · 输入为空 · 通过 · 六组零行巡检返回 NO_DATA，契约测试验证通过率为空。
+
+FRS-0016 通过
 
 ## FRS-0017
 
-**其余模块 · 缺验收证据**　回写前核对规则版本集合，成功结果检查缺项，规则按 ID 排序。
-
-补多规则换序重报与遗漏一条规则的响应及持久化对照。依据见[QualityRunController](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityRunController.java)、[DataPolicyApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/DataPolicyApiTests.java)。
+**P1 · 通过**　[第四批验收记录](p1-quality-acceptance.md#frs-0017)。
 
 [data-quality · 运行回写](../../openspec/specs/data-quality/spec.md#requirement-运行回写)
 
-- 场景验收 FRS-0017 · 相同最终结果按不同规则顺序再次提交 · 待验收 · 需确认规范化后幂等接受。
-- 场景验收 FRS-0017 · 成功结果缺少任一快照规则 · 待验收 · 需确认拒绝该结果。
+- 场景验收 FRS-0017 · 相同最终结果按不同规则顺序再次提交 · 通过 · 换序重报成功，回读按规则 ID 排序，统计与提交引用保持一致。
+- 场景验收 FRS-0017 · 成功结果缺少任一快照规则 · 通过 · 分别省略两条规则中的一条均返回 400，运行保持 QUEUED。
 - 场景验收 FRS-0017 · 已确定提交状态的运行收到不同结果 · 通过 · 返回冲突，原结果保留。 [DataPolicyApiTests.qualityRulePublicationUsesImmutableVersions](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/DataPolicyApiTests.java)
+
+FRS-0017 通过
 
 ## FRS-0018
 
-**其余模块 · 缺验收证据**　申请校验版本前缀与数值，已有固定版本巡检联调用例。上轮排除 Live。
-
-补有效授权和派发配置下的错误请求，追加前后两版本读数及失效版本结果。依据见[QualityRunController](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityRunController.java)、[QualityProfileWorker](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/QualityProfileWorker.scala)、[MultiFormatQualityLiveTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/MultiFormatQualityLiveTests.scala)。
+**P1 · 通过**　[第四批验收记录](p1-quality-acceptance.md#frs-0018)。
 
 [data-quality · 自动巡检](../../openspec/specs/data-quality/spec.md#requirement-自动巡检)
 
-- 场景验收 FRS-0018 · 已配置派发且具备权限的管理员以 profile=true 指定格式不匹配或越界的版本号 · 待验收 · 需确认拒绝自动巡检申请。
-- 场景验收 FRS-0018 · 固定版本后追加一行 · 待验收 · 需确认依次统计两行、三行和返回 ERROR，主表与隔离表均无新提交。
+- 场景验收 FRS-0018 · 已配置派发且具备权限的管理员以 profile=true 指定格式不匹配或越界的版本号 · 通过 · 管理员已配置派发时，错误前缀、零和超出 Long 范围的版本均返回 400。
+- 场景验收 FRS-0018 · 固定版本后追加一行 · 通过 · 原版本读 2 行，追加后新版读 3 行，不存在的版本返回 ERROR，巡检未产生提交。
+
+FRS-0018 通过
 
 ## FRS-0019
 
@@ -273,26 +273,26 @@ FRS-0020 通过
 
 ## FRS-0021
 
-**其余模块 · 缺验收证据**　已有阈值边界、重叠行分流和隔离回调异常恢复报告。双格式主表丢响应的 Live 类未运行。
-
-保留主表回执补报、隔离引用不变及无二次提交的实表验收。依据见[QualityEnhancedTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/QualityEnhancedTests.scala)、[MultiFormatQualityLiveTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/MultiFormatQualityLiveTests.scala)。
+**P1 · 通过**　[第四批验收记录](p1-quality-acceptance.md#frs-0021)。
 
 [data-quality · 写入阻断与隔离](../../openspec/specs/data-quality/spec.md#requirement-写入阻断与隔离)
 
 - 场景验收 FRS-0021 · 边界与重叠违规 · 通过 · 两版 Spark 的 routeOnceAndReconcile 使用阈值 0.5，主表仅 ID 4，隔离 3 行，丢弃 2 行。空键重叠行携带规则 a、b、c。
 - 场景验收 FRS-0021 · 隔离写入结果不确定 · 通过 · 同一用例模拟隔离回调抛出 IOException，断言隔离 UNKNOWN、主表 NOT_STARTED。确认隔离引用后再次执行，若重复调用隔离写入则断言失败，主表最终 COMMITTED。此结论限于批次恢复逻辑。
-- 场景验收 FRS-0021 · Iceberg 和 Lance 主表提交后丢失响应 · 待验收 · 需确认主表状态为 UNKNOWN。查验后仅补报主表提交引用，隔离引用保持不变，重复回写不产生新提交。
+- 场景验收 FRS-0021 · Iceberg 和 Lance 主表提交后丢失响应 · 通过 · 主表提交后响应丢失为 UNKNOWN，核实后仅补主表引用，隔离引用不变，重报无新提交。
+
+FRS-0021 通过
 
 ## FRS-0022
 
-**其余模块 · 缺验收证据**　有 etag 冲突及部署配置优先判断。服务层异常断言没有同时验证 HTTP 409 和只读展示。
-
-补控制台跨管理员编辑、删除和部署配置只读记录。依据见[QualityScheduleController](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityScheduleController.java)、[QualityScheduleService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/QualityScheduleService.java)、[QualityScheduleTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/QualityScheduleTests.java)。
+**P1 · 通过**　[第四批验收记录](p1-quality-acceptance.md#frs-0022)。
 
 [data-quality · 三格式表级巡检计划](../../openspec/specs/data-quality/spec.md#requirement-三格式表级巡检计划)
 
-- 场景验收 FRS-0022 · 修改已被其他管理员更新的计划 · 待验收 · 需确认返回 409，当前计划保持不变。
-- 场景验收 FRS-0022 · 同表已有部署配置 · 待验收 · 需确认展示只读部署配置并拒绝控制台修改。
+- 场景验收 FRS-0022 · 修改已被其他管理员更新的计划 · 通过 · 两位管理员使用同一 etag 并发更新，一方成功，另一方收到 409 并刷新最新配置。
+- 场景验收 FRS-0022 · 同表已有部署配置 · 通过 · 部署计划标为只读，PUT 和 DELETE 均返回 409。
+
+FRS-0022 通过
 
 ## FRS-0023
 
@@ -1324,15 +1324,15 @@ FRS-0117 通过
 
 ## FRS-0122
 
-**其余模块 · 缺验收证据**　已有缺失列、非法主体表达式及批次维度类型不匹配的断言。
-
-补有效性表达式跨列类型不兼容时的发布拒绝结果。依据见[QualityRuleContract](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/support/QualityRuleContract.java)、[QualityRuleContractTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/QualityRuleContractTests.java)。
+**P1 · 通过**　[第四批验收记录](p1-quality-acceptance.md#frs-0122)。
 
 [data-quality · 完整性与有效性](../../openspec/specs/data-quality/spec.md#requirement-完整性与有效性) · [原始范围](../../docs/data-quality-design.md) · 按列类型校验表达式，保留 SQL NULL 的未知语义。
 
 - 实现与配置 · [QualityRuleContract.java](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/support/QualityRuleContract.java)
 - 场景验收 FRS-0122 · 发布完整性及有效性规则并计算含 NULL 的批次 · 通过 · 校验列约束，保留 SQL 未知值并按违规统计，空批返回 NO_DATA。[QualityRuleContractTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/QualityRuleContractTests.java) `batchDimensionsRequireMatchingColumns`、`preservesThePredicateWithoutCoalescingUnknown`、`countsUnknownAsViolationAndReportsNoData` [DataPolicyApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/DataPolicyApiTests.java) `qualityRulePublicationUsesImmutableVersions`
-- 场景验收 FRS-0122 · 补测跨列类型错误和非法有效性表达式 · 待验收 · 不符合列类型的规则不能发布。
+- 场景验收 FRS-0122 · 补测跨列类型错误和非法有效性表达式 · 通过 · 跨列 BIGINT 与 VARCHAR 比较及非法操作符返回 400，原规则版本不变。
+
+FRS-0122 通过
 
 ## FRS-0123
 
@@ -1348,39 +1348,39 @@ FRS-0123 通过
 
 ## FRS-0124
 
-**其余模块 · 缺验收证据**　统计与回执一致性已有分项验证。
-
-补同一批次从规则分母到质量结论及双表提交状态的完整对照。依据见[QualityResultChecks](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityResultChecks.java)、[QualityRuleContract](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/support/QualityRuleContract.java)、[QualityScheduleTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/QualityScheduleTests.java)。
+**P1 · 通过**　[第四批验收记录](p1-quality-acceptance.md#frs-0124)。
 
 [data-quality · 逐规则统计与质量结论](../../openspec/specs/data-quality/spec.md#requirement-逐规则统计与质量结论) · [原始范围](../../docs/data-quality-design.md) · 区分执行状态、质量结论、主表和隔离提交，核对失败率分母。
 
 - 实现与配置 · [QualityResultChecks.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityResultChecks.java)
 - 场景验收 FRS-0124 · 同一行命中多条规则或提交不一致的回执 · 通过 · 保留逐规则违规统计，区分隔离行数并拒绝伪造提交和冲突回执。[QualityRuleContractTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/QualityRuleContractTests.java) `routesOnlyRowsThatViolateDropRulesAndKeepsEachFinding`、`countsUnknownAsViolationAndReportsNoData` [QualityScheduleTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/QualityScheduleTests.java) `legacyBatchHasZeroIsolatedRows`、`rejectsForgedCommitAndChangedReceipt`
-- 场景验收 FRS-0124 · 对照失败率分母、质量结论及主表和隔离表分别提交的状态 · 待验收 · 每条规则按实际评估记录统计，质量结论与提交结果可分别核对。
+- 场景验收 FRS-0124 · 对照失败率分母、质量结论及主表和隔离表分别提交的状态 · 通过 · 7 行中跳过 3 行，2 通过、1 失败、1 未知，通过率 50%，质量 FAIL，主表与隔离状态独立核对。
+
+FRS-0124 通过
 
 ## FRS-0125
 
-**其余模块 · 缺验收证据**　批次分流和回调异常已有本地证据，未覆盖三格式真实提交后的回写丢失。
-
-补两版 Spark 三格式各处置及恢复后的提交次数。依据见[QualityBatch](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/QualityBatch.scala)、[QualityEnhancedTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/QualityEnhancedTests.scala)、[MultiFormatQualityLiveTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/MultiFormatQualityLiveTests.scala)。
+**P1 · 通过**　[第四批验收记录](p1-quality-acceptance.md#frs-0125)。
 
 [data-quality · 批量写入与响应丢失](../../openspec/specs/data-quality/spec.md#requirement-批量写入与响应丢失) · [原始范围](../../docs/data-quality-design.md) · Spark 两版本按格式验证 FLAG、DROP、FAIL、隔离及对账，提交后超时不重复写。
 
 - 实现与配置 · [QualityBatch.scala](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/QualityBatch.scala)
 - 场景验收 FRS-0125 · Spark 批次触发阈值、运行巡检或重做对账 · 通过 · 巡检不写主表，分流后按提交状态对账。[QualityEnhancedTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/QualityEnhancedTests.scala) `thresholdAndProfileNeverWrite`、`routeOnceAndReconcile`
-- 场景验收 FRS-0125 · 两版 Spark 对三格式逐一执行 FLAG、DROP、FAIL、隔离，注入提交后回写超时并复查写入次数 · 待验收 · 重试回写不重复提交数据，违规行按处置策略分流。
+- 场景验收 FRS-0125 · 两版 Spark 对三格式逐一执行 FLAG、DROP、FAIL、隔离，注入提交后回写超时并复查写入次数 · 通过 · 六组实表各写入主表 2 行、隔离 3 行、丢弃 1 行。阻断批次零提交，回写 504 后重报无重复提交。
+
+FRS-0125 通过
 
 ## FRS-0126
 
-**其余模块 · 缺验收证据**　已有窗口固定版本和参数校验，控制台及派发器是独立路径。
-
-补无执行器、接收超时、重试与计划启停详情。依据见[QualityProfileScheduler](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityProfileScheduler.java)、[QualityProfileDispatch](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityProfileDispatch.java)、[TableQualityPanel.vue](../../lakehouse-rest-console/src/components/TableQualityPanel.vue)。
+**P1 · 通过**　[第四批验收记录](p1-quality-acceptance.md#frs-0126)。
 
 [data-quality · 巡检派发与控制台](../../openspec/specs/data-quality/spec.md#requirement-巡检派发与控制台) · [原始范围](../../docs/data-quality-design.md) · 固定版本、未配置执行器、接收超时、重试、计划启停及详情逐一验收。
 
 - 实现与配置 · [QualityProfileScheduler.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityProfileScheduler.java)
 - 场景验收 FRS-0126 · 编辑计划或在同一窗口重复调度巡检 · 通过 · 按版本编辑，校验格式对应的版本标识，同一窗口固定一次数据版本。[QualityScheduleTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/QualityScheduleTests.java) `editsAreConditionalAndBoundToPrincipal`、`fixesSnapshotOncePerWindowAcrossTicks`、`versionMustMatchFormatAndFitLong` [qualityInput.test.mjs](../../lakehouse-rest-console/tools/governance-tests/qualityInput.test.mjs)（Node 单测）
-- 场景验收 FRS-0126 · 实测无执行器、派发超时和重试，核对控制台启停、详情及版本 · 待验收 · 同一窗口重试沿用固定版本，未执行的运行不显示成功。
+- 场景验收 FRS-0126 · 实测无执行器、派发超时和重试，核对控制台启停、详情及版本 · 通过 · 无执行器返回 503，同窗口派发超时重试沿用运行 ID 和版本，计划可启停，等待执行与质量结论分别显示。
+
+FRS-0126 通过
 
 ## FRS-0130
 

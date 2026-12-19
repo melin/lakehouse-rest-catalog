@@ -12,7 +12,18 @@ import io.github.melin.lakehouse.rest.web.QualityProfileScheduler.*;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.QualityRuleContract.*;
 import io.github.melin.lakehouse.rest.web.QualityRunController.*;
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.web.servlet.MockMvc;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,14 +34,69 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+@AutoConfigureMockMvc
 @ActiveProfiles("test")
 @SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:quality-schedule;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
         "lakehouse.rest.quality.scheduler-enabled=true", "lakehouse.rest.lineage.enabled=false",
+        "lakehouse.rest.quality.poll-ms=3600000",
+        "lakehouse.rest.quality.schedules[0].catalog=paimon",
+        "lakehouse.rest.quality.schedules[0].table-id=deployed",
+        "lakehouse.rest.quality.schedules[0].principal=owner",
+        "lakehouse.rest.quality.schedules[0].interval-minutes=45",
+        "lakehouse.rest.auth.tokens[0]=planner1", "lakehouse.rest.auth.tokens[1]=planner2",
+        "lakehouse.rest.authorization.service-admins[0]=planner1",
+        "lakehouse.rest.authorization.service-admins[1]=planner2",
         "lakehouse.rest.optimization.scheduler-enabled=false"})
 class QualityScheduleTests {
     @Autowired QualityProfileScheduler configuredScheduler;
     @Autowired SchedulerLease leases;
     @Autowired io.github.melin.lakehouse.rest.service.QualityScheduleService schedules;
+
+    @Autowired MockMvc mvc;
+    private static final String PLANS = "/api/management/v1/catalogs/paimon/quality/schedules/";
+
+    @Test
+    void deployedScheduleRejectsDirectChanges() throws Exception {
+        String path = PLANS + "deployed";
+        mvc.perform(put(path).header("Authorization", "Bearer planner1").contentType("application/json")
+                .content("{\"enabled\":false,\"intervalMinutes\":10}")).andExpect(status().isConflict());
+        mvc.perform(delete(path).param("etag", "stale").header("Authorization", "Bearer planner2"))
+                .andExpect(status().isConflict());
+        mvc.perform(get(path).header("Authorization", "Bearer planner1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.readOnly").value(true))
+                .andExpect(jsonPath("$.schedule.principal").value("owner"))
+                .andExpect(jsonPath("$.schedule.intervalMinutes").value(45));
+        assertNull(schedules.get("deployed"));
+    }
+
+    @Test
+    void twoEditorsCannotOverwriteEachOther() throws Exception {
+        String path = PLANS + "shared";
+        mvc.perform(put(path).header("Authorization", "Bearer planner1").contentType("application/json")
+                .content("{\"enabled\":false,\"intervalMinutes\":10}")).andExpect(status().isOk());
+        String etag = schedules.get("shared").getEtag();
+        var start = new CyclicBarrier(2);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var calls = java.util.stream.IntStream.rangeClosed(1, 2).mapToObj(editor -> pool.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                return mvc.perform(put(path).header("Authorization", "Bearer planner" + editor)
+                        .contentType("application/json").content("""
+                                {"etag":"%s","enabled":true,"intervalMinutes":%d}
+                                """.formatted(etag, 20 + editor))).andReturn().getResponse().getStatus();
+            })).toList();
+            var results = List.of(calls.get(0).get(15, TimeUnit.SECONDS), calls.get(1).get(15, TimeUnit.SECONDS));
+            assertEquals(List.of(200, 409), results.stream().sorted().toList());
+            int winner = results.indexOf(200) + 1;
+            assertNotEquals(etag, schedules.get("shared").getEtag());
+            mvc.perform(get(path).header("Authorization", "Bearer planner1"))
+                    .andExpect(jsonPath("$.schedule.intervalMinutes").value(20 + winner))
+                    .andExpect(jsonPath("$.schedule.principal").value("planner" + winner));
+        } finally {
+            pool.shutdownNow();
+            schedules.change("paimon", "shared", schedules.get("shared").getEtag(), null, null, true);
+        }
+    }
 
     @Test
     void editsAreConditionalAndBoundToPrincipal() {
@@ -93,6 +159,72 @@ class QualityScheduleTests {
         scheduler.tick();
         verify(dispatch, times(3)).submit(any(), anyString());
         assertEquals("snapshot:8", runs.findById(job.runId(600000L)).orElseThrow().getInputRef());
+    }
+
+    @Test
+    void dispatchTimeoutRetriesFrozenRunAndNeverImpliesExecution() throws Exception {
+        var attempts = new CopyOnWriteArrayList<QualityProfileDispatch.Submission>();
+        var worker = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        worker.createContext("/profile", exchange -> {
+            try {
+                attempts.add(Json.read(new String(exchange.getRequestBody().readAllBytes(),
+                        java.nio.charset.StandardCharsets.UTF_8), QualityProfileDispatch.Submission.class));
+                if (attempts.size() == 1) {
+                    // 等到真实派发客户端超时，再处理同窗口的重试。
+                    try {
+                        Thread.sleep(11000);
+                    } catch (InterruptedException stopped) {
+                        Thread.currentThread().interrupt();
+                    }
+                } else {
+                    exchange.sendResponseHeaders(202, -1);
+                }
+            } finally {
+                exchange.close();
+            }
+        });
+        worker.start();
+        try {
+            var real = new QualityProfileDispatch("http://127.0.0.1:" + worker.getAddress().getPort() + "/profile",
+                    UUID.randomUUID().toString());
+            when(dispatch.scheduledToken(anyString())).thenAnswer(c -> real.scheduledToken(c.getArgument(0)));
+            doAnswer(c -> {
+                real.submit(c.getArgument(0), c.getArgument(1));
+                return null;
+            }).when(dispatch).submit(any(), anyString());
+            var job = new Job("paimon", "delayed", "planner1", 5);
+            var clock = mock(DatabaseClock.class);
+            when(clock.nowMillis()).thenReturn(310000L);
+            var scheduler = new QualityProfileScheduler(new Settings(List.of(job)), schedules, leases, clock, controller);
+            var table = new TableEntity();
+            table.setId("delayed");
+            table.setName("orders");
+            table.setDatabaseId("db");
+            table.setCatalogId(catalogs.findByPrefix("paimon").orElseThrow().getId());
+            table.setLatestSnapshotId(11L);
+            var database = new DatabaseEntity();
+            database.setName("src");
+            when(databases.findById("db")).thenReturn(Optional.of(database));
+            when(rules.requireTable("paimon", "delayed", Access.SELECT)).thenReturn(table);
+            String id = job.runId(310000L);
+            long start = System.nanoTime();
+            scheduler.tick();
+            assertTrue(System.nanoTime() - start >= TimeUnit.SECONDS.toNanos(9));
+            assertEquals("QUEUED", controller.get("paimon", id).status());
+            table.setLatestSnapshotId(12L);
+            scheduler.tick();
+            scheduler.tick();
+            assertEquals(2, attempts.size());
+            assertEquals(attempts.get(0), attempts.get(1));
+            assertEquals(id, attempts.get(1).run().runId());
+            assertEquals("snapshot:11", attempts.get(1).run().inputRef());
+            var detail = controller.get("paimon", id);
+            assertEquals("QUEUED", detail.status());
+            assertEquals("INDETERMINATE", detail.qualityVerdict());
+            assertNull(detail.result());
+        } finally {
+            worker.stop(0);
+        }
     }
 
     @Test

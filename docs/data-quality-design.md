@@ -129,6 +129,7 @@ schema 版本、输入版本或批次标识、范围、引擎版本、`evaluated
 ### 5.1 判定与统计
 
 一期支持 `COMPLETENESS` 的 `IS NOT NULL` 和 `VALIDITY` 的确定性布尔谓词。
+发布时逐层核对谓词操作数类型，允许数字类型间比较，拒绝 BIGINT 与 VARCHAR 直接比较。Spark 同时识别服务端的 gte 和已有的 ge。详见[数据质量与写入恢复验收](frs/p1-quality-acceptance.md)。
 复用行列策略的 AST 校验基础，DQ 只开放布尔谓词所需的子集，拒绝任意 SQL、UDF、子查询、
 聚合及非确定性函数。规则先判适用性，再将布尔真、假、NULL 分别记为 `PASS`、`FAIL`、`UNKNOWN`。
 一期未配置适用条件时所有输入行均适用；`UNKNOWN` 单列计数，并与 `FAIL` 一起计为违规。
@@ -363,7 +364,7 @@ catalog 一致。管理接口、执行申请和结果回调分别验证相应授
 
 ## 9. 控制台
 
-调度接口为 `/schedules/{tableId}`。GET 返回全局开关、派发配置状态和计划。仅服务管理员可管理计划，要求目标表 SELECT，每次触发重检权限。PUT 提交 enabled、intervalMinutes，更新时携带 etag，DELETE 使用查询参数 etag。并发修改返回 409。每张表最多一份控制台计划，执行人为最近一次保存的管理员。
+调度接口为 `/schedules/{tableId}`。GET 返回全局开关、派发配置状态和计划。仅服务管理员可管理计划，要求目标表 SELECT，每次触发重检权限。PUT 提交 enabled、intervalMinutes，更新时携带 etag，DELETE 使用查询参数 etag。并发修改返回 409，控制台刷新最新配置并提示重新核对。每张表最多一份控制台计划，执行人为最近一次保存的管理员。
 
 当前表详情页的 `TableQualityPanel.vue` 支持申请巡检、查看运行历史和逐规则详情。以下为目标交互。
 

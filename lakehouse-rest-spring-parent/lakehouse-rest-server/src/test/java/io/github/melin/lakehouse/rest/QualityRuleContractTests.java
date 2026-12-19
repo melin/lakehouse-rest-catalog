@@ -15,6 +15,35 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class QualityRuleContractTests {
     @Test
+    void excludesSkippedRowsButCountsUnknownAgainstTheEvaluatedDenominator() {
+        var mixed = new RuleCounts(2, 1, 1, 3);
+        assertEquals(7, mixed.inputRows());
+        assertEquals(4, mixed.evaluatedRows());
+        assertEquals(0.5, mixed.passRate());
+        assertEquals(Verdict.FAIL, mixed.verdict());
+        var empty = new RuleCounts(0, 0, 0, 0);
+        assertEquals(Verdict.NO_DATA, empty.verdict());
+        assertNull(empty.passRate());
+    }
+
+    @Test
+    void nestedValidityPredicatesCheckEveryOperand() {
+        var schema = new PolicyExpressions.SchemaView(Set.of("id", "name"),
+                Map.of("id", PolicyExpressions.INTEGER, "name", PolicyExpressions.STRING), Set.of());
+        var id = Map.of("col", "id");
+        var ok = Map.of("op", "gte", "left", id, "right", Map.of("lit", 1.5));
+        assertEquals(ok, QualityRuleContract.predicate(Dimension.VALIDITY, null, ok, schema));
+        for (var invalid : List.of(
+                Map.of("op", "eq", "left", id, "right", Map.of("col", "name")),
+                Map.of("op", "not", "operand", id),
+                Map.of("op", "like", "left", id, "right", Map.of("lit", "%")),
+                Map.of("op", "in", "operand", id, "values", List.of(Map.of("lit", 1), Map.of("lit", "x"))))) {
+            assertThrows(ApiException.class, () -> QualityRuleContract.predicate(Dimension.VALIDITY, null,
+                    Map.of("op", "and", "left", ok, "right", invalid), schema));
+        }
+    }
+
+    @Test
     void batchDimensionsRequireMatchingColumns() {
         var schema = new PolicyExpressions.SchemaView(Set.of("amount", "ts"),
                 Map.of("amount", PolicyExpressions.INTEGER, "ts", PolicyExpressions.TIMESTAMP), Set.of());

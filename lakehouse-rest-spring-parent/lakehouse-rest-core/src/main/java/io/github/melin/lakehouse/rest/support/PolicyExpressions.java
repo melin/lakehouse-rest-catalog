@@ -614,7 +614,7 @@ public final class PolicyExpressions {
      * 推断表达式的结果类型分类。返回 {@code null} 表示推不出来（只发生在没有
      * else 分支且全部分支都是 NULL 字面量的 case_when 上）——调用方据此拒绝。
      */
-    private static String inferType(Object node, SchemaView schema) {
+    static String inferType(Object node, SchemaView schema) {
         if (node instanceof String || node instanceof Boolean) {
             return node instanceof Boolean ? BOOLEAN : STRING;
         }

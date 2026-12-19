@@ -682,6 +682,74 @@ class DataPolicyApiTests {
     }
 
     @Test
+    void rejectsInvalidRulesAndNormalizesEveryResultAgainstItsSnapshot() throws Exception {
+        String name = "quality_contract";
+        createPaimonTable(DB, name);
+        String tableId = table(DB, name).getId();
+        String base = "/api/management/v1/catalogs/" + PREFIX + "/quality";
+        String rule = """
+                {"tableId":"%s","name":"%s","dimension":"COMPLETENESS",
+                 "column":"%s","severity":"ERROR","action":"FLAG"}
+                """;
+        var first = json(201, "POST", base + "/rules", rule.formatted(tableId, "name_present", "name"));
+        String a = first.path("ruleId").asString();
+        String b = json(201, "POST", base + "/rules", rule.formatted(tableId, "dt_present", "dt"))
+                .path("ruleId").asString();
+        String path = base + "/rules/" + a;
+        for (String invalid : List.of(
+                """
+                {"op":"gt","left":{"col":"id"},"right":{"col":"name"}}
+                """,
+                """
+                {"op":"not_a_predicate","left":{"col":"id"},"right":{"lit":1}}
+                """)) {
+            json(400, "PUT", path, """
+                    {"baseVersion":1,"dimension":"VALIDITY","severity":"ERROR","action":"FLAG","expression":%s}
+                    """.formatted(invalid));
+            assertEquals(first, json(200, "GET", path, null));
+        }
+        String id = java.util.UUID.randomUUID().toString();
+        String key = java.util.UUID.randomUUID().toString();
+        String request = """
+                {"runId":"%s","tableId":"%s","inputRef":"snapshot:1","profile":%s}
+                """;
+        var start = post(base + "/runs").contentType(MediaType.APPLICATION_JSON).header("X-Quality-Run-Token", key);
+        assertEquals(503, mockMvc.perform(start.content(request.formatted(id, tableId, true)))
+                .andReturn().getResponse().getStatus());
+        String detail = base + "/runs/" + id;
+        json(404, "GET", detail, null);
+        assertEquals(202, mockMvc.perform(start.content(request.formatted(id, tableId, false)))
+                .andReturn().getResponse().getStatus());
+        String entry = """
+                {"ruleId":"%s","ruleVersion":1,"counts":{"passed":%d,"failed":%d,"unknown":0,"notApplicable":%d}}
+                """;
+        String left = entry.formatted(a, 2, 1, 1);
+        String right = entry.formatted(b, 0, 0, 4);
+        String result = """
+                {"execution":"SUCCEEDED","commit":"COMMITTED","commitRef":"snapshot:2",
+                 "batch":{"inputRows":4,"violatedRows":1,"droppedRows":0},"rules":[%s]}
+                """;
+        var write = put(detail + "/result").contentType(MediaType.APPLICATION_JSON).header("X-Quality-Run-Token", key);
+        for (String missing : List.of(left, right)) {
+            assertEquals(400, mockMvc.perform(write.content(result.formatted(missing))).andReturn().getResponse().getStatus());
+            assertEquals("QUEUED", json(200, "GET", detail, null).path("status").asString());
+        }
+        JsonNode saved = null;
+        for (String order : List.of(left + "," + right, right + "," + left)) {
+            var response = mockMvc.perform(write.content(result.formatted(order))).andReturn().getResponse();
+            assertEquals(200, response.getStatus(), response.getContentAsString());
+            var actual = mapper.readTree(response.getContentAsString());
+            if (saved == null) saved = actual;
+            assertEquals(saved, actual);
+            assertEquals(saved, json(200, "GET", detail, null));
+            assertEquals("FAIL", actual.path("qualityVerdict").asString());
+            assertEquals("snapshot:2", actual.at("/result/commitRef").asString());
+            assertEquals(List.of(a, b).stream().sorted().toList(),
+                    List.of(actual.at("/result/rules/0/ruleId").asString(), actual.at("/result/rules/1/ruleId").asString()));
+        }
+    }
+
+    @Test
     void qualityRulePublicationUsesImmutableVersions() throws Exception {
         createPaimonTable(DB, TABLE2);
         String endpoint = "/api/management/v1/catalogs/" + PREFIX + "/quality/rules";
