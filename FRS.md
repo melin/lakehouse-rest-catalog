@@ -1,6 +1,6 @@
 # Lakehouse Catalog 功能需求台账
 
-[正式规格](#正式规格) · [文档补录](#文档补录) · [验收记录](docs/frs/acceptance.md) · [来源与边界](#来源与边界) · [如何跟踪一条需求](#如何跟踪一条需求)
+[待验收复核](#待验收复核) · [正式规格](#正式规格) · [文档补录](#文档补录) · [验收记录](docs/frs/acceptance.md) · [来源与边界](#来源与边界) · [如何跟踪一条需求](#如何跟踪一条需求)
 
 每个 ID 表示一条可独立跟踪的需求。点击需求查看规格或设计来源，点击“核对”查看场景、对应测试和结论。任务数为**已通过场景数/总场景数**，按对应 Requirement 下的 Scenario 计数。尚无正式场景的条目标为 0/0，不代表通过。
 
@@ -8,7 +8,7 @@
 
 ## 正式规格
 
-按当前 OpenSpec 登记。待验收表示仍有场景缺少本轮证据，具体以核对记录为准。
+按当前 OpenSpec 登记。待验收表示至少一个场景尚未通过，原因见[待验收复核](#待验收复核)。
 
 | ID | 能力 | 需求与验收场景 | 状态 | 任务数 | 验收证据 |
 | --- | --- | --- | --- | ---: | --- |
@@ -23,7 +23,7 @@
 | FRS-0009 | credential-vending | [按目录作废](openspec/specs/credential-vending/spec.md#requirement-按目录作废) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0009) |
 | FRS-0010 | data-policy | [表达式与版本](openspec/specs/data-policy/spec.md#requirement-表达式与版本) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0010) |
 | FRS-0011 | data-policy | [标签脱敏决策](openspec/specs/data-policy/spec.md#requirement-标签脱敏决策) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0011) |
-| FRS-0012 | data-policy | [Spark 求值顺序](openspec/specs/data-policy/spec.md#requirement-spark-求值顺序) | 待验收 | 0/1 | [核对](docs/frs/acceptance.md#frs-0012) |
+| FRS-0012 | data-policy | [Spark 求值顺序](openspec/specs/data-policy/spec.md#requirement-spark-求值顺序) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0012) |
 | FRS-0013 | data-policy | [按格式校验策略并跟随表身份](openspec/specs/data-policy/spec.md#requirement-按格式校验策略并跟随表身份) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0013) |
 | FRS-0014 | data-policy | [Spark 目录别名与受保护表取票](openspec/specs/data-policy/spec.md#requirement-spark-目录别名与受保护表取票) | 待验收 | 0/2 | [核对](docs/frs/acceptance.md#frs-0014) |
 | FRS-0015 | data-quality | [规则发布与运行快照](openspec/specs/data-quality/spec.md#requirement-规则发布与运行快照) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0015) |
@@ -31,8 +31,8 @@
 | FRS-0017 | data-quality | [运行回写](openspec/specs/data-quality/spec.md#requirement-运行回写) | 待验收 | 1/3 | [核对](docs/frs/acceptance.md#frs-0017) |
 | FRS-0018 | data-quality | [自动巡检](openspec/specs/data-quality/spec.md#requirement-自动巡检) | 待验收 | 0/2 | [核对](docs/frs/acceptance.md#frs-0018) |
 | FRS-0019 | data-quality | [多格式质量规则和运行隔离](openspec/specs/data-quality/spec.md#requirement-多格式质量规则和运行隔离) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0019) |
-| FRS-0020 | data-quality | [批内唯一性和时效性](openspec/specs/data-quality/spec.md#requirement-批内唯一性和时效性) | 待验收 | 0/1 | [核对](docs/frs/acceptance.md#frs-0020) |
-| FRS-0021 | data-quality | [写入阻断与隔离](openspec/specs/data-quality/spec.md#requirement-写入阻断与隔离) | 待验收 | 0/3 | [核对](docs/frs/acceptance.md#frs-0021) |
+| FRS-0020 | data-quality | [批内唯一性和时效性](openspec/specs/data-quality/spec.md#requirement-批内唯一性和时效性) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0020) |
+| FRS-0021 | data-quality | [写入阻断与隔离](openspec/specs/data-quality/spec.md#requirement-写入阻断与隔离) | 待验收 | 2/3 | [核对](docs/frs/acceptance.md#frs-0021) |
 | FRS-0022 | data-quality | [三格式表级巡检计划](openspec/specs/data-quality/spec.md#requirement-三格式表级巡检计划) | 待验收 | 0/2 | [核对](docs/frs/acceptance.md#frs-0022) |
 | FRS-0023 | data-quality | [定时巡检](openspec/specs/data-quality/spec.md#requirement-定时巡检) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0023) |
 | FRS-0024 | execution-cluster | [配置读写](openspec/specs/execution-cluster/spec.md#requirement-配置读写) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0024) |
@@ -191,6 +191,68 @@
 | FRS-0159 | ontology-manager | [来源运维与受限分析](docs/unity-ontology-design.md) · 监控同步与授权时效，限制样例、统计下钻与导出 | 待规划 | 0/0 | — |
 | FRS-0171 | data-quality | [画像与采样](docs/data-quality-design.md) · 限定采样权限、样本留存、覆盖率和结果可见范围 | 待规划 | 0/0 | — |
 | FRS-0172 | job-recovery | [Spark 作业故障诊断](docs/README.md) · 仅索引保留目标，原设计稿缺失，补齐故障观测、归因和人工确认边界后再评审 | 待规划 | 0/0 | — |
+
+## 待验收复核
+
+以 [03a95cc](https://github.com/melin/lakehouse-rest-catalog/commit/03a95cc) 的 94 条待验收需求为起点。P0 优先检查身份授权、凭据与对象存储、行列策略，以及预览、血缘、扫描、质量回写和审计中的访问控制。点击编号查看代码、证据边界及下一步。此次仅读取代码和既有记录，未执行测试。
+
+本批 94 条中，2 条已有证据通过，7 条存在实现缺口，7 条需确认范围，78 条缺验收证据。FRS-0021 补齐两个场景后仍计入缺验收证据。原有 31 条待规划需求未纳入本次复核。
+
+- **实现缺口**表示至少一项原要求与代码现状不符。已通过的其他场景保留，缺口未解决前不关闭需求。
+- **范围待确认**表示原文与当前产品边界不一致，需先明确验收对象，再决定补实现还是补证据。
+- **缺验收证据**表示已找到对应实现路径，仍缺完整场景的执行结果。仅有测试源码、构建成功或相邻场景通过，均不作通过结论。
+- **已有证据通过**仅使用可追溯到原基线、覆盖场景断言的既有成功报告。
+
+### P0（32 条）
+
+**实现缺口（6）**
+
+- [FRS-0037 主体管理与密钥轮换](docs/frs/acceptance.md#frs-0037)、[FRS-0068 身份提供方管理](docs/frs/acceptance.md#frs-0068)、[FRS-0093 授权管理与候选对象](docs/frs/acceptance.md#frs-0093)、[FRS-0098 表文件和数据访问](docs/frs/acceptance.md#frs-0098)、[FRS-0110 扫描回调](docs/frs/acceptance.md#frs-0110)
+- [FRS-0116 上下游图与列可见性](docs/frs/acceptance.md#frs-0116)
+
+**范围待确认（5）**
+
+- [FRS-0072 凭据来源识别](docs/frs/acceptance.md#frs-0072)、[FRS-0073 静态凭据管理](docs/frs/acceptance.md#frs-0073)、[FRS-0077 引擎取票与刷新](docs/frs/acceptance.md#frs-0077)、[FRS-0096 只读仓库文件浏览](docs/frs/acceptance.md#frs-0096)、[FRS-0169 云存储兼容矩阵](docs/frs/acceptance.md#frs-0169)
+
+**缺验收证据（20）**
+
+- [FRS-0002 授权范围](docs/frs/acceptance.md#frs-0002)、[FRS-0014 Spark 目录别名与受保护表取票](docs/frs/acceptance.md#frs-0014)、[FRS-0062 登录与认证开关](docs/frs/acceptance.md#frs-0062)、[FRS-0064 资源继承与管理边界](docs/frs/acceptance.md#frs-0064)、[FRS-0066 OIDC 授权码登录](docs/frs/acceptance.md#frs-0066)
+- [FRS-0067 登出和路由守卫](docs/frs/acceptance.md#frs-0067)、[FRS-0074 存储认证表单与读写预检](docs/frs/acceptance.md#frs-0074)、[FRS-0075 存储提供方与降权](docs/frs/acceptance.md#frs-0075)、[FRS-0078 受保护表真实对象存储验收](docs/frs/acceptance.md#frs-0078)、[FRS-0080 长作业续期](docs/frs/acceptance.md#frs-0080)
+- [FRS-0081 主体与角色 DDL](docs/frs/acceptance.md#frs-0081)、[FRS-0082 角色和资源 DCL](docs/frs/acceptance.md#frs-0082)、[FRS-0083 策略 SQL](docs/frs/acceptance.md#frs-0083)、[FRS-0104 隐藏列与访问路径](docs/frs/acceptance.md#frs-0104)、[FRS-0108 受限采样](docs/frs/acceptance.md#frs-0108)
+- [FRS-0112 分类结果消费](docs/frs/acceptance.md#frs-0112)、[FRS-0123 运行申请与单次授权](docs/frs/acceptance.md#frs-0123)、[FRS-0140 审计字段及敏感信息](docs/frs/acceptance.md#frs-0140)、[FRS-0164 生产配置与运行保护](docs/frs/acceptance.md#frs-0164)、[FRS-0168 读写票据隔离](docs/frs/acceptance.md#frs-0168)
+
+**已有证据通过（1）**
+
+- [FRS-0012 Spark 求值顺序](docs/frs/acceptance.md#frs-0012)
+
+### 其余模块（62 条）
+
+**实现缺口（1）**
+
+- [FRS-0042 分区与统计](docs/frs/acceptance.md#frs-0042)
+
+**范围待确认（2）**
+
+- [FRS-0045 视图与函数](docs/frs/acceptance.md#frs-0045)、[FRS-0057 表标签与版本引用](docs/frs/acceptance.md#frs-0057)
+
+**缺验收证据（58）**
+
+- [FRS-0016 批次判定](docs/frs/acceptance.md#frs-0016)、[FRS-0017 运行回写](docs/frs/acceptance.md#frs-0017)、[FRS-0018 自动巡检](docs/frs/acceptance.md#frs-0018)、[FRS-0021 写入阻断与隔离](docs/frs/acceptance.md#frs-0021)、[FRS-0022 三格式表级巡检计划](docs/frs/acceptance.md#frs-0022)
+- [FRS-0027 运行快照](docs/frs/acceptance.md#frs-0027)、[FRS-0031 多格式元数据扫描和标签迁移](docs/frs/acceptance.md#frs-0031)、[FRS-0035 目录生命周期](docs/frs/acceptance.md#frs-0035)、[FRS-0036 目录属性与默认值](docs/frs/acceptance.md#frs-0036)、[FRS-0039 配置发现与数据库管理](docs/frs/acceptance.md#frs-0039)
+- [FRS-0040 表类型与位置](docs/frs/acceptance.md#frs-0040)、[FRS-0041 表结构与快照提交](docs/frs/acceptance.md#frs-0041)、[FRS-0043 分支与快照标签](docs/frs/acceptance.md#frs-0043)、[FRS-0044 消费者进度](docs/frs/acceptance.md#frs-0044)、[FRS-0046 实验性语义视图](docs/frs/acceptance.md#frs-0046)
+- [FRS-0047 托管表物化](docs/frs/acceptance.md#frs-0047)、[FRS-0052 视图与函数投影](docs/frs/acceptance.md#frs-0052)、[FRS-0053 分区与统计展示](docs/frs/acceptance.md#frs-0053)、[FRS-0055 表声明与客户端建表](docs/frs/acceptance.md#frs-0055)、[FRS-0084 扩展加载与路由](docs/frs/acceptance.md#frs-0084)
+- [FRS-0085 Paimon 实表读写](docs/frs/acceptance.md#frs-0085)、[FRS-0086 Iceberg 实表读写](docs/frs/acceptance.md#frs-0086)、[FRS-0087 Lance 实表读写](docs/frs/acceptance.md#frs-0087)、[FRS-0088 Flink 连接 Paimon](docs/frs/acceptance.md#frs-0088)、[FRS-0089 Flink 连接 Iceberg](docs/frs/acceptance.md#frs-0089)
+- [FRS-0090 控制台托管与连接自检](docs/frs/acceptance.md#frs-0090)、[FRS-0092 三格式目录浏览](docs/frs/acceptance.md#frs-0092)、[FRS-0094 列表自动刷新](docs/frs/acceptance.md#frs-0094)、[FRS-0095 目录配置及并发编辑](docs/frs/acceptance.md#frs-0095)、[FRS-0097 表详情与操作保护](docs/frs/acceptance.md#frs-0097)
+- [FRS-0099 预览读取器](docs/frs/acceptance.md#frs-0099)、[FRS-0100 分区过滤与采样](docs/frs/acceptance.md#frs-0100)、[FRS-0101 游标和读取上限](docs/frs/acceptance.md#frs-0101)、[FRS-0107 探测与分类分级](docs/frs/acceptance.md#frs-0107)、[FRS-0113 Spark 读写关系采集](docs/frs/acceptance.md#frs-0113)
+- [FRS-0114 列依赖解析](docs/frs/acceptance.md#frs-0114)、[FRS-0115 异步上报与故障隔离](docs/frs/acceptance.md#frs-0115)、[FRS-0122 完整性与有效性](docs/frs/acceptance.md#frs-0122)、[FRS-0124 逐规则统计与质量结论](docs/frs/acceptance.md#frs-0124)、[FRS-0125 批量写入与响应丢失](docs/frs/acceptance.md#frs-0125)
+- [FRS-0126 巡检派发与控制台](docs/frs/acceptance.md#frs-0126)、[FRS-0130 集群类型与探活](docs/frs/acceptance.md#frs-0130)、[FRS-0131 扫描策略与参数控制](docs/frs/acceptance.md#frs-0131)、[FRS-0132 维护动作与格式适配](docs/frs/acceptance.md#frs-0132)、[FRS-0134 优化任务执行](docs/frs/acceptance.md#frs-0134)
+- [FRS-0135 Lance 维护](docs/frs/acceptance.md#frs-0135)、[FRS-0136 多实例调度](docs/frs/acceptance.md#frs-0136)、[FRS-0137 租约与失效接管](docs/frs/acceptance.md#frs-0137)、[FRS-0138 外部副作用幂等](docs/frs/acceptance.md#frs-0138)、[FRS-0139 领域事件与监听](docs/frs/acceptance.md#frs-0139)
+- [FRS-0141 增量读取和分页](docs/frs/acceptance.md#frs-0141)、[FRS-0160 实体映射与唯一性](docs/frs/acceptance.md#frs-0160)、[FRS-0162 JDK 17 与分发包](docs/frs/acceptance.md#frs-0162)、[FRS-0163 数据库初始化与升级](docs/frs/acceptance.md#frs-0163)、[FRS-0165 双架构镜像发布](docs/frs/acceptance.md#frs-0165)
+- [FRS-0166 共享仓库持久化](docs/frs/acceptance.md#frs-0166)、[FRS-0167 滚动升级与服务探针](docs/frs/acceptance.md#frs-0167)、[FRS-0170 接口文档与兼容检查](docs/frs/acceptance.md#frs-0170)
+
+**已有证据通过（1）**
+
+- [FRS-0020 批内唯一性和时效性](docs/frs/acceptance.md#frs-0020)
 
 ## 来源与边界
 
