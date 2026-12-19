@@ -200,7 +200,30 @@ class WriteTicketTests {
         return policy;
     }
 
+    @Test
+    void promotionChangesTheTableTicketOnceAndThenHitsCache() {
+        var realCache = new StorageCredentialCache(new io.github.melin.lakehouse.rest.config.RestServerProperties());
+        when(authorization.allows(eq(CATALOG), eq(ResourceType.TABLE), eq(List.of(DATABASE)),
+                eq(TABLE), eq(Access.UPDATE))).thenReturn(false, false, true, true);
+        when(manager.vend(any(), anyString(), anyString(), anyBoolean())).thenReturn(shortLived());
+        var service = paimonService(realCache);
+        io.github.melin.lakehouse.rest.config.RequestContext.setPrincipal("alice");
+        try {
+            for (int i = 0; i < 4; i++) {
+                service.token(CATALOG, DATABASE, TABLE);
+            }
+            verify(manager).vend(any(), eq(TABLE_ID), eq(PATH), eq(false));
+            verify(manager).vend(any(), eq(TABLE_ID), eq(PATH), eq(true));
+        } finally {
+            io.github.melin.lakehouse.rest.config.RequestContext.clear();
+        }
+    }
+
     private CredentialService paimonService() {
+        return paimonService(cache);
+    }
+
+    private CredentialService paimonService(StorageCredentialCache cache) {
         TableLookup lookup = mock(TableLookup.class);
         when(lookup.requireTable(CATALOG, DATABASE, TABLE)).thenReturn(table());
         CatalogRepository catalogs = mock(CatalogRepository.class);

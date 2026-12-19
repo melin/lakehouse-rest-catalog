@@ -369,10 +369,9 @@ class NonPaimonTableSqlTests {
     val seed = "seed_for_object_dir"
     sql(s"CREATE TABLE $catalog.$database.$seed (id BIGINT) USING paimon " +
       "TBLPROPERTIES ('type' = 'object-table')")
-    val tableDir = new org.apache.hadoop.fs.Path(
-      serverTable(database, seed).get("schema").get("options").get("path").asText())
-    // 去掉 <table> 与 <db>.db 两级，剩下的就是仓库根（保留 file:// 这类 scheme）
-    tableDir.getParent.getParent.toString + "/object-store-" + shortId()
+    // 保留服务端给出的 URI 前缀。Hadoop Path.toString 会把 file:/// 收缩为 file:/。
+    val tableDir = serverTable(database, seed).get("schema").get("options").get("path").asText()
+    tableDir.stripSuffix("/").split("/").dropRight(2).mkString("/") + "/object-store-" + shortId()
   }
 
   private def shortId(): String = UUID.randomUUID().toString.replace("-", "").substring(0, 8)

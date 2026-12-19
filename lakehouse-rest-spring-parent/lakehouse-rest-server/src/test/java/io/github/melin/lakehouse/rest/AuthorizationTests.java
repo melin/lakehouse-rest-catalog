@@ -220,6 +220,15 @@ class AuthorizationTests {
         grant("{\"type\":\"CATALOG_ALL\"}", "LIST", "role:authz-analyst");
         as(BOB, 200, "GET", "/v1/" + CATALOG + "/databases", null);
 
+        String resource = """
+                {"type":"TABLE","database":"default","table":"role_orders"}
+                """;
+        grant(resource, "SELECT", "role:authz-analyst");
+        assertAllowed(BOB, ResourceType.TABLE, List.of("default"), "role_orders", Access.SELECT);
+        revoke(resource, "SELECT", "role:authz-analyst");
+        assertForbidden(BOB, ResourceType.TABLE, List.of("default"), "role_orders", Access.SELECT);
+        as(BOB, 200, "GET", "/v1/" + CATALOG + "/databases", null);
+
         // 退出角色后立即失去
         as(ROOT, 204, "DELETE", M + "/principals/" + BOB
                 + "/principal-roles/authz-analyst", null);
@@ -254,6 +263,27 @@ class AuthorizationTests {
 
         revoke("{\"type\":\"DATABASE_ALL\",\"database\":\"default\"}", "SELECT", BOB);
         revoke("{\"type\":\"DATABASE\",\"database\":\"default\"}", "LIST", BOB);
+    }
+
+    @Test
+    void sameNamedTableIsIsolatedAcrossCatalogs() throws Exception {
+        as(ROOT, 201, "POST", M + "/catalogs", """
+                {"catalog":{"type":"INTERNAL","name":"authz_other","catalogFormat":"PAIMON","properties":{},
+                 "storageConfigInfo":{"storageType":"FILE","allowedLocations":["file:///tmp/authz-other"]}}}
+                """);
+        String resource = """
+                {"type":"TABLE","database":"default","table":"same_orders"}
+                """;
+        grant(resource, "SELECT", BOB);
+        assertAllowed(BOB, ResourceType.TABLE, List.of("default"), "same_orders", Access.SELECT);
+        RequestContext.setPrincipal(BOB);
+        try {
+            org.junit.jupiter.api.Assertions.assertFalse(authorizationService.allows("authz_other",
+                    ResourceType.TABLE, List.of("default"), "same_orders", Access.SELECT));
+        } finally {
+            RequestContext.clear();
+        }
+        revoke(resource, "SELECT", BOB);
     }
 
     @Test

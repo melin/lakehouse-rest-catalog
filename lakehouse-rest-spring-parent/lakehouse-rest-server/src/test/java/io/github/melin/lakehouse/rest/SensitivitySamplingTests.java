@@ -114,6 +114,11 @@ class SensitivitySamplingTests {
         assertEquals("HEAD", sample.samplingMode(),
                 "读通道是按文件顺序读前 N 行，没有抽样算子——如实标 HEAD，不编一个更聪明的模式名");
 
+        var limited = sampler.sample(CATALOG, DATABASE, TABLE, List.of("id_card_no"), 17);
+        assertEquals(17, limited.rowsRead());
+        assertEquals(17, limited.values("id_card_no").values().size());
+        assertEquals(SensitivityMasking.MAX_SAMPLES, limited.maskedSamples("id_card_no").size());
+
         ColumnValues idCards = sample.values("id_card_no");
         assertEquals(ROWS, idCards.nonNullRows(), "非空行数是值层的分母，500 行里没有空值");
         assertEquals(validIdCards(ROWS).get(0), idCards.values().get(0),

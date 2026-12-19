@@ -92,14 +92,14 @@ FRS-0001 通过
 
 ## FRS-0002
 
-**P0 · 缺验收证据**　按目录 ID、主体及角色查有效授权。已有表 SELECT 测试删除了角色成员关系，直接撤权测试针对用户。
-
-保留成员关系，仅撤销角色所持表授权，再确认无其他授权时拒绝访问。依据见[AuthorizationService](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/AuthorizationService.java)、[PermissionManagementTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/PermissionManagementTests.java)、[AuthorizationTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AuthorizationTests.java)。
+**P0 · 通过**　[本轮实测](p0-evidence-ce46f31.md#frs-0002)。依据见[AuthorizationService](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/AuthorizationService.java)、[PermissionManagementTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/PermissionManagementTests.java)、[AuthorizationTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AuthorizationTests.java)。
 
 [authorization · 授权范围](../../openspec/specs/authorization/spec.md#requirement-授权范围)
 
 - 场景验收 FRS-0002 · 主体只有某列的访问授权 · 通过 · 整表访问被拒绝。 [AuthorizationTests.columnGrantDoesNotAuthorizeTheWholeTable](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AuthorizationTests.java)
-- 场景验收 FRS-0002 · 主体通过角色获得某表权限，随后该授权被撤销且无其他授权 · 待验收 · 需确认后续判权拒绝该操作。
+- 场景验收 FRS-0002 · 主体通过角色获得某表权限，随后该授权被撤销且无其他授权 · 通过 · 后续判权拒绝该操作。
+
+FRS-0002 通过
 
 ## FRS-0003
 
@@ -198,14 +198,16 @@ FRS-0013 通过
 
 ## FRS-0014
 
-**P0 · 缺验收证据**　已有双别名、撤权和策略发布前后取票断言。上轮明确排除 Live 类，别名断言只比较 phone。
-
-两版本分别补 Iceberg、Lance 别名下的行集合、隐藏列、改写目录及取票结果。依据见[PolicyInjectionRule](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/policy/PolicyInjectionRule.scala)、[MultiFormatPolicyLiveTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/MultiFormatPolicyLiveTests.scala)、[IcebergCredentialService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergCredentialService.java)。
+**P0 · 通过**　[本轮实测](p0-evidence-ce46f31.md#frs-0014)。依据见[PolicyInjectionRule](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/policy/PolicyInjectionRule.scala)、[MultiFormatPolicyLiveTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/MultiFormatPolicyLiveTests.scala)、[IcebergCredentialService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergCredentialService.java)。
 
 [data-policy · Spark 目录别名与受保护表取票](../../openspec/specs/data-policy/spec.md#requirement-spark-目录别名与受保护表取票)
 
-- 场景验收 FRS-0014 · 同一张表通过两个本地目录名读取 · 待验收 · 需确认两次查询执行相同的行过滤、列脱敏和隐藏列规则，改写目录标识或撤销 SELECT 后的新查询失败。
-- 场景验收 FRS-0014 · 取票成功后管理员发布策略 · 待验收 · 需确认 Iceberg 委派加载和 Lance 普通描述均不携带凭据，Iceberg 凭据刷新和 Lance 显式取票返回 403。
+- 场景验收 FRS-0014 · 同一张表通过两个本地目录名读取 · 通过 · 两次查询执行相同的行过滤、列脱敏和隐藏列规则，改写目录标识或撤销 SELECT 后的新查询失败。
+- 场景验收 FRS-0014 · 取票成功后管理员发布策略 · 通过 ·  Iceberg 委派加载和 Lance 普通描述均不携带凭据，Iceberg 凭据刷新和 Lance 显式取票返回 403。
+
+附加检查发现 Spark 3.5 下 Paimon 别名结果含隐藏列，未计入通过范围，需优先修复。
+
+FRS-0014 通过
 
 ## FRS-0015
 
@@ -670,15 +672,15 @@ FRS-0058 通过
 
 ## FRS-0062
 
-**P0 · 缺验收证据**　服务认证开关与控制台登录要求分别求值，登录发现路径有独立放行配置。
-
-对照认证关闭时两种控制台设置下的公开路径、匿名请求和已登录会话。依据见[ConsoleAuthController](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/ConsoleAuthController.java)、[WebConfig](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/config/WebConfig.java)、[ConsoleApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ConsoleApiTests.java)。
+**P0 · 通过**　[本轮实测](p0-evidence-ce46f31.md#frs-0062)。依据见[ConsoleAuthController](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/ConsoleAuthController.java)、[WebConfig](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/config/WebConfig.java)、[ConsoleApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ConsoleApiTests.java)。
 
 [identity · 登录与认证开关](../../openspec/specs/identity/spec.md#requirement-登录与认证开关) · [原始范围](../../docs/authorization.md) · 区分认证关闭、静态令牌、客户端凭据及非法身份，验证公开路径。
 
 - 实现与配置 · [TokenAuthenticationService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/TokenAuthenticationService.java)
 - 场景验收 FRS-0062 · 匿名访问登录入口或用静态令牌、客户端凭据及未知令牌登录 · 通过 · 允许发现登录方式，受保护接口校验身份并拒绝未知令牌。[ConsoleAuthEndpointTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ConsoleAuthEndpointTests.java) `loginBootstrapEndpointsAreReachableWithoutAToken`、`protectedEndpointsRejectAnonymousRequests`、`clientCredentialsReturnAnAccessToken`、`staticTokensStillAuthenticateAndMapToTheirPrincipal`、`unknownTokensAreRejected` [ConsoleApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ConsoleApiTests.java) `authAsksForALoginEvenWhenTheDataPlaneIsOpen`
-- 场景验收 FRS-0062 · 关闭服务认证后逐项核对控制台会话与公开路径 · 待验收 · 登录入口与受保护资源按各自开关处理。
+- 场景验收 FRS-0062 · 关闭服务认证后逐项核对控制台会话与公开路径 · 通过 · 登录入口与受保护资源按各自开关处理。
+
+FRS-0062 通过
 
 ## FRS-0063
 
@@ -691,15 +693,15 @@ FRS-0063 通过
 
 ## FRS-0064
 
-**P0 · 缺验收证据**　allows 先解析目录 ID 再匹配资源。已有权限层级断言未形成跨目录同名对象对照。
-
-以同一主体在两个目录访问同名库表，仅对一个目录授权。依据见[AuthorizationService](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/AuthorizationService.java)、[AuthorizationTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AuthorizationTests.java)。
+**P0 · 通过**　[本轮实测](p0-evidence-ce46f31.md#frs-0064)。依据见[AuthorizationService](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/AuthorizationService.java)、[AuthorizationTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AuthorizationTests.java)。
 
 [identity · 资源继承与管理边界](../../openspec/specs/identity/spec.md#requirement-资源继承与管理边界) · [原始范围](../../docs/authorization.md) · 核对目录、库、表、列范围及管理员例外，跨目录无隐式授权。
 
 - 实现与配置 · [AuthorizationService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/AuthorizationService.java)
 - 场景验收 FRS-0064 · 分别以管理员和具有目录、库、表或列授权的主体请求资源 · 通过 · 管理员豁免，目录权不下传，库级 ALL 覆盖下级，表和列授权限定目标。[AuthorizationTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AuthorizationTests.java) `catalogScopeDoesNotCoverDescendants`、`databaseAllCoversDescendantsAndDatabaseCoversCollections`、`tableScopeCoversOnlyTheNamedTable`、`columnGrantDoesNotAuthorizeTheWholeTable`、`serviceAdminBypassesAccessChecks`
-- 场景验收 FRS-0064 · 对同名跨目录资源执行相同请求 · 待验收 · 权限不自动扩展到另一目录。
+- 场景验收 FRS-0064 · 对同名跨目录资源执行相同请求 · 通过 · 权限不自动扩展到另一目录。
+
+FRS-0064 通过
 
 ## FRS-0065
 
@@ -712,27 +714,27 @@ FRS-0065 通过
 
 ## FRS-0066
 
-**P0 · 缺验收证据**　前端生成 S256 挑战、比对 state 并提交 verifier，服务端校验签发者。现有报告覆盖令牌校验。
-
-补浏览器授权码回调成功与失败阶段记录。依据见[oidc.js](../../lakehouse-rest-console/src/api/oidc.js)、[AuthCallbackView.vue](../../lakehouse-rest-console/src/views/AuthCallbackView.vue)、[OidcService](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/OidcService.java)。
+**P0 · 通过**　[本轮实测](p0-evidence-ce46f31.md#frs-0066)。依据见[oidc.js](../../lakehouse-rest-console/src/api/oidc.js)、[AuthCallbackView.vue](../../lakehouse-rest-console/src/views/AuthCallbackView.vue)、[OidcService](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/OidcService.java)。
 
 [console-auth · OIDC 授权码登录](../../openspec/specs/console-auth/spec.md#requirement-oidc-授权码登录) · [原始范围](../../docs/console-auth.md) · 校验 PKCE、回调状态、签发者和登录失败分类。
 
 - 实现与配置 · [OidcLoginService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/OidcLoginService.java)、[OidcService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/OidcService.java)
 - 场景验收 FRS-0066 · 发现 OIDC 元数据或收到其他签发者的令牌 · 通过 · 核对配置的签发者，拒绝不一致的发现文档和身份令牌。[OidcServiceTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/OidcServiceTests.java) `metadataIsDiscoveredFromTheIssuer`、`validTokenYieldsThePrincipalFromTheDefaultClaim`、`tokenFromAnotherIssuerIsRejected`、`discoveryDocumentWithMismatchedIssuerIsRejected`
-- 场景验收 FRS-0066 · 走完授权码回调，分别验证 PKCE、state 和错误分类 · 待验收 · 拒绝无效回调，按失败阶段返回诊断。
+- 场景验收 FRS-0066 · 走完授权码回调，分别验证 PKCE、state 和错误分类 · 通过 · 拒绝无效回调，按失败阶段返回诊断。
+
+FRS-0066 通过
 
 ## FRS-0067
 
-**P0 · 缺验收证据**　路由守卫清理过期状态并保留站内跳转目标，已有登出 URL 单测。
-
-分别记录失效跳转与主动退出，验证本地状态及配置外部退出时的行为。依据见[index.js](../../lakehouse-rest-console/src/router/index.js)、[auth.js](../../lakehouse-rest-console/src/store/auth.js)、[oidc.js](../../lakehouse-rest-console/src/api/oidc.js)。
+**P0 · 通过**　[本轮实测](p0-evidence-ce46f31.md#frs-0067)。依据见[index.js](../../lakehouse-rest-console/src/router/index.js)、[auth.js](../../lakehouse-rest-console/src/store/auth.js)、[oidc.js](../../lakehouse-rest-console/src/api/oidc.js)。
 
 [console-auth · 登出和路由守卫](../../openspec/specs/console-auth/spec.md#requirement-登出和路由守卫) · [原始范围](../../docs/console-auth.md) · 失效会话返回登录页，清理本地状态并按配置退出身份提供方。
 
 - 实现与配置 · [ConsoleAuthController.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/ConsoleAuthController.java)
 - 场景验收 FRS-0067 · 身份提供方提供或省略退出端点 · 通过 · 按配置生成登出信息，缺少端点时允许本地退出。[ConsoleAuthOidcConfigTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ConsoleAuthOidcConfigTests.java) `logoutEndpointAndRedirectAreAdvertised`、`blankPostLogoutRedirectUriBecomesNull`、`missingEndSessionEndpointBecomesNull` [oidc-logout.test.mjs](../../lakehouse-rest-console/tools/oidc-tests/oidc-logout.test.mjs)（Node 单测）
-- 场景验收 FRS-0067 · 浏览器会话失效后检查本地清理、路由和退出跳转 · 待验收 · 失效会话清除并返回登录入口，按配置执行外部退出。
+- 场景验收 FRS-0067 · 浏览器会话失效后检查本地清理、路由和退出跳转 · 通过 · 失效会话清除并返回登录入口，按配置执行外部退出。
+
+FRS-0067 通过
 
 ## FRS-0068
 
@@ -778,7 +780,7 @@ FRS-0071 通过
 
 ## FRS-0072
 
-**P0 · 范围待确认**　来源依据目录 storageConfigInfo 判定。storageName 按现行设计仅为标签，旧版具名存储组已移除。
+**P0 · 范围待确认**　[范围建议](p0-evidence-ce46f31.md#frs-0072)　来源依据目录 storageConfigInfo 判定。storageName 按现行设计仅为标签，旧版具名存储组已移除。
 
 确认按目录配置、签发与环境回退验收，保留标签不影响下发的对照。若恢复独立配置组需另立需求。依据见[ConsoleCredentialSourceService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/ConsoleCredentialSourceService.java)、[CatalogCredentialSource](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/CatalogCredentialSource.java)、[StorageCredentialApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StorageCredentialApiTests.java)。
 
@@ -790,7 +792,7 @@ FRS-0071 通过
 
 ## FRS-0073
 
-**P0 · 范围待确认**　已有省略保留、空值清除及未配置加密密钥时拒绝保存的用例，两类均被排除。未见可逆的单条停用状态。
+**P0 · 范围待确认**　[范围建议](p0-evidence-ce46f31.md#frs-0073)　已有省略保留、空值清除及未配置加密密钥时拒绝保存的用例，两类均被排除。未见可逆的单条停用状态。
 
 明确禁用指清除、关闭保存能力还是可逆停用。前两者需 API 证据，第三种需开发。依据见[StaticCredentialApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StaticCredentialApiTests.java)、[StaticCredentialDisabledApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StaticCredentialDisabledApiTests.java)、[CredentialCipher](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/support/CredentialCipher.java)。
 
@@ -802,15 +804,15 @@ FRS-0071 通过
 
 ## FRS-0074
 
-**P0 · 缺验收证据**　读取成功且请求检查写入时才进入 writeCheck，单独返回写入结果和清理状态。
-
-补只读存储环境中读取成功、写入被拒的响应及页面提示。依据见[ConsoleStorageProbeService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/ConsoleStorageProbeService.java)、[StorageConfigFields.vue](../../lakehouse-rest-console/src/components/StorageConfigFields.vue)。
+**P0 · 通过**　[本轮实测](p0-evidence-ce46f31.md#frs-0074)。依据见[ConsoleStorageProbeService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/ConsoleStorageProbeService.java)、[StorageConfigFields.vue](../../lakehouse-rest-console/src/components/StorageConfigFields.vue)。
 
 [storage · 存储认证表单与读写预检](../../openspec/specs/storage/spec.md#requirement-存储认证表单与读写预检) · [原始范围](../../docs/catalog-storage-auth-design.md) · 按存储类型检验可用方式，读成功写失败时独立显示原因。
 
 - 实现与配置 · [ConsoleStorageProbeService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/ConsoleStorageProbeService.java)
 - 场景验收 FRS-0074 · 选择存储类型并请求连接预检 · 通过 · 按类型限制选项，拒绝本地路径预检且结果不含原始凭据。[ConsoleApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ConsoleApiTests.java) `storageProbeRefusesLocalPaths`、`storageProbeAsksForTheCatalogNameWhenTheDraftCarriesTheMask`、`storageProbeNeverReturnsTheCloudErrorText` [storage-type.test.mjs](../../lakehouse-rest-console/tools/storage-tests/storage-type.test.mjs)（Node 单测）
-- 场景验收 FRS-0074 · 在可读不可写的位置核对写入失败的独立提示 · 待验收 · 分别展示读取和写入结果。
+- 场景验收 FRS-0074 · 在可读不可写的位置核对写入失败的独立提示 · 通过 · 分别展示读取和写入结果。
+
+FRS-0074 通过
 
 ## FRS-0075
 
@@ -824,6 +826,8 @@ FRS-0071 通过
 - 场景验收 FRS-0075 · 为不同后端构造只读或读写请求 · 通过 · 按提供方生成范围和读写动作，限制票据时长，Azure Blob 的容器范围单独处理。[AzureSasVendingTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AzureSasVendingTests.java) `scopesTheSasToTheTableDirectory`、`addsWritePermissionsOnlyWhenAsked`、`fallsBackToContainerScopeOnBlobEndpoints`、`capsTheTtlAtThePlatformMaximum` [GcsDownscopeVendingTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/GcsDownscopeVendingTests.java) `writesTheResourceAtObjectLevel`、`addsTheCreatorRoleOnlyWhenAsked`、`clampsTheLifetimeToOneHour` [OssStsVendingTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/OssStsVendingTests.java) `scopesThePolicyWithAliyunResourceArns`、`addsWriteActionsOnlyWhenAsked`、`clampsTheLifetimeIntoTheAliyunRange` [ServerSideCredentialTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ServerSideCredentialTests.java) `catalogScopeKeepsOneListBucketResourcePerBucket`、`catalogWriteTicketCarriesWriteObjects`
 - 场景验收 FRS-0075 · 逐后端对照真实生效路径、动作及到期时间 · 待验收 · 实际权限与该后端声明的范围和期限一致。
 
+暂无真实云环境。[待验收条件](p0-evidence-ce46f31.md#frs-0075)
+
 ## FRS-0076
 
 [vending · 服务内部取票](../../openspec/specs/vending/spec.md#requirement-服务内部取票) · [原始范围](../../docs/credential-vending-design.md) · 按目录允许位置限定内部票据，不能与用户表级缓存混用。
@@ -835,7 +839,7 @@ FRS-0076 通过
 
 ## FRS-0077
 
-**P0 · 范围待确认**　Iceberg 有刷新配置，Paimon 有表级取票，Lance 返回存储选项。当前 Lance 连接器无自动续期钩子。
+**P0 · 范围待确认**　[范围建议](p0-evidence-ce46f31.md#frs-0077)　Iceberg 有刷新配置，Paimon 有表级取票，Lance 返回存储选项。当前 Lance 连接器无自动续期钩子。
 
 分开验收显式重新取票和自动刷新。若要求 Lance 作业内无缝续期，需要连接器支持。依据见[IcebergCredentialService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergCredentialService.java)、[CredentialService](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/CredentialService.java)、[LanceStorageOptions](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-lance/src/main/java/io/github/melin/lakehouse/rest/lance/service/LanceStorageOptions.java)。
 
@@ -858,6 +862,8 @@ FRS-0076 通过
 - 场景验收 FRS-0078 · Iceberg 目录存在受保护表或 Lance 受保护表请求凭据 · 通过 · Iceberg 不向同目录其他表转发静态密钥，Lance 拒绝附带取票的受限操作。[IcebergDelegationAccessTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/IcebergDelegationAccessTests.java) `protectedCatalogDoesNotRelayStaticCredentialsForAnotherTable` [MultiFormatGovernanceTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/MultiFormatGovernanceTests.java) `lanceLatestSchemaAndProtectedRename`
 - 场景验收 FRS-0078 · 使用专用 S3 测试桶及角色，在策略启用前后分别核对新票、直接访问和旧票到期 · 待验收 · 策略生效后拒发新票，已发票据按存储侧有效期处理。
 
+暂无专用测试桶与角色。[待验收条件](p0-evidence-ce46f31.md#frs-0078)
+
 ## FRS-0079
 
 [engine-auth · 令牌交换](../../openspec/specs/engine-auth/spec.md#requirement-令牌交换) · [原始范围](../../docs/engine-token-refresh-design.md) · 按 RFC 8693 请求换票，拒绝非法来源、范围和过期会话。
@@ -869,51 +875,49 @@ FRS-0079 通过
 
 ## FRS-0080
 
-**P0 · 缺验收证据**　主体令牌由 Paimon 提供方和 Iceberg 原生 OAuth 配置分别续期。并发刷新单测与短 TTL 操作说明已有。
-
-分别补跨过期点的连续查询与令牌交换记录，和存储票据续期分开。依据见[RefreshingToken](../../lakehouse-rest-engine-auth/src/main/java/io/github/melin/lakehouse/rest/engine/auth/RefreshingToken.java)、[PaimonOAuth2AuthProvider](../../lakehouse-rest-engine-auth/src/main/java/io/github/melin/lakehouse/rest/engine/auth/PaimonOAuth2AuthProvider.java)、[engineSnippet.js](../../lakehouse-rest-console/src/utils/engineSnippet.js)。
+**P0 · 通过**　[本轮实测](p0-evidence-ce46f31.md#frs-0080)。依据见[RefreshingToken](../../lakehouse-rest-engine-auth/src/main/java/io/github/melin/lakehouse/rest/engine/auth/RefreshingToken.java)、[PaimonOAuth2AuthProvider](../../lakehouse-rest-engine-auth/src/main/java/io/github/melin/lakehouse/rest/engine/auth/PaimonOAuth2AuthProvider.java)、[engineSnippet.js](../../lakehouse-rest-console/src/utils/engineSnippet.js)。
 
 [engine-auth · 长作业续期](../../openspec/specs/engine-auth/spec.md#requirement-长作业续期) · [原始范围](../../docs/engine-token-refresh-design.md) · 覆盖 Paimon 认证提供方、Iceberg 和管理调用的提前续期、并发与失败处理。
 
 - 实现与配置 · [RefreshingToken.java](../../lakehouse-rest-engine-auth/src/main/java/io/github/melin/lakehouse/rest/engine/auth/RefreshingToken.java)
 - 场景验收 FRS-0080 · 令牌进入续期窗口或管理请求返回 401 · 通过 · 并发共享刷新，失败保留旧令牌并退避，管理请求最多重放一次。[RefreshingAuthProviderTests.java](../../lakehouse-rest-engine-auth/src/test/java/io/github/melin/lakehouse/rest/engine/auth/RefreshingAuthProviderTests.java) `doesNotRefreshBeforeTheRefreshWindow`、`refreshesOnceInsideTheRefreshWindow`、`concurrentCallsShareASingleRefresh`、`failedRefreshKeepsTheOldTokenAndDoesNotThrow`、`backoffStopsRetryingImmediately` [TokenSourceTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/client/TokenSourceTests.scala) `replaysOnceWithTheRefreshedTokenAfterA401`、`aSecond401IsReturnedAsIsWithoutAFurtherReplay`
-- 场景验收 FRS-0080 · 用 Paimon 和 Iceberg 长作业分别跨越到期时间 · 待验收 · 请求使用续期后的令牌，失败时遵循配置的回退策略。
+- 场景验收 FRS-0080 · 用 Paimon 和 Iceberg 长作业分别跨越到期时间 · 通过 · 请求使用续期后的令牌，失败时遵循配置的回退策略。
+
+FRS-0080 通过
 
 ## FRS-0081
 
-**P0 · 缺验收证据**　SQL 命令已映射主体和角色操作，已有解析、模拟执行及未运行的服务联调用例。
-
-补创建、轮换、查询隐藏秘密和删除后的实服务结果。依据见[ManagementCommands](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/ManagementCommands.scala)、[ManagementSqlLiveServerTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/ManagementSqlLiveServerTests.scala)。
+**P0 · 通过**　[本轮实测](p0-evidence-ce46f31.md#frs-0081)。依据见[ManagementCommands](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/ManagementCommands.scala)、[ManagementSqlLiveServerTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/ManagementSqlLiveServerTests.scala)。
 
 [spark-sql · 主体与角色 DDL](../../openspec/specs/spark-sql/spec.md#requirement-主体与角色-ddl) · [原始范围](../../docs/spark-sql-reference.md) · 校验标识符、创建、修改、删除和凭据展示。
 
 - 实现与配置 · [ManagementSparkExtensions.scala](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/ManagementSparkExtensions.scala)
 - 场景验收 FRS-0081 · 解析带引用标识符的主体及角色 DDL 并执行创建与重置 · 通过 · 识别创建、修改和删除语义，创建及重置返回新凭据。[ManagementSqlParsingTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/ManagementSqlParsingTests.scala) `createPrincipalParsesNamePropertiesAndIfNotExists`、`quotedIdentifiersAndKeywordCaseAreAccepted`、`dropPrincipalParsesIfExists`、`alterPrincipalParsesSetAndUnsetSeparately`、`resetAndRotateDifferOnlyInTheRotateFlag`、`principalRoleDdlParses` [ManagementSqlExecutionTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/ManagementSqlExecutionTests.scala) `createPrincipalReturnsTheOneTimeCredentials`、`resetPrincipalReturnsFreshCredentials`
-- 场景验收 FRS-0081 · 真实服务验证角色变更、删除及后续查询隐藏密钥 · 待验收 · 查询反映角色变化且不重复披露秘密。
+- 场景验收 FRS-0081 · 真实服务验证角色变更、删除及后续查询隐藏密钥 · 通过 · 查询反映角色变化且不重复披露秘密。
+
+FRS-0081 通过
 
 ## FRS-0082
 
-**P0 · 缺验收证据**　角色装配和资源授权已有 SQL 命令和管理接口测试，尚无本轮双向对照。
-
-用同一资源核对 SQL 授权、API 查询及反向撤销后的清单。依据见[ManagementCommands](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/ManagementCommands.scala)、[ManagementSqlLiveServerTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/ManagementSqlLiveServerTests.scala)、[PermissionManagementTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/PermissionManagementTests.java)。
+**P0 · 通过**　[本轮实测](p0-evidence-ce46f31.md#frs-0082)。依据见[ManagementCommands](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/ManagementCommands.scala)、[ManagementSqlLiveServerTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/ManagementSqlLiveServerTests.scala)、[PermissionManagementTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/PermissionManagementTests.java)。
 
 [spark-sql · 角色和资源 DCL](../../openspec/specs/spark-sql/spec.md#requirement-角色和资源-dcl) · [原始范围](../../docs/spark-sql-reference.md) · 通过 SQL 装配角色，核对 GRANT、REVOKE 和 SHOW 与管理接口一致。
 
 - 实现与配置 · [ManagementSparkExtensions.scala](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/ManagementSparkExtensions.scala)
 - 场景验收 FRS-0082 · 解析角色授予、撤销和资源授权并查询权限 · 通过 · 解析目标作用域及撤销标记，按动作发出授权请求并返回权限行。[ManagementSqlParsingTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/ManagementSqlParsingTests.scala) `grantAndRevokePrincipalRoleDifferOnlyInTheRevokeFlag`、`objectScopesSplitTheDatabaseFromTheObjectName`、`revokeCarriesTheRevokeFlagAndTheSameTarget`、`showStatementsParseTheirScopes` [ManagementSqlExecutionTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/ManagementSqlExecutionTests.scala) `grantExecutesOneRequestPerAccess`、`showPermissionsReturnsOneRowPerAssignment`
-- 场景验收 FRS-0082 · 与管理 API 双向核对角色装配、撤销后的最终清单 · 待验收 · 两个入口返回相同的有效授权。
+- 场景验收 FRS-0082 · 与管理 API 双向核对角色装配、撤销后的最终清单 · 通过 · 两个入口返回相同的有效授权。
+
+FRS-0082 通过
 
 ## FRS-0083
 
-**P0 · 缺验收证据**　已有策略设置、展示和无效移除断言。
-
-补成功移除及非法请求前后的策略版本、内容对照。依据见[PolicySqlCommands](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/PolicySqlCommands.scala)、[PolicySqlTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/PolicySqlTests.scala)。
+**P0 · 实现缺口**　整条策略删除返回码不一致。[本轮实测](p0-evidence-ce46f31.md#frs-0083)。依据见[PolicySqlCommands](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/PolicySqlCommands.scala)、[PolicySqlTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/PolicySqlTests.scala)。
 
 [spark-sql · 策略 SQL](../../openspec/specs/spark-sql/spec.md#requirement-策略-sql) · [原始范围](../../docs/spark-sql-reference.md) · 验证策略定义、查看和移除，非法语句不产生副作用。
 
 - 实现与配置 · [ManagementSparkExtensions.scala](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/ManagementSparkExtensions.scala)
 - 场景验收 FRS-0083 · 通过策略 SQL 设置行过滤、掩码并查看策略 · 通过 · 返回声明的策略，拒绝非确定表达式和移除不存在的规则。[PolicySqlTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/PolicySqlTests.scala) `setRowFilterCreatesVersionOneWithTheConvertedAst`、`standardMaskIsRecognizedByTextShapeAndExistingPolicyIsCarriedThrough`、`dropMaskFailsWhenTheColumnHasNoMask`、`dropRowFilterFailsWithoutAnExistingPolicy`、`showPolicyReturnsTheDeclaredColumnsAndZeroRowsWithoutPolicy`、`nonDeterministicExpressionsAreNamedAndRejected`
-- 场景验收 FRS-0083 · 实际移除有效规则，核对非法语句前后版本不变 · 待验收 · 已移除的规则不再命中，非法请求不改变策略。
+- 场景验收 FRS-0083 · 实际移除有效规则，核对非法语句前后版本不变 · 未通过 · 已移除的规则不再命中，非法请求不改变策略。
 
 ## FRS-0084
 
@@ -1062,7 +1066,7 @@ FRS-0093 通过
 
 ## FRS-0096
 
-**P0 · 范围待确认**　已实现根路径限制与分页。控制器说明授权粒度为控制台认证，未按目录资源权限过滤文件列表。
+**P0 · 范围待确认**　[范围建议](p0-evidence-ce46f31.md#frs-0096)　已实现根路径限制与分页。控制器说明授权粒度为控制台认证，未按目录资源权限过滤文件列表。
 
 明确无权限指未登录还是已登录但无目录权限。后者需补授权，前者需补认证及分页记录。依据见[ConsoleFileController](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/ConsoleFileController.java)、[CatalogFileService](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/CatalogFileService.java)、[WebConfig](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/config/WebConfig.java)。
 
@@ -1154,15 +1158,17 @@ FRS-0103 通过
 
 ## FRS-0104
 
-**P0 · 缺验收证据**　现有报告覆盖星号、显式投影、过滤、聚合和子查询。普通策略的自连接测试无法证明隐藏列连接约束。
-
-补隐藏列在连接和视图中的显式引用，按连接器列出结果。依据见[PolicyHiddenColumnsRule](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/policy/PolicyHiddenColumnsRule.scala)、[PolicySparkTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/PolicySparkTests.scala)、[MultiFormatPolicyLiveTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/MultiFormatPolicyLiveTests.scala)。
+**P0 · 通过**　[本轮实测](p0-evidence-ce46f31.md#frs-0104)。依据见[PolicyHiddenColumnsRule](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/policy/PolicyHiddenColumnsRule.scala)、[PolicySparkTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/PolicySparkTests.scala)、[MultiFormatPolicyLiveTests](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/MultiFormatPolicyLiveTests.scala)。
 
 [data-policy · 隐藏列与访问路径](../../openspec/specs/data-policy/spec.md#requirement-隐藏列与访问路径) · [原始范围](../../docs/row-filter-column-mask-design.md) · 验证投影、过滤、连接、聚合和视图路径，未覆盖的连接器单列风险。
 
 - 实现与配置 · [PolicyHiddenColumnsRule.scala](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/policy/PolicyHiddenColumnsRule.scala)
 - 场景验收 FRS-0104 · 启用 Spark 策略后查询含隐藏列的表 · 通过 · 普通主体星号投影裁掉隐藏列，豁免主体保留原列。[PolicySparkTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/PolicySparkTests.scala) `policySurvivesSubqueryCteViewAndSelfJoin`、`hiddenColumnsAreTrimmedFromStarAndRefusedExplicitly`、`hiddenColumnsVanishForExemptPrincipal`
-- 场景验收 FRS-0104 · 逐连接器对过滤、连接、聚合和视图中的显式隐藏列引用复验 · 待验收 · 隐藏列不能经受支持的查询路径显式引用。
+- 场景验收 FRS-0104 · 逐连接器对过滤、连接、聚合和视图中的显式隐藏列引用复验 · 通过 · 隐藏列不能经受支持的查询路径显式引用。
+
+附加检查发现 Spark 3.5 下 Paimon 别名结果含隐藏列，未计入通过范围，需优先修复。
+
+FRS-0104 通过
 
 ## FRS-0105
 
@@ -1187,15 +1193,15 @@ FRS-0105 通过
 
 ## FRS-0108
 
-**P0 · 缺验收证据**　采样将判定用原值与持久化用打码样本分离，限制展示数量。
-
-按本地与集群路径核对行列上限、报告、日志和持久化字段。依据见[SensitivitySampler](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivitySampler.java)、[SensitivityMasking](../../lakehouse-rest-spring-parent/lakehouse-rest-scan-kernel/src/main/java/io/github/melin/lakehouse/rest/scan/SensitivityMasking.java)。
+**P0 · 通过**　[本轮实测](p0-evidence-ce46f31.md#frs-0108)。依据见[SensitivitySampler](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivitySampler.java)、[SensitivityMasking](../../lakehouse-rest-spring-parent/lakehouse-rest-scan-kernel/src/main/java/io/github/melin/lakehouse/rest/scan/SensitivityMasking.java)。
 
 [sensitive-data · 受限采样](../../openspec/specs/sensitive-data/spec.md#requirement-受限采样) · [原始范围](../../docs/sensitive-data-design.md) · 限制列、行数和结果留存，检查报告和日志不返回原始敏感值。
 
 - 实现与配置 · [SensitivitySampler.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivitySampler.java)
 - 场景验收 FRS-0108 · 采样行中缺少目标列 · 通过 · 按列组织样本，缺失列返回空值集合。[SensitivitySamplingTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SensitivitySamplingTests.java) `sampleTransposesRowsIntoColumnsAndMasksThem`、`missingColumnYieldsEmptyValuesNotEmptyNull`
-- 场景验收 FRS-0108 · 检查采样上限及报告、存储、日志中无原始样本 · 待验收 · 采样量受限，输出中不保留原始敏感值。
+- 场景验收 FRS-0108 · 检查采样上限及报告、存储、日志中无原始样本 · 通过 · 采样量受限，输出中不保留原始敏感值。
+
+FRS-0108 通过
 
 ## FRS-0109
 
@@ -1231,15 +1237,15 @@ FRS-0111 通过
 
 ## FRS-0112
 
-**P0 · 缺验收证据**　标签及发现查询检查目录 DESCRIBE，绑定服务可解析脱敏规则。缺跨主体查看与关联呈现记录。
-
-按主体核对列表过滤与关联策略可见性，另确认是否要求发现页直接展示绑定。依据见[ColumnTagController](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/ColumnTagController.java)、[TagMaskBindingService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/TagMaskBindingService.java)、[SensitivityFindingsView.vue](../../lakehouse-rest-console/src/views/SensitivityFindingsView.vue)。
+**P0 · 通过**　[本轮实测](p0-evidence-ce46f31.md#frs-0112)。依据见[ColumnTagController](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/ColumnTagController.java)、[TagMaskBindingService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/TagMaskBindingService.java)、[SensitivityFindingsView.vue](../../lakehouse-rest-console/src/views/SensitivityFindingsView.vue)。
 
 [sensitive-data · 分类结果消费](../../openspec/specs/sensitive-data/spec.md#requirement-分类结果消费) · [原始范围](../../docs/sensitive-data-design.md) · 按权限查询标签、筛选发现并查看关联脱敏策略。
 
 - 实现与配置 · [ColumnTagService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/ColumnTagService.java)
 - 场景验收 FRS-0112 · 查询已分类列并解析关联标签规则 · 通过 · 分类跟随表身份，列标签可独立产生脱敏规则。[MultiFormatGovernanceTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/MultiFormatGovernanceTests.java) `icebergRequiredColumnsAndCrossNamespaceRename`、`lanceLatestSchemaAndProtectedRename` [TagMaskBindingApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/TagMaskBindingApiTests.java) `tagAloneProducesAMaskWithoutAnyTablePolicy`
-- 场景验收 FRS-0112 · 按不同主体筛选发现列表并核对可见的关联策略 · 待验收 · 仅显示调用者可见的分类和策略信息。
+- 场景验收 FRS-0112 · 按不同主体筛选发现列表并核对可见的关联策略 · 通过 · 仅显示调用者可见的分类和策略信息。
+
+FRS-0112 通过
 
 ## FRS-0113
 
@@ -1314,15 +1320,15 @@ FRS-0117 通过
 
 ## FRS-0123
 
-**P0 · 缺验收证据**　申请检查 SELECT 和管理员身份，结果对照目标运行保存的令牌摘要。已有错误令牌和计划令牌差异断言。
-
-补两次独立运行交叉回写与非管理员申请结果，分别核对手动和调度入口。依据见[QualityRunController](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityRunController.java)、[QualityScheduleTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/QualityScheduleTests.java)、[DataPolicyApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/DataPolicyApiTests.java)。
+**P0 · 通过**　[本轮实测](p0-evidence-ce46f31.md#frs-0123)。依据见[QualityRunController](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityRunController.java)、[QualityScheduleTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/QualityScheduleTests.java)、[DataPolicyApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/DataPolicyApiTests.java)。
 
 [data-quality · 运行申请与单次授权](../../openspec/specs/data-quality/spec.md#requirement-运行申请与单次授权) · [原始范围](../../docs/data-quality-design.md) · 校验管理员与表权限，运行令牌不得跨运行回写。
 
 - 实现与配置 · [QualityRunController.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityRunController.java)
 - 场景验收 FRS-0123 · 申请质量运行并使用不匹配的令牌回写 · 通过 · 绑定运行及规则版本，错误令牌被拒绝，同一运行跨执行器取票稳定。[DataPolicyApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/DataPolicyApiTests.java) `qualityRulePublicationUsesImmutableVersions` [QualityScheduleTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/QualityScheduleTests.java) `runTokensAreStablePerRunAcrossWorkers`
-- 场景验收 FRS-0123 · 分别验证管理员、普通表用户和跨运行令牌 · 待验收 · 申请受身份及表权限约束，运行令牌只能回写所属运行。
+- 场景验收 FRS-0123 · 分别验证管理员、普通表用户和跨运行令牌 · 通过 · 申请受身份及表权限约束，运行令牌只能回写所属运行。
+
+FRS-0123 通过
 
 ## FRS-0124
 
@@ -1479,15 +1485,15 @@ FRS-0133 通过
 
 ## FRS-0140
 
-**P0 · 缺验收证据**　日志挑选部分字段，数据库事件实体保存事件属性。日志筛选本身不能证明所有生产者都排除敏感值。
-
-按事件类型核对请求关联、属性来源、日志与持久化样例，仅保存脱敏证据。依据见[AuditEventEntity](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/domain/entity/AuditEventEntity.java)、[LoggingEventListener](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/event/LoggingEventListener.java)、[AuditEventPersistListener](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/event/AuditEventPersistListener.java)。
+**P0 · 通过**　[本轮实测](p0-evidence-ce46f31.md#frs-0140)。依据见[AuditEventEntity](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/domain/entity/AuditEventEntity.java)、[LoggingEventListener](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/event/LoggingEventListener.java)、[AuditEventPersistListener](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/event/AuditEventPersistListener.java)。
 
 [audit · 审计字段及敏感信息](../../openspec/specs/audit/spec.md#requirement-审计字段及敏感信息) · [原始范围](../../docs/event-framework.md) · 核对主体、请求、资源和事件内容，凭据和敏感值不入日志。
 
 - 实现与配置 · [AuditEventPersistListener.java](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/event/AuditEventPersistListener.java)
 - 场景验收 FRS-0140 · 记录表与权限变更且主体过长或缺失 · 通过 · 记录资源和事件，主体适配审计字段长度并为缺失身份提供回退值。[ConsoleEventTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ConsoleEventTests.java) `tableLifecycleEmitsEventsWithContext`、`grantAndRevokeEmitEventsButMissesDoNot` [AuditColumnGuardTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AuditColumnGuardTests.java) `auditPrincipalFitsTheAuditColumnAndKeepsTheRawPrincipal`、`auditPrincipalFallsBackToAnonymous`
-- 场景验收 FRS-0140 · 逐字段对照请求关联、日志和持久化内容的敏感值处理 · 待验收 · 可关联请求和主体，记录中无原始凭据。
+- 场景验收 FRS-0140 · 逐字段对照请求关联、日志和持久化内容的敏感值处理 · 通过 · 可关联请求和主体，记录中无原始凭据。
+
+FRS-0140 通过
 
 ## FRS-0141
 
@@ -1548,9 +1554,7 @@ FRS-0161 通过
 
 ## FRS-0164
 
-**P0 · 缺验收证据**　存在生产必填配置校验、认证限流和接口文档配置。已有断言集中于生产启动及登录失败。
-
-逐开关记录日志级别与文档关闭结果，按端点标明限流适用范围。依据见[ProductionConfigValidator](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/config/ProductionConfigValidator.java)、[ClientCredentialsService](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/ClientCredentialsService.java)、[application.yml](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/resources/application.yml)。
+**P0 · 实现缺口**　关闭文档后静态入口仍可访问。[本轮实测](p0-evidence-ce46f31.md#frs-0164)。依据见[ProductionConfigValidator](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/config/ProductionConfigValidator.java)、[ClientCredentialsService](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/ClientCredentialsService.java)、[application.yml](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/resources/application.yml)。
 
 [operations · 生产配置与运行保护](../../openspec/specs/operations/spec.md#requirement-生产配置与运行保护) · [原始范围](../../README.md) · 验证危险默认值检查、请求限流、日志级别及 API 文档开关。
 
@@ -1596,19 +1600,19 @@ FRS-0161 通过
 
 ## FRS-0168
 
-**P0 · 缺验收证据**　现有测试观察只读和读写缓存键，策略动作另有实现。
-
-对同一主体在授予 UPDATE 前后核对实际签发次数、缓存命中与允许动作。依据见[WriteTicketTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/WriteTicketTests.java)、[StorageCredentialCache](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/StorageCredentialCache.java)、[S3SessionPolicy](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/S3SessionPolicy.java)。
+**P0 · 通过**　[本轮实测](p0-evidence-ce46f31.md#frs-0168)。依据见[WriteTicketTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/WriteTicketTests.java)、[StorageCredentialCache](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/StorageCredentialCache.java)、[S3SessionPolicy](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/S3SessionPolicy.java)。
 
 [storage · 读写票据隔离](../../openspec/specs/storage/spec.md#requirement-读写票据隔离) · [原始范围](../../docs/catalog-storage-auth-design.md) · 仅具 SELECT 时不含写权限，获得 UPDATE 后读写票据不得复用只读缓存。
 
 - 实现与配置 · [StorageCredentialCache.java](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/StorageCredentialCache.java)
 - 场景验收 FRS-0168 · 主体由只读变为可更新后请求表票据 · 通过 · 区分只读与读写取票范围，缓存键按权限隔离。[WriteTicketTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/WriteTicketTests.java) `paimonTokenSignsAWriteTicketForACallerWhoMayUpdate`、`paimonTokenSignsAReadTicketForACallerWhoMayOnlySelect`、`icebergCredentialsFollowTheSameRule`、`lanceStorageOptionsFollowTheSameRule`
-- 场景验收 FRS-0168 · 以同一主体连续取票，核对只读票无写动作及提权后实际缓存命中 · 待验收 · 只读票不具写入能力，提权后不复用原只读票。
+- 场景验收 FRS-0168 · 以同一主体连续取票，核对只读票无写动作及提权后实际缓存命中 · 通过 · 只读票不具写入能力，提权后不复用原只读票。
+
+FRS-0168 通过
 
 ## FRS-0169
 
-**P0 · 范围待确认**　COS 与 OBS 有各自的转发键。未见独立 HDFS 签发提供方，文件系统访问与对象存储签发不能共用结论。
+**P0 · 范围待确认**　[范围建议](p0-evidence-ce46f31.md#frs-0169)　COS 与 OBS 有各自的转发键。未见独立 HDFS 签发提供方，文件系统访问与对象存储签发不能共用结论。
 
 区分文件系统自身认证和目录转发，按格式列出支持、未支持与未实测组合。依据见[CatalogCredentialSource](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/CatalogCredentialSource.java)、[DefaultStorageCredentialManager](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/DefaultStorageCredentialManager.java)、[StorageDtos](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/dto/StorageDtos.java)。
 

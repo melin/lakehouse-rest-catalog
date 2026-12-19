@@ -13,7 +13,7 @@
 | ID | 能力 | 需求与验收场景 | 状态 | 任务数 | 验收证据 |
 | --- | --- | --- | --- | ---: | --- |
 | FRS-0001 | authorization | [令牌验证](openspec/specs/authorization/spec.md#requirement-令牌验证) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0001) |
-| FRS-0002 | authorization | [授权范围](openspec/specs/authorization/spec.md#requirement-授权范围) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0002) |
+| FRS-0002 | authorization | [授权范围](openspec/specs/authorization/spec.md#requirement-授权范围) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0002) |
 | FRS-0003 | authorization | [目录接口授权](openspec/specs/authorization/spec.md#requirement-目录接口授权) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0003) |
 | FRS-0004 | catalog | [协议与目录匹配](openspec/specs/catalog/spec.md#requirement-协议与目录匹配) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0004) |
 | FRS-0005 | catalog | [重命名保留位置](openspec/specs/catalog/spec.md#requirement-重命名保留位置) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0005) |
@@ -25,7 +25,7 @@
 | FRS-0011 | data-policy | [标签脱敏决策](openspec/specs/data-policy/spec.md#requirement-标签脱敏决策) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0011) |
 | FRS-0012 | data-policy | [Spark 求值顺序](openspec/specs/data-policy/spec.md#requirement-spark-求值顺序) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0012) |
 | FRS-0013 | data-policy | [按格式校验策略并跟随表身份](openspec/specs/data-policy/spec.md#requirement-按格式校验策略并跟随表身份) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0013) |
-| FRS-0014 | data-policy | [Spark 目录别名与受保护表取票](openspec/specs/data-policy/spec.md#requirement-spark-目录别名与受保护表取票) | 待验收 | 0/2 | [核对](docs/frs/acceptance.md#frs-0014) |
+| FRS-0014 | data-policy | [Spark 目录别名与受保护表取票](openspec/specs/data-policy/spec.md#requirement-spark-目录别名与受保护表取票) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0014) |
 | FRS-0015 | data-quality | [规则发布与运行快照](openspec/specs/data-quality/spec.md#requirement-规则发布与运行快照) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0015) |
 | FRS-0016 | data-quality | [批次判定](openspec/specs/data-quality/spec.md#requirement-批次判定) | 待验收 | 0/2 | [核对](docs/frs/acceptance.md#frs-0016) |
 | FRS-0017 | data-quality | [运行回写](openspec/specs/data-quality/spec.md#requirement-运行回写) | 待验收 | 1/3 | [核对](docs/frs/acceptance.md#frs-0017) |
@@ -70,27 +70,27 @@
 | FRS-0056 | lance | [版本与清单](openspec/specs/lance/spec.md#requirement-版本与清单) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0056) |
 | FRS-0057 | lance | [表标签与版本引用](openspec/specs/lance/spec.md#requirement-表标签与版本引用) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0057) |
 | FRS-0058 | lance | [协议能力声明](openspec/specs/lance/spec.md#requirement-协议能力声明) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0058) |
-| FRS-0062 | identity | [登录与认证开关](openspec/specs/identity/spec.md#requirement-登录与认证开关) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0062) |
+| FRS-0062 | identity | [登录与认证开关](openspec/specs/identity/spec.md#requirement-登录与认证开关) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0062) |
 | FRS-0063 | identity | [令牌签名与会话限制](openspec/specs/identity/spec.md#requirement-令牌签名与会话限制) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0063) |
-| FRS-0064 | identity | [资源继承与管理边界](openspec/specs/identity/spec.md#requirement-资源继承与管理边界) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0064) |
+| FRS-0064 | identity | [资源继承与管理边界](openspec/specs/identity/spec.md#requirement-资源继承与管理边界) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0064) |
 | FRS-0065 | console-auth | [密码与客户端登录](openspec/specs/console-auth/spec.md#requirement-密码与客户端登录) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0065) |
-| FRS-0066 | console-auth | [OIDC 授权码登录](openspec/specs/console-auth/spec.md#requirement-oidc-授权码登录) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0066) |
-| FRS-0067 | console-auth | [登出和路由守卫](openspec/specs/console-auth/spec.md#requirement-登出和路由守卫) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0067) |
+| FRS-0066 | console-auth | [OIDC 授权码登录](openspec/specs/console-auth/spec.md#requirement-oidc-授权码登录) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0066) |
+| FRS-0067 | console-auth | [登出和路由守卫](openspec/specs/console-auth/spec.md#requirement-登出和路由守卫) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0067) |
 | FRS-0068 | sso | [身份提供方管理](openspec/specs/sso/spec.md#requirement-身份提供方管理) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0068) |
 | FRS-0069 | sso | [首次登录与身份绑定](openspec/specs/sso/spec.md#requirement-首次登录与身份绑定) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0069) |
 | FRS-0070 | sso | [组到角色同步](openspec/specs/sso/spec.md#requirement-组到角色同步) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0070) |
 | FRS-0071 | storage | [允许位置与存储策略](openspec/specs/storage/spec.md#requirement-允许位置与存储策略) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0071) |
 | FRS-0072 | storage | [凭据来源识别](openspec/specs/storage/spec.md#requirement-凭据来源识别) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0072) |
 | FRS-0073 | storage | [静态凭据管理](openspec/specs/storage/spec.md#requirement-静态凭据管理) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0073) |
-| FRS-0074 | storage | [存储认证表单与读写预检](openspec/specs/storage/spec.md#requirement-存储认证表单与读写预检) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0074) |
+| FRS-0074 | storage | [存储认证表单与读写预检](openspec/specs/storage/spec.md#requirement-存储认证表单与读写预检) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0074) |
 | FRS-0075 | vending | [存储提供方与降权](openspec/specs/vending/spec.md#requirement-存储提供方与降权) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0075) |
 | FRS-0076 | vending | [服务内部取票](openspec/specs/vending/spec.md#requirement-服务内部取票) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0076) |
 | FRS-0077 | vending | [引擎取票与刷新](openspec/specs/vending/spec.md#requirement-引擎取票与刷新) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0077) |
 | FRS-0078 | vending | [受保护表真实对象存储验收](openspec/specs/vending/spec.md#requirement-受保护表真实对象存储验收) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0078) |
 | FRS-0079 | engine-auth | [令牌交换](openspec/specs/engine-auth/spec.md#requirement-令牌交换) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0079) |
-| FRS-0080 | engine-auth | [长作业续期](openspec/specs/engine-auth/spec.md#requirement-长作业续期) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0080) |
-| FRS-0081 | spark-sql | [主体与角色 DDL](openspec/specs/spark-sql/spec.md#requirement-主体与角色-ddl) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0081) |
-| FRS-0082 | spark-sql | [角色和资源 DCL](openspec/specs/spark-sql/spec.md#requirement-角色和资源-dcl) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0082) |
+| FRS-0080 | engine-auth | [长作业续期](openspec/specs/engine-auth/spec.md#requirement-长作业续期) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0080) |
+| FRS-0081 | spark-sql | [主体与角色 DDL](openspec/specs/spark-sql/spec.md#requirement-主体与角色-ddl) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0081) |
+| FRS-0082 | spark-sql | [角色和资源 DCL](openspec/specs/spark-sql/spec.md#requirement-角色和资源-dcl) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0082) |
 | FRS-0083 | spark-sql | [策略 SQL](openspec/specs/spark-sql/spec.md#requirement-策略-sql) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0083) |
 | FRS-0084 | spark-sql | [扩展加载与路由](openspec/specs/spark-sql/spec.md#requirement-扩展加载与路由) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0084) |
 | FRS-0085 | spark-connector | [Paimon 实表读写](openspec/specs/spark-connector/spec.md#requirement-paimon-实表读写) | 待验收 | 0/2 | [核对](docs/frs/acceptance.md#frs-0085) |
@@ -112,21 +112,21 @@
 | FRS-0101 | preview | [游标和读取上限](openspec/specs/preview/spec.md#requirement-游标和读取上限) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0101) |
 | FRS-0102 | preview | [预览策略执行](openspec/specs/preview/spec.md#requirement-预览策略执行) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0102) |
 | FRS-0103 | data-policy | [策略主体与条件解析](openspec/specs/data-policy/spec.md#requirement-策略主体与条件解析) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0103) |
-| FRS-0104 | data-policy | [隐藏列与访问路径](openspec/specs/data-policy/spec.md#requirement-隐藏列与访问路径) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0104) |
+| FRS-0104 | data-policy | [隐藏列与访问路径](openspec/specs/data-policy/spec.md#requirement-隐藏列与访问路径) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0104) |
 | FRS-0105 | data-policy | [标签绑定管理](openspec/specs/data-policy/spec.md#requirement-标签绑定管理) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0105) |
 | FRS-0107 | sensitive-data | [探测与分类分级](openspec/specs/sensitive-data/spec.md#requirement-探测与分类分级) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0107) |
-| FRS-0108 | sensitive-data | [受限采样](openspec/specs/sensitive-data/spec.md#requirement-受限采样) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0108) |
+| FRS-0108 | sensitive-data | [受限采样](openspec/specs/sensitive-data/spec.md#requirement-受限采样) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0108) |
 | FRS-0109 | sensitive-data | [扫描计划和执行路由](openspec/specs/sensitive-data/spec.md#requirement-扫描计划和执行路由) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0109) |
 | FRS-0110 | sensitive-data | [扫描回调](openspec/specs/sensitive-data/spec.md#requirement-扫描回调) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0110) |
 | FRS-0111 | sensitive-data | [血缘传播与人工优先](openspec/specs/sensitive-data/spec.md#requirement-血缘传播与人工优先) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0111) |
-| FRS-0112 | sensitive-data | [分类结果消费](openspec/specs/sensitive-data/spec.md#requirement-分类结果消费) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0112) |
+| FRS-0112 | sensitive-data | [分类结果消费](openspec/specs/sensitive-data/spec.md#requirement-分类结果消费) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0112) |
 | FRS-0113 | lineage | [Spark 读写关系采集](openspec/specs/lineage/spec.md#requirement-spark-读写关系采集) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0113) |
 | FRS-0114 | lineage | [列依赖解析](openspec/specs/lineage/spec.md#requirement-列依赖解析) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0114) |
 | FRS-0115 | lineage | [异步上报与故障隔离](openspec/specs/lineage/spec.md#requirement-异步上报与故障隔离) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0115) |
 | FRS-0116 | lineage | [上下游图与列可见性](openspec/specs/lineage/spec.md#requirement-上下游图与列可见性) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0116) |
 | FRS-0117 | lineage | [历史查询和清理](openspec/specs/lineage/spec.md#requirement-历史查询和清理) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0117) |
 | FRS-0122 | data-quality | [完整性与有效性](openspec/specs/data-quality/spec.md#requirement-完整性与有效性) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0122) |
-| FRS-0123 | data-quality | [运行申请与单次授权](openspec/specs/data-quality/spec.md#requirement-运行申请与单次授权) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0123) |
+| FRS-0123 | data-quality | [运行申请与单次授权](openspec/specs/data-quality/spec.md#requirement-运行申请与单次授权) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0123) |
 | FRS-0124 | data-quality | [逐规则统计与质量结论](openspec/specs/data-quality/spec.md#requirement-逐规则统计与质量结论) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0124) |
 | FRS-0125 | data-quality | [批量写入与响应丢失](openspec/specs/data-quality/spec.md#requirement-批量写入与响应丢失) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0125) |
 | FRS-0126 | data-quality | [巡检派发与控制台](openspec/specs/data-quality/spec.md#requirement-巡检派发与控制台) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0126) |
@@ -140,7 +140,7 @@
 | FRS-0137 | coordination | [租约与失效接管](openspec/specs/coordination/spec.md#requirement-租约与失效接管) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0137) |
 | FRS-0138 | coordination | [外部副作用幂等](openspec/specs/coordination/spec.md#requirement-外部副作用幂等) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0138) |
 | FRS-0139 | audit | [领域事件与监听](openspec/specs/audit/spec.md#requirement-领域事件与监听) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0139) |
-| FRS-0140 | audit | [审计字段及敏感信息](openspec/specs/audit/spec.md#requirement-审计字段及敏感信息) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0140) |
+| FRS-0140 | audit | [审计字段及敏感信息](openspec/specs/audit/spec.md#requirement-审计字段及敏感信息) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0140) |
 | FRS-0141 | audit | [增量读取和分页](openspec/specs/audit/spec.md#requirement-增量读取和分页) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0141) |
 | FRS-0160 | persistence | [实体映射与唯一性](openspec/specs/persistence/spec.md#requirement-实体映射与唯一性) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0160) |
 | FRS-0161 | engineering | [模块与架构约束](openspec/specs/engineering/spec.md#requirement-模块与架构约束) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0161) |
@@ -150,7 +150,7 @@
 | FRS-0165 | operations | [双架构镜像发布](openspec/specs/operations/spec.md#requirement-双架构镜像发布) | 待验收 | 0/1 | [核对](docs/frs/acceptance.md#frs-0165) |
 | FRS-0166 | deployment | [共享仓库持久化](openspec/specs/deployment/spec.md#requirement-共享仓库持久化) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0166) |
 | FRS-0167 | deployment | [滚动升级与服务探针](openspec/specs/deployment/spec.md#requirement-滚动升级与服务探针) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0167) |
-| FRS-0168 | storage | [读写票据隔离](openspec/specs/storage/spec.md#requirement-读写票据隔离) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0168) |
+| FRS-0168 | storage | [读写票据隔离](openspec/specs/storage/spec.md#requirement-读写票据隔离) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0168) |
 | FRS-0169 | vending | [云存储兼容矩阵](openspec/specs/vending/spec.md#requirement-云存储兼容矩阵) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0169) |
 | FRS-0170 | operations | [接口文档与兼容检查](openspec/specs/operations/spec.md#requirement-接口文档与兼容检查) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0170) |
 
@@ -216,7 +216,9 @@
 
 - [FRS-0072 凭据来源识别](docs/frs/acceptance.md#frs-0072)、[FRS-0073 静态凭据管理](docs/frs/acceptance.md#frs-0073)、[FRS-0077 引擎取票与刷新](docs/frs/acceptance.md#frs-0077)、[FRS-0096 只读仓库文件浏览](docs/frs/acceptance.md#frs-0096)、[FRS-0169 云存储兼容矩阵](docs/frs/acceptance.md#frs-0169)
 
-**缺验收证据（20）**
+**初次复核缺验收证据（20）**
+
+[本轮补验记录与五项范围建议](docs/frs/p0-evidence-ce46f31.md)中，16 条通过，FRS-0083 删除整条策略报错，FRS-0164 文档静态入口仍可访问，FRS-0075、FRS-0078 等待云资源。P0 共 23 条通过、9 条待验收（含 5 条范围待确认）。另发现 Spark 3.5 的 Paimon 别名结果包含隐藏列，需优先修复。以下保留初次分组。
 
 - [FRS-0002 授权范围](docs/frs/acceptance.md#frs-0002)、[FRS-0014 Spark 目录别名与受保护表取票](docs/frs/acceptance.md#frs-0014)、[FRS-0062 登录与认证开关](docs/frs/acceptance.md#frs-0062)、[FRS-0064 资源继承与管理边界](docs/frs/acceptance.md#frs-0064)、[FRS-0066 OIDC 授权码登录](docs/frs/acceptance.md#frs-0066)
 - [FRS-0067 登出和路由守卫](docs/frs/acceptance.md#frs-0067)、[FRS-0074 存储认证表单与读写预检](docs/frs/acceptance.md#frs-0074)、[FRS-0075 存储提供方与降权](docs/frs/acceptance.md#frs-0075)、[FRS-0078 受保护表真实对象存储验收](docs/frs/acceptance.md#frs-0078)、[FRS-0080 长作业续期](docs/frs/acceptance.md#frs-0080)

@@ -485,6 +485,13 @@ object LiveSparkSession {
         if (sys.props.get("e2e.policy.enabled").contains("true")) {
             // 同一服务端目录挂载为不同的 Spark 本地名，检查解析策略时能否识别真实身份。
             builder.config("spark.lakehouse.rest.policy.enforced", "true")
+            val paimonAlias = "spark.sql.catalog.alt_" + catalog
+            builder.config(paimonAlias, "org.apache.paimon.spark.SparkCatalog")
+                .config(paimonAlias + ".metastore", "rest")
+                .config(paimonAlias + ".uri", catalogUrl)
+                .config(paimonAlias + ".warehouse", catalog)
+                .config(paimonAlias + ".token.provider", "bear")
+                .config(paimonAlias + ".token", "limited")
             val alias = "spark.sql.catalog.alt_" + icebergCatalog
             builder.config(alias, "org.apache.iceberg.spark.SparkCatalog")
                 .config(alias + ".type", "rest")

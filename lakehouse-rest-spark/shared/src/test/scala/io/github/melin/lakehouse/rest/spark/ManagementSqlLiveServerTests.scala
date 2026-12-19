@@ -68,11 +68,7 @@ class ManagementSqlLiveServerTests {
   }
 
   /**
-   * 直接向管理 API 发一次请求，返回 `(状态码, 响应体)`。
-   *
-   * <p>给两处用：一是读原始响应（`SHOW` 语句不返回属性，验证属性必须走原始接口）；
-   * 二是碰上**没有 SQL 语句**的动作时直接调端点——catalog role 的建档与装配
-   * 已经只剩管理 API 一条路。
+   * 读取管理 API 的原始状态码和响应体，核对 SQL 操作后的属性及删除结果。
    */
   private def rawSend(method: String, path: String, body: String): (Int, String) = {
     val publisher =
@@ -141,6 +137,12 @@ class ManagementSqlLiveServerTests {
     assertEquals(1, rotated.length)
     assertNotEquals(firstSecret, rotated(0).getString(2), "轮换后密钥应变化")
 
+    val detail = rawGet(s"/principals/$name")
+    val listing = collect("SHOW PRINCIPALS").mkString
+    Seq(firstSecret, rotated(0).getString(2)).foreach { secret =>
+      assertFalse(detail.contains(secret) || listing.contains(secret))
+    }
+
     // 清理
     assertTrue(collect(s"DROP PRINCIPAL $name").isEmpty)
     assertFalse(collect("SHOW PRINCIPALS").exists(_.getString(0) == name), "删除后不应再出现在列表里")
@@ -154,34 +156,20 @@ class ManagementSqlLiveServerTests {
   // ------------------------------------------------------------------ 角色脚手架与权限直授
 
   /**
-   * 角色脚手架（principal role / catalog role）与资源授权的完整链路。
-   *
-   * <p>资源授权这一段走的是**官方权限模型**：`GRANT <access> ON <资源> TO <主体>`
-   * 打到 `/v1/{prefix}/permissions/grant`，与「权限管理」页同一个端点、同一套语义。
-   * 授权对象是不透明 principal 字符串（`user:` / `role:` / `group:` 前缀），
-   * 不再经过 catalog role——因此这里同时覆盖了 `ROLE <名称>` 折成 `role:<名称>`
-   * 这一步（折错名字下面的断言会读到空集）。
-   *
-   * <p><b>catalog role 那半截走管理 API。</b>它的语句已经全部移出语法（控制台也没有页面），
-   * 只剩管理 API 一条路，因此建档 / 改属性 / 装配 / 查装配都用
-   * {@link io.github.melin.lakehouse.rest.spark.client.ManagementApiClient}——
-   * 顺带把「SQL 撤出之后这条链在服务端仍然完整可用」钉在真实服务端上。
+   * 对照 SQL 和管理 API，验证主体角色的创建、成员关系和资源授权。
    */
   @Test
   def roleScaffoldAndPermissionChainRoundTripThroughRealSql(): Unit = {
     val principalRole = "e2e_reader_role"
-    val catalogRole = "e2e_reader_catalog_role"
     val principal = "e2e_reader"
     val admin = LiveSparkSession.managementClient
 
     // 前一轮可能残留（服务端是内存库，正常不会）
     collect(s"DROP PRINCIPAL IF EXISTS $principal")
-    LiveSparkSession.dropCatalogRoleIfPresent("paimon", catalogRole)
     collect(s"DROP PRINCIPAL ROLE IF EXISTS $principalRole")
 
     collect(s"CREATE PRINCIPAL $principal")
     collect(s"CREATE PRINCIPAL ROLE $principalRole PROPERTIES ('purpose' = 'e2e')")
-    admin.createCatalogRole("paimon", catalogRole, null)
 
     // 角色的 ALTER 同样是读-合并-回写，且连续两次才暴露版本号读错的问题：
     // 第一次读到的版本若被解析成 0，服务端放行并把版本推进到 1，第二次就会 409
@@ -192,53 +180,35 @@ class ManagementSqlLiveServerTests {
       "第二次 SET 不应丢掉先前属性: " + principalRoleJson)
     assertTrue(principalRoleJson.contains("\"owner\":\"risk\""), principalRoleJson)
 
-    // catalog role 的 ALTER：同一条「读-合并-回写」路径，只是入口换成了客户端方法
-    admin.alterCatalogRoleProperties("paimon", catalogRole,
-      Map("tier" -> "gold").asJava, Set.empty[String].asJava)
-    admin.alterCatalogRoleProperties("paimon", catalogRole,
-      Map("owner" -> "risk").asJava, Set.empty[String].asJava)
-    val catalogRoleJson = rawGet(s"/catalogs/paimon/catalog-roles/$catalogRole")
-    assertTrue(catalogRoleJson.contains("\"tier\":\"gold\""),
-      "第二次 SET 不应丢掉先前属性: " + catalogRoleJson)
-    assertTrue(catalogRoleJson.contains("\"owner\":\"risk\""), catalogRoleJson)
-    admin.alterCatalogRoleProperties("paimon", catalogRole,
-      Map.empty[String, String].asJava, Set("tier").asJava)
-    assertFalse(rawGet(s"/catalogs/paimon/catalog-roles/$catalogRole").contains("\"tier\""),
-      "UNSET 应移除属性")
-
     collect(s"ALTER PRINCIPAL ROLE $principalRole UNSET PROPERTIES (tier)")
     assertFalse(rawGet(s"/principal-roles/$principalRole").contains("\"tier\""), "UNSET 应移除属性")
 
-    // 主体 → principal role → catalog role
+    // 主体 → principal role
     collect(s"GRANT PRINCIPAL ROLE $principalRole TO PRINCIPAL $principal")
-    admin.grantCatalogRole(principalRole, "paimon", catalogRole)
 
     assertTrue(collect(s"SHOW PRINCIPAL ROLES FOR PRINCIPAL $principal")
       .exists(_.getString(0) == principalRole), "主体应持有该 principal role")
     assertTrue(collect(s"SHOW PRINCIPALS FOR PRINCIPAL ROLE $principalRole")
       .exists(_.getString(0) == principal), "principal role 应关联该主体")
-    assertTrue(admin.listCatalogRolesOf(principalRole, "paimon").asScala.contains(catalogRole),
-      "principal role 应持有该 catalog role")
-
     // ---------------------------------------------------------- 资源授权：官方权限模型
     //
     // 列：0 catalog、1 principal、2 type、3 resource、4 database、5 object_name、
     //     6 columns、7 access、8 expire_time
-    val asRole = s"role:$catalogRole"
+    val asRole = s"role:$principalRole"
     def permissions: Array[Row] = collect("SHOW PERMISSIONS IN CATALOG paimon")
     def own: Array[Row] = permissions.filter(_.getString(1) == asRole)
     def pairs(rows: Array[Row]): Set[(String, String)] =
       rows.map(row => (row.getString(2), row.getString(7))).toSet
 
     // ① catalog 作用域：不写数据库、不写对象名，resource 列回显 catalog 名
-    collect(s"GRANT CREATEDATABASE ON CATALOG paimon TO ROLE $catalogRole")
+    collect(s"GRANT CREATEDATABASE ON CATALOG paimon TO ROLE $principalRole")
     // ② 后代作用域：一条 access 覆盖该 catalog 下全部（含此后新建的）库、表与视图
-    collect(s"GRANT LIST, DESCRIBE, SELECT ON CATALOG_ALL paimon TO ROLE $catalogRole")
+    collect(s"GRANT LIST, DESCRIBE, SELECT ON CATALOG_ALL paimon TO ROLE $principalRole")
     // ③ 表作用域：resource 拼成 db.object
-    collect(s"GRANT SELECT ON TABLE default.e2e_orders IN CATALOG paimon TO ROLE $catalogRole")
+    collect(s"GRANT SELECT ON TABLE default.e2e_orders IN CATALOG paimon TO ROLE $principalRole")
     // ④ 带有效期：'2030-01-01' 是该日整日有效，即当天 23:59:59.999（本地时区）
     collect(s"GRANT UPDATE ON TABLE default.e2e_orders IN CATALOG paimon "
-      + s"TO ROLE $catalogRole UNTIL '2030-01-01'")
+      + s"TO ROLE $principalRole UNTIL '2030-01-01'")
 
     assertEquals(6, own.length, "1 + 3 + 1 + 1 项 access 应各成一条记录")
     assertEquals(
@@ -289,18 +259,18 @@ class ManagementSqlLiveServerTests {
     assertEquals("EXCEPT card_no", asUser.head.getString(6), "黑名单带 EXCEPT 前缀")
 
     // ⑥ FOR <授权对象>：过滤发生在服务端，客户端只把 principal 串带过去
-    val filtered = collect(s"SHOW PERMISSIONS IN CATALOG paimon FOR ROLE $catalogRole")
+    val filtered = collect(s"SHOW PERMISSIONS IN CATALOG paimon FOR ROLE $principalRole")
     assertEquals(own.length, filtered.length, "FOR ROLE 应只返回该主体的授权")
     assertTrue(filtered.forall(_.getString(1) == asRole))
 
     // ⑦ 撤销：按赋权身份删整条，同资源上的其它 access 不受影响
-    collect(s"REVOKE DESCRIBE ON CATALOG_ALL paimon FROM ROLE $catalogRole")
+    collect(s"REVOKE DESCRIBE ON CATALOG_ALL paimon FROM ROLE $principalRole")
     assertFalse(pairs(own).contains(("CATALOG_ALL", "DESCRIBE")), "被撤销的 access 不应还在")
     assertTrue(pairs(own).contains(("CATALOG_ALL", "LIST")), "同资源上的其它 access 不应受影响")
     assertTrue(pairs(own).contains(("TABLE", "SELECT")), "别的资源上的授权不应受影响")
 
     // 撤销是幂等的：服务端对不存在的赋权身份返回成功而不是 404
-    collect(s"REVOKE DESCRIBE ON CATALOG_ALL paimon FROM ROLE $catalogRole")
+    collect(s"REVOKE DESCRIBE ON CATALOG_ALL paimon FROM ROLE $principalRole")
     assertEquals(5, own.length)
 
     // 列级撤销同样不看列范围——身份里没有它。语法要求 COLUMN 定位器必须带列范围，
@@ -310,15 +280,53 @@ class ManagementSqlLiveServerTests {
     assertTrue(asUser.isEmpty, "撤销列级授权时列范围不参与匹配，写什么列都删整条")
 
     // 清理：把本用例造出来的授权撤干净，并确认真的不剩
-    collect(s"REVOKE CREATEDATABASE ON CATALOG paimon FROM ROLE $catalogRole")
-    collect(s"REVOKE LIST, SELECT ON CATALOG_ALL paimon FROM ROLE $catalogRole")
-    collect(s"REVOKE SELECT, UPDATE ON TABLE default.e2e_orders IN CATALOG paimon FROM ROLE $catalogRole")
-    assertTrue(own.isEmpty, "撤销后该 catalog role 名下不应再有任何授权")
+    collect(s"REVOKE CREATEDATABASE ON CATALOG paimon FROM ROLE $principalRole")
+    collect(s"REVOKE LIST, SELECT ON CATALOG_ALL paimon FROM ROLE $principalRole")
+    collect(s"REVOKE SELECT, UPDATE ON TABLE default.e2e_orders IN CATALOG paimon FROM ROLE $principalRole")
+    assertTrue(own.isEmpty, "撤销后该 principal role 名下不应再有任何授权")
+
+    assertTrue(admin.listPrincipalRolesOf(principal).asScala.contains(principalRole))
+    admin.revokePrincipalRole(principal, principalRole)
+    assertFalse(collect(s"SHOW PRINCIPAL ROLES FOR PRINCIPAL $principal")
+      .exists(_.getString(0) == principalRole))
+    admin.grantPrincipalRole(principal, principalRole)
+    assertTrue(collect(s"SHOW PRINCIPAL ROLES FOR PRINCIPAL $principal")
+      .exists(_.getString(0) == principalRole))
+    collect(s"REVOKE PRINCIPAL ROLE $principalRole FROM PRINCIPAL $principal")
+    assertFalse(admin.listPrincipalRolesOf(principal).asScala.contains(principalRole))
 
     // 清理角色脚手架
-    admin.dropCatalogRole("paimon", catalogRole)
     collect(s"DROP PRINCIPAL ROLE $principalRole")
+    assertEquals(404, rawSend("GET", s"/principal-roles/$principalRole", null)._1)
     collect(s"DROP PRINCIPAL $principal")
+  }
+
+  @Test
+  def policyRemovalAndFailedAlterPreserveExpectedVersion(): Unit = {
+    val catalog = LiveSparkSession.catalog
+    val table = "policy_" + java.util.UUID.randomUUID().toString.replace("-", "").take(10)
+    val path = s"/policies/tables/$catalog/default/$table"
+    val alter = s"ALTER TABLE default.$table IN CATALOG $catalog"
+    collect(s"CREATE TABLE $catalog.default.$table (id INT, phone STRING) USING paimon")
+    try {
+      collect(s"$alter SET ROW FILTER id > 0")
+      collect(s"$alter ALTER COLUMN phone SET MASK show_first_n(3)")
+      val before = rawGet(path)
+      assertTrue(before.contains("show_first_n"))
+      assertThrows(classOf[ManagementSqlException], () => {
+        collect(s"$alter SET ROW FILTER rand() > 0.5"); ()
+      })
+      assertEquals(before, rawGet(path))
+      collect(s"$alter ALTER COLUMN phone DROP MASK")
+      assertFalse(rawGet(path).contains("show_first_n"))
+      collect(s"$alter DROP ROW FILTER")
+      val cleared = rawGet(path)
+      assertFalse(cleared.contains("show_first_n") || cleared.contains("\"col\":\"id\""))
+      val resolved = rawGet(s"/policies/resolve?catalog=$catalog&tables=default.$table")
+      assertFalse(resolved.contains("show_first_n") || resolved.contains("\"col\":\"id\""))
+    } finally {
+      collect(s"DROP TABLE IF EXISTS $catalog.default.$table")
+    }
   }
 
   @Test

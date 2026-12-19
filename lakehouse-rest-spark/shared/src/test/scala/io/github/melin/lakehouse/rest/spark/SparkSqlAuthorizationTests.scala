@@ -31,8 +31,7 @@ import java.util.UUID
  * </ul>
  *
  * <p><b>Iceberg 那一套是平行的一份，不是复用。</b>同一个会话里另有一个
- * {@link LiveSparkSession#icebergCatalog}，同一批主体、另一套 catalog role（catalog role
- * 属于某个 catalog，不能跨格式借用），验的语句也换成了 Iceberg 的写法（`CREATE NAMESPACE`、
+ * {@link LiveSparkSession#icebergCatalog}，同一批主体角色需要分别授权，验的语句也换成了 Iceberg 的写法（`CREATE NAMESPACE`、
  * `USING iceberg`、`POST .../namespaces/{ns}/tables/{t}` 的提交）。两套刻意分开写而不是
  * 参数化：差别不在字符串，而在**判定链路**——Paimon 那条走 `/databases/...` 与 `/commit`，
  * Iceberg 那条走 `/namespaces/...` 与协议面的更新提交，权限映射是两组规则
@@ -40,10 +39,10 @@ import java.util.UUID
  * `if` 里，正是本类要证明的东西。
  *
  * <p>由此得到一条**只能从 Iceberg 侧看出来的结论**：写数据需要的 access 比 Paimon 多一项
- * `ALTER`。Paimon 的提交落在 `/tables/{t}/commit`（判定 `TABLE_WRITE_DATA`，
+ * `ALTER`。Paimon 的提交落在 `/tables/{t}/commit`（判定 `UPDATE`，
  * 由 `UPDATE` 给出），Iceberg 没有单独的提交端点——数据提交与改表属性共用
- * `POST /namespaces/{ns}/tables/{t}`（判定 `TABLE_WRITE_PROPERTIES`，由 `ALTER` 给出），
- * 而执行端另有一条 `.../metrics` 上报（判定 `TABLE_WRITE_DATA`，由 `UPDATE` 给出）。
+ * `POST /namespaces/{ns}/tables/{t}`（判定 `ALTER`，由 `ALTER` 给出），
+ * 而执行端另有一条 `.../metrics` 上报（判定 `UPDATE`，由 `UPDATE` 给出）。
  * 判定发生在解析请求体之前，服务端分不清这次 `updates` 是追加数据还是改属性，
  * 因此「能写数据」在 Iceberg 面就是「`UPDATE` + `ALTER`」——两道闸各管一个端点，
  * 缺哪一道都写不进去。见 {@link #readWriteIcebergPermissions}。
@@ -72,7 +71,7 @@ import java.util.UUID
  * 「谁能做什么」完全由服务端的 RBAC 决定：本模块不认识「用户」，只认识令牌。
  *
  * <p><b>断言锚在服务端自己的措辞上。</b>被拒绝时错误信息里必须出现服务端授权判定产出的
- * `does not have permission`，以及 `principal e2e_bob lacks TABLE_WRITE_DATA` 这类文案——
+ * `does not have permission`，以及 `principal e2e_bob lacks UPDATE` 这类文案——
  * 前者证明拒绝来自本服务端的授权判定（而不是文件系统凭据、网络之类的偶发原因），
  * 后者钉住了「缺的到底是哪一项权限」。少了后半句，一个「碰巧也失败了」的实现照样能过。
  *
@@ -96,7 +95,7 @@ object SparkSqlAuthorizationTests {
   /** 数据面用的 catalog（Paimon）。既是服务端的 prefix，也是 SQL 里的 catalog 限定名。 */
   private[spark] def catalog: String = LiveSparkSession.catalog
 
-  /** 第二个数据面 catalog（Iceberg）。同一批身份，另一套 catalog role（见类注释）。 */
+  /** 第二个数据面 catalog（Iceberg）。同一批身份，分别授权（见类注释）。 */
   private[spark] def icebergCatalog: String = LiveSparkSession.icebergCatalog
 
   /** 有「建库 + 建表 + 读写数据」权限的那一个。令牌 `alice` 由服务端映射到该主体。 */
@@ -110,14 +109,6 @@ object SparkSqlAuthorizationTests {
   // 装配用的实体名。带前缀是为了不和既有用例（e2e_reader / authz_* 等）撞名。
   private val readWritePrincipalRole = "e2e_authz_rw_role"
   private val readOnlyPrincipalRole = "e2e_authz_ro_role"
-  private val readWriteCatalogRole = "e2e_authz_rw"
-  private val readOnlyCatalogRole = "e2e_authz_ro"
-
-  // Iceberg 侧的两个 catalog role。catalog role 属于某个 catalog，
-  // 因此即使权限集合完全相同也不能复用上面那两个名字——复用会得到 404 或
-  // 「角色不在此 catalog 下」，两种都与「没授权」难以区分。
-  private val readWriteIcebergCatalogRole = "e2e_authz_rw_ice"
-  private val readOnlyIcebergCatalogRole = "e2e_authz_ro_ice"
 
   /**
    * 两个角色的授权集合，装配完照此自查。
@@ -142,10 +133,10 @@ object SparkSqlAuthorizationTests {
    * Iceberg 侧读写角色的授权集合：比 Paimon 那条多一个 `ALTER`。
    *
    * <p>原因见类注释——一次 Iceberg 写入要过两个端点、两种权限：执行端上报指标
-   * （`POST .../tables/{t}/metrics`，`TABLE_WRITE_DATA`，由 `UPDATE` 给出）与提交
-   * （`POST .../tables/{t}`，`TABLE_WRITE_PROPERTIES`，由 `ALTER` 给出）。
+   * （`POST .../tables/{t}/metrics`，`UPDATE`，由 `UPDATE` 给出）与提交
+   * （`POST .../tables/{t}`，`ALTER`，由 `ALTER` 给出）。
    * Paimon 侧这两件事都在 `/commit` 上，一条 `UPDATE` 就够。少给 `ALTER`，
-   * `INSERT` 会在提交那一刻以 `lacks TABLE_WRITE_PROPERTIES` 被拒——本类会当场指出来。
+   * `INSERT` 会在提交那一刻以 `lacks ALTER` 被拒——本类会当场指出来。
    *
    * <p>只读那一侧两套集合相同，因此不另立一份：读路径在两种格式下落到的是同一组内部权限
    * （`TABLE_READ_PROPERTIES` / `TABLE_LIST` / `NAMESPACE_READ_PROPERTIES`）。
@@ -187,7 +178,7 @@ object SparkSqlAuthorizationTests {
    *
    * <p>顺序不能反：Spark 客户端请求的仓库名（`spark.sql.catalog.<catalog>.warehouse`）
    * 就是它之后要用的 prefix，服务端只有在 `lakehouse.rest.auto-create-catalog=true` 时才
-   * 按需登记它。而管理面建 catalog role 之前会按名字 `require` 这个 catalog，
+   * 按需登记它。而管理面对角色授权 之前会按名字 `require` 这个 catalog，
    * 不存在就直接 404——catalog 不先造出来，下一步建角色必然失败。
    *
    * <p>这里带 root 的令牌：`/v1/config` 免的是**授权**（`CatalogAccessRules.isPublic`），
@@ -207,33 +198,11 @@ object SparkSqlAuthorizationTests {
         + "lakehouse.rest.auto-create-catalog；实际响应: " + response.body())
   }
 
-  /**
-   * 用 root 的语句把两个用户装配好：主体 → principal role → catalog role，再按
-   * 官方权限模型给 catalog role 授资源权限。
-   *
-   * <p>资源授权都落在 **`CATALOG_ALL`**（catalog 及其后代）而不是某个 namespace 上：
-   * 两个用户要能看到彼此建出来的库与表，而库名是每次随机生成的，授权不可能事先
-   * 写死在某个库上。
-   *
-   * <p>两个角色的权限故意拉开：读写那边是「建库 + 建表 + 读写数据」，只读那边只有
-   * 「看得见 + 读得到」。少给一项，就会有一条用例如实报出缺什么权限。
-   *
-   * <p><b>装配要做两遍</b>（Paimon 与 Iceberg 各一份 catalog role）。主体与 principal role
-   * 是全局的，只有「principal role → catalog role」那一段按 catalog 分——同一个 principal role
-   * 在两个 catalog 下各挂一个同名用途的 role，正是 Polaris 那条链的设计。
-   */
+  /** 直接给主体角色授权，每个目录独立核对最终权限。 */
   private def wireIdentities(): Unit = {
-    // catalog role 的建档与装配在 SQL 里已经没有语句了（控制台也没有页面），
-    // 只能走管理 API——用客户端，免得在测试里再写一遍路径与请求体形状。
-    val admin = LiveSparkSession.managementClient
-
     // 幂等：正常不会残留（内存库），但对着同一个实例重跑时要能再装配一遍
     rootSql(s"DROP PRINCIPAL IF EXISTS $readWriteUser")
     rootSql(s"DROP PRINCIPAL IF EXISTS $readOnlyUser")
-    LiveSparkSession.dropCatalogRoleIfPresent(catalog, readWriteCatalogRole)
-    LiveSparkSession.dropCatalogRoleIfPresent(catalog, readOnlyCatalogRole)
-    LiveSparkSession.dropCatalogRoleIfPresent(icebergCatalog, readWriteIcebergCatalogRole)
-    LiveSparkSession.dropCatalogRoleIfPresent(icebergCatalog, readOnlyIcebergCatalogRole)
     rootSql(s"DROP PRINCIPAL ROLE IF EXISTS $readWritePrincipalRole")
     rootSql(s"DROP PRINCIPAL ROLE IF EXISTS $readOnlyPrincipalRole")
 
@@ -241,38 +210,29 @@ object SparkSqlAuthorizationTests {
     rootSql(s"CREATE PRINCIPAL $readOnlyUser")
     rootSql(s"CREATE PRINCIPAL ROLE $readWritePrincipalRole PROPERTIES ('purpose' = 'e2e-authz')")
     rootSql(s"CREATE PRINCIPAL ROLE $readOnlyPrincipalRole PROPERTIES ('purpose' = 'e2e-authz')")
-    admin.createCatalogRole(catalog, readWriteCatalogRole, null)
-    admin.createCatalogRole(catalog, readOnlyCatalogRole, null)
-    admin.createCatalogRole(icebergCatalog, readWriteIcebergCatalogRole, null)
-    admin.createCatalogRole(icebergCatalog, readOnlyIcebergCatalogRole, null)
 
-    // 主体 → principal role；principal role → catalog role（两段都是多对多，要显式装配）
     rootSql(s"GRANT PRINCIPAL ROLE $readWritePrincipalRole TO PRINCIPAL $readWriteUser")
     rootSql(s"GRANT PRINCIPAL ROLE $readOnlyPrincipalRole TO PRINCIPAL $readOnlyUser")
-    admin.grantCatalogRole(readWritePrincipalRole, catalog, readWriteCatalogRole)
-    admin.grantCatalogRole(readOnlyPrincipalRole, catalog, readOnlyCatalogRole)
-    admin.grantCatalogRole(readWritePrincipalRole, icebergCatalog, readWriteIcebergCatalogRole)
-    admin.grantCatalogRole(readOnlyPrincipalRole, icebergCatalog, readOnlyIcebergCatalogRole)
 
-    grantReadWrite(catalog, readWriteCatalogRole, extra = "")
-    grantReadOnly(catalog, readOnlyCatalogRole)
+    grantReadWrite(catalog, readWritePrincipalRole, extra = "")
+    grantReadOnly(catalog, readOnlyPrincipalRole)
 
     // Iceberg 侧多一项 ALTER：数据提交与改属性共用 POST .../tables/{t}，
-    // 判定只认 TABLE_WRITE_PROPERTIES。理由见 readWriteIcebergPermissions。
-    grantReadWrite(icebergCatalog, readWriteIcebergCatalogRole, extra = ", ALTER")
-    grantReadOnly(icebergCatalog, readOnlyIcebergCatalogRole)
+    // 判定只认 ALTER。理由见 readWriteIcebergPermissions。
+    grantReadWrite(icebergCatalog, readWritePrincipalRole, extra = ", ALTER")
+    grantReadOnly(icebergCatalog, readOnlyPrincipalRole)
 
     // 自查：装配没生效时（例如两个令牌没配上、或 catalog 名字对不上），后面每个用例都会
     // 以「谁缺什么权限」的报文失败——读起来像权限判定错了。这里先把装配结果读回来，
     // 让环境问题在装配阶段就露出原貌。四个 role 全查，两套权限集合互不相同，
     // 复制粘贴时把 Iceberg 那份写错会在这里就露出来。
-    assertEquals(readWritePermissions, permissionsOf(catalog, readWriteCatalogRole),
+    assertEquals(readWritePermissions, permissionsOf(catalog, readWritePrincipalRole),
       "Paimon 读写角色的授权集合与预期不符")
-    assertEquals(readOnlyPermissions, permissionsOf(catalog, readOnlyCatalogRole),
+    assertEquals(readOnlyPermissions, permissionsOf(catalog, readOnlyPrincipalRole),
       "Paimon 只读角色的授权集合与预期不符")
-    assertEquals(readWriteIcebergPermissions, permissionsOf(icebergCatalog, readWriteIcebergCatalogRole),
+    assertEquals(readWriteIcebergPermissions, permissionsOf(icebergCatalog, readWritePrincipalRole),
       "Iceberg 读写角色的授权集合与预期不符")
-    assertEquals(readOnlyPermissions, permissionsOf(icebergCatalog, readOnlyIcebergCatalogRole),
+    assertEquals(readOnlyPermissions, permissionsOf(icebergCatalog, readOnlyPrincipalRole),
       "Iceberg 只读角色的授权集合与预期不符")
   }
 
@@ -316,13 +276,12 @@ object SparkSqlAuthorizationTests {
   }
 
   /**
-   * 用 `SHOW PERMISSIONS` 读回某个 catalog role 的直授，取 `(资源类型, access)` 集合。
+   * 用 `SHOW PERMISSIONS` 读回某个主体角色的直授，取 `(资源类型, access)` 集合。
    *
    * <p>`FOR ROLE <名称>` —— 与装配时同一个写法，因此这条断言同时钉住了
    * 「`ROLE x` 折成 `role:x`」这一步：折错名字这里会读到空集。
    *
-   * @param inCatalog 角色所属的 catalog。catalog role 是 catalog 内的实体，
-   *                  查错 catalog 会得到空集（而不是报错），与「忘了授权」长得一样。
+   * @param inCatalog 查询该主体角色直授权限时限定的目录。
    */
   private def permissionsOf(inCatalog: String, catalogRole: String): Set[(String, String)] =
     LiveSparkSession.instance
@@ -341,6 +300,13 @@ class SparkSqlAuthorizationTests {
     Assumptions.assumeTrue(LiveSparkSession.isAvailable,
       "跳过：需要 -De2e.management.url=<管理 API 基址>，见 scripts/e2e-spark-sql.sh")
     SparkSqlAuthorizationTests.ensureFixture()
+  }
+
+  private def fileSessionAs(identity: String): SparkSession = {
+    val session = LiveSparkSession.sessionAs(identity)
+    // 这里只验证本地 FILE 仓库的目录授权，云存储取票由独立用例覆盖。
+    session.conf.set(s"spark.sql.catalog.${LiveSparkSession.catalog}.data-token.enabled", "false")
+    session
   }
 
   private def sqlAs(session: SparkSession, statement: String): Array[Row] =
@@ -374,7 +340,7 @@ class SparkSqlAuthorizationTests {
   /**
    * 尽力而为地回收用例自己的库。
    *
-   * <p>**删不掉是预期结果**：读写的那个角色刻意没有被授予 `TABLE_DROP` / `NAMESPACE_DROP`
+   * <p>**删不掉是预期结果**：读写的那个角色刻意没有被授予 `DROP` / `NAMESPACE_DROP`
    * ——能建、能写不等于能删。库名每次随机，残留不影响别的用例；服务端是内存库，
    * 整轮跑完一起消失。真正要保住的是「清理失败不能把用例判成失败」。
    *
@@ -439,8 +405,8 @@ class SparkSqlAuthorizationTests {
    * 变体：一次写入可能被**两个**端点分别拦下，报文点名哪一个取决于哪一步先到。
    *
    * <p>Iceberg 的写入就是这样：执行端在提交前后会 `POST .../tables/{t}/metrics`
-   * （判定 `TABLE_WRITE_DATA`，由 `UPDATE` 给出），提交本身走
-   * `POST .../tables/{t}`（判定 `TABLE_WRITE_PROPERTIES`，由 `ALTER` 给出）。
+   * （判定 `UPDATE`，由 `UPDATE` 给出），提交本身走
+   * `POST .../tables/{t}`（判定 `ALTER`，由 `ALTER` 给出）。
    * 两个都是真实闸门，但「哪一个先冒出到异常链上」与 Iceberg 的容错顺序有关——
    * 只钉一个会在换版本时变成假失败。要求「至少点名其中一个」既能压住回归
    * （两个都不给就没得点了），也不会把实现顺序当成契约。
@@ -474,7 +440,7 @@ class SparkSqlAuthorizationTests {
    */
   @Test
   def readWriteUserCanCreateDatabaseCreateTableAndWriteThenRead(): Unit = {
-    val session = LiveSparkSession.sessionAs(readWriteToken)
+    val session = fileSessionAs(readWriteToken)
     val database = newDatabase("rw")
     try {
       sqlAs(session, s"CREATE DATABASE $catalog.$database")
@@ -491,7 +457,7 @@ class SparkSqlAuthorizationTests {
 
       // 建、写、读都有，**但没有删**：DROP 是单独授予的权限，读写角色不该顺带拿到它。
       // 这条同时解释了下面清理为什么可以不成功。
-      assertDenied(readWriteUser, "读写用户 DROP TABLE", "TABLE_DROP") {
+      assertDenied(readWriteUser, "读写用户 DROP TABLE", "DROP") {
         sqlAs(session, s"DROP TABLE $catalog.$database.orders")
       }
     } finally {
@@ -508,7 +474,7 @@ class SparkSqlAuthorizationTests {
    *
    * <ol>
    *   <li>确实抛错，且报错点名「缺哪一项权限」（见 {@link #assertDenied}）
-   *       ——建表缺 `TABLE_CREATE`、建库缺 `NAMESPACE_CREATE`、写数据缺 `TABLE_WRITE_DATA`；
+   *       ——建表缺 `CREATETABLE`、建库缺 `CREATEDATABASE`、写数据缺 `UPDATE`；
    *   <li>读与「发现」在同一时刻仍然是通的（那次 `SELECT` 与 `SHOW TABLES`）
    *       ——证明拒绝是「这一项没授权」，不是「这个主体整个被关在门外」；
    *   <li>被拒之后数据**没变**——写入真的没生效，而不是「报了错但已经写进去了」。
@@ -516,11 +482,11 @@ class SparkSqlAuthorizationTests {
    */
   @Test
   def readOnlyUserReadsDataButEveryWriteIsDenied(): Unit = {
-    val writer = LiveSparkSession.sessionAs(readWriteToken)
+    val writer = fileSessionAs(readWriteToken)
     val database = newDatabase("ro")
     prepareTable(writer, database)
     try {
-      val reader = LiveSparkSession.sessionAs(readOnlyToken)
+      val reader = fileSessionAs(readOnlyToken)
 
       // ① 读：正常，且看到的是真实数据
       val rows = sqlAs(reader, s"SELECT id, v FROM $catalog.$database.orders ORDER BY id")
@@ -533,17 +499,17 @@ class SparkSqlAuthorizationTests {
         .exists(_.getString(1) == "orders"), "只读用户应当能看到表列表")
 
       // ③ 写数据：被拒，缺的是数据写权限
-      assertDenied(readOnlyUser, "只读用户 INSERT", "TABLE_WRITE_DATA") {
+      assertDenied(readOnlyUser, "只读用户 INSERT", "UPDATE") {
         sqlAs(reader, s"INSERT INTO $catalog.$database.orders VALUES (3, 'z')")
       }
 
       // ④ 建表：被拒，缺的是建表权限
-      assertDenied(readOnlyUser, "只读用户 CREATE TABLE", "TABLE_CREATE") {
+      assertDenied(readOnlyUser, "只读用户 CREATE TABLE", "CREATETABLE") {
         sqlAs(reader, s"CREATE TABLE $catalog.$database.orders_copy (id BIGINT) USING paimon")
       }
 
       // ⑤ 建库：被拒，缺的是建命名空间的权限
-      assertDenied(readOnlyUser, "只读用户 CREATE DATABASE", "NAMESPACE_CREATE") {
+      assertDenied(readOnlyUser, "只读用户 CREATE DATABASE", "CREATEDATABASE") {
         sqlAs(reader, s"CREATE DATABASE $catalog.${database}_extra")
       }
 
@@ -562,14 +528,14 @@ class SparkSqlAuthorizationTests {
    *
    * <p>与 Paimon 那条并列，不是重复：这条链上的每个请求都落在 `/v1/{prefix}/namespaces/...`
    * 与协议面的更新提交上，权限映射是 `CatalogAccessRules.namespaces` 那一组规则。
-   * 两个 catalog 各有一套 catalog role，因此这条用例同时证明「同一个主体在两种格式下
+   * 两个目录分别给主体角色授权，因此这条用例同时证明「同一个主体在两种格式下
    * 各有一份授权、互不影响」。
    *
-   * <p>`DROP` 仍然被拒（缺 `TABLE_DROP`）——这既是对照组，也解释了清理为什么可以失败。
+   * <p>`DROP` 仍然被拒（缺 `DROP`）——这既是对照组，也解释了清理为什么可以失败。
    */
   @Test
   def readWriteUserCanCreateIcebergNamespaceTableAndWriteThenRead(): Unit = {
-    val session = LiveSparkSession.sessionAs(readWriteToken)
+    val session = fileSessionAs(readWriteToken)
     val namespace = newDatabase("ice_rw")
     try {
       sqlAs(session, s"CREATE NAMESPACE $icebergCatalog.$namespace")
@@ -589,7 +555,7 @@ class SparkSqlAuthorizationTests {
         .exists(_.getString(1) == "orders"), "建好的 Iceberg 表应当出现在表列表里")
 
       // 有建、有写、有读，但**没有删**：DROP 在官方词表里是单独的 access。
-      assertDenied(readWriteUser, "读写用户 DROP TABLE（Iceberg）", "TABLE_DROP") {
+      assertDenied(readWriteUser, "读写用户 DROP TABLE（Iceberg）", "DROP") {
         sqlAs(session, s"DROP TABLE $icebergCatalog.$namespace.orders")
       }
     } finally {
@@ -601,20 +567,20 @@ class SparkSqlAuthorizationTests {
    * 只读用户在 Iceberg 面读得到数据，三次写各自在对应的权限上被拒。
    *
    * <p><b>与 Paimon 那条的最大差别是「写数据缺哪一项」</b>：Paimon 只有一道闸
-   * （`/tables/{t}/commit` 判定 `TABLE_WRITE_DATA`，由 `UPDATE` 给出），
-   * Iceberg 有两道（`.../metrics` 判 `TABLE_WRITE_DATA`、`POST .../tables/{t}` 判
-   * `TABLE_WRITE_PROPERTIES`，后者由 `ALTER` 给出）。这不是实现差异，是两种协议对
+   * （`/tables/{t}/commit` 判定 `UPDATE`，由 `UPDATE` 给出），
+   * Iceberg 有两道（`.../metrics` 判 `UPDATE`、`POST .../tables/{t}` 判
+   * `ALTER`，后者由 `ALTER` 给出）。这不是实现差异，是两种协议对
    * 「提交」与「改属性」的建模差异：Iceberg 用同一个端点承载两类 `updates`。
    * 用例把这条钉住——哪天有人给 Iceberg 的提交端点换一套判定，这条会以
    * 「缺的权限名不在预期集合里」失败，而不是静默放宽。
    */
   @Test
   def readOnlyUserReadsIcebergDataButEveryWriteIsDenied(): Unit = {
-    val writer = LiveSparkSession.sessionAs(readWriteToken)
+    val writer = fileSessionAs(readWriteToken)
     val namespace = newDatabase("ice_ro")
     prepareIcebergTable(writer, namespace)
     try {
-      val reader = LiveSparkSession.sessionAs(readOnlyToken)
+      val reader = fileSessionAs(readOnlyToken)
 
       val rows = sqlAs(reader,
         s"SELECT id, v FROM $icebergCatalog.$namespace.orders ORDER BY id")
@@ -625,19 +591,19 @@ class SparkSqlAuthorizationTests {
       assertTrue(sqlAs(reader, s"SHOW TABLES IN $icebergCatalog.$namespace")
         .exists(_.getString(1) == "orders"), "只读用户应当能看到 Iceberg 的表列表")
 
-      // 写数据：Iceberg 一次写入要过两道闸——指标上报（TABLE_WRITE_DATA，来自 UPDATE）
-      // 与提交（TABLE_WRITE_PROPERTIES，来自 ALTER），见 assertDeniedEither
+      // 写数据：Iceberg 一次写入要过两道闸——指标上报（UPDATE，来自 UPDATE）
+      // 与提交（ALTER，来自 ALTER），见 assertDeniedEither
       assertDeniedEither(readOnlyUser, "只读用户 INSERT（Iceberg）",
-        "TABLE_WRITE_DATA", "TABLE_WRITE_PROPERTIES") {
+        "UPDATE", "ALTER") {
         sqlAs(reader, s"INSERT INTO $icebergCatalog.$namespace.orders VALUES (3, 'z')")
       }
 
-      assertDenied(readOnlyUser, "只读用户 CREATE TABLE（Iceberg）", "TABLE_CREATE") {
+      assertDenied(readOnlyUser, "只读用户 CREATE TABLE（Iceberg）", "CREATETABLE") {
         sqlAs(reader,
           s"CREATE TABLE $icebergCatalog.$namespace.orders_copy (id BIGINT) USING iceberg")
       }
 
-      assertDenied(readOnlyUser, "只读用户 CREATE NAMESPACE（Iceberg）", "NAMESPACE_CREATE") {
+      assertDenied(readOnlyUser, "只读用户 CREATE NAMESPACE（Iceberg）", "CREATEDATABASE") {
         sqlAs(reader, s"CREATE NAMESPACE $icebergCatalog.${namespace}_extra")
       }
 

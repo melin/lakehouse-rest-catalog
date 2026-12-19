@@ -10,7 +10,7 @@ import org.junit.jupiter.api.{BeforeEach, Test}
 import org.junit.jupiter.api.Assertions._
 import org.junit.jupiter.api.Assumptions.assumeTrue
 
-/** 仅由隔离的本地 H2 验收脚本开启。两种连接器实际写入数据，策略通过管理面发布。 */
+/** 仅由隔离的本地 H2 验收脚本开启。三种连接器实际写入数据，策略通过管理面发布。 */
 class MultiFormatPolicyLiveTests {
   private val http = HttpClient.newHttpClient()
   private val db = "policy_" + UUID.randomUUID().toString.replace("-", "").take(10)
@@ -34,6 +34,10 @@ class MultiFormatPolicyLiveTests {
     response.body()
   }
 
+  @Test def paimon(): Unit = {
+    verify(LiveSparkSession.catalog, " USING paimon")
+  }
+
   @Test def iceberg(): Unit = {
     LiveSparkSession.ensureIcebergCatalog()
     verify(LiveSparkSession.icebergCatalog, " USING iceberg")
@@ -52,8 +56,16 @@ class MultiFormatPolicyLiveTests {
     admin.sql(s"INSERT INTO $table VALUES (1,'CN','13800000001','a'),(2,'US','13900000002','b'),(3,'CN','13700000003','c')").collect()
     admin.sql(s"GRANT SELECT ON TABLE $db.orders IN CATALOG $catalog TO USER e2e_limited").collect()
     admin.sql(s"GRANT DESCRIBE ON TABLE $db.orders IN CATALOG $catalog TO USER e2e_limited").collect()
+    if (catalog == LiveSparkSession.catalog) {
+      admin.sql(s"GRANT DESCRIBE ON DATABASE default IN CATALOG $catalog TO USER e2e_limited").collect()
+      admin.sql(s"GRANT DESCRIBE ON DATABASE $db IN CATALOG $catalog TO USER e2e_limited").collect()
+    }
     val reader = LiveSparkSession.sessionAs("limited")
     reader.conf.set(PaimonRestManagement.TOKEN, "limited")
+    // FILE 仓库由引擎直接读取。取票与表 SELECT 是两项权限，受保护表不向引擎发票。
+    if (catalog == LiveSparkSession.catalog) {
+      reader.conf.set(s"spark.sql.catalog.$catalog.data-token.enabled", "false")
+    }
     assertEquals(3L, reader.table(table).count())
 
     // 先验证同一身份确实能取票，Iceberg 还会在这里预热凭据缓存。
@@ -63,7 +75,7 @@ class MultiFormatPolicyLiveTests {
     if (iceberg) {
       assertTrue(json.readTree(request(path + "/credentials", "GET", 200)).path("credentials").size() > 0)
       assertTrue(json.readTree(request(path, "GET", 200)).path("storage-credentials").size() > 0)
-    } else {
+    } else if (catalog == LiveSparkSession.lanceCatalog) {
       val options = json.readTree(request(path + "?vend_credentials=true", "POST", 200, "{}"))
       assertTrue(options.path("storage_options").hasNonNull("expires_at_millis"))
     }
@@ -78,7 +90,7 @@ class MultiFormatPolicyLiveTests {
       assertTrue(metadata.has("metadata"))
       assertFalse(metadata.hasNonNull("storage-credentials") || metadata.hasNonNull("credentials"))
       assertTrue(request(path + "/credentials", "GET", 403).contains("protected table"))
-    } else {
+    } else if (catalog == LiveSparkSession.lanceCatalog) {
       val metadata = json.readTree(request(path, "POST", 200, "{}"))
       assertEquals(0, metadata.path("storage_options").size())
       assertTrue(request(path + "?vend_credentials=true", "POST", 403, "{}").contains("protected table"))
@@ -107,16 +119,33 @@ class MultiFormatPolicyLiveTests {
     refused(s"SELECT id FROM $table WHERE secret = 'a'", "secret")
     refused(s"SELECT max(secret) FROM $table", "secret")
     refused(s"CACHE TABLE $table", "CACHE TABLE")
+    // FRS-0014 约定 Iceberg 和 Lance 的目录映射。Paimon 别名单独复验。
+    val checkAlias = catalog != LiveSparkSession.catalog || sys.props.get("e2e.policy.paimon-alias").contains("true")
     val alias = "alt_" + table
-    val aliased = reader.sql(s"SELECT phone FROM $alias ORDER BY id").collect().toList
-    assertEquals(rows.map(_.getString(2)), aliased.map(_.getString(0)), "本地目录别名必须应用原表策略")
-    val option = if (iceberg) "warehouse" else "parent"
-    val key = s"spark.sql.catalog.alt_$catalog.$option"
-    reader.conf.set(key, "unrelated")
-    refused(s"SELECT id FROM $alias", "Untrusted catalog setting")
-    reader.conf.set(key, catalog)
+    if (checkAlias) {
+      val aliased = reader.sql(s"SELECT * FROM $alias ORDER BY id")
+      assertEquals(all.columns.toList, aliased.columns.toList)
+      assertEquals(rows, aliased.collect().toList)
+      refused(s"SELECT secret FROM $alias", "hidden")
+    }
+    refused(s"SELECT a.id FROM $table a JOIN $table b ON a.secret=b.secret", "secret")
+    val view = "hidden_" + db
+    // Spark 允许延迟解析视图定义，因此要执行查询才能判定。
+    reader.sql(s"CREATE TEMP VIEW $view AS SELECT secret FROM $table").collect()
+    try {
+      refused(s"SELECT * FROM $view", "secret")
+    } finally {
+      reader.catalog.dropTempView(view)
+    }
+    if (checkAlias) {
+      val option = if (catalog == LiveSparkSession.lanceCatalog) "parent" else "warehouse"
+      val key = s"spark.sql.catalog.alt_$catalog.$option"
+      reader.conf.set(key, "unrelated")
+      refused(s"SELECT id FROM $alias", "Untrusted catalog setting")
+      reader.conf.set(key, catalog)
+    }
     admin.sql(s"REVOKE SELECT ON TABLE $db.orders IN CATALOG $catalog FROM USER e2e_limited").collect()
     refused(s"SELECT id FROM $table", "cannot resolve data policies")
-    refused(s"SELECT id FROM $alias", "cannot resolve data policies")
+    if (checkAlias) refused(s"SELECT id FROM $alias", "cannot resolve data policies")
   }
 }

@@ -240,6 +240,30 @@ class ServerSideCredentialTests {
     }
 
     @Test
+    void promotionUsesAnotherCachedPolicyForTheSamePrincipal() {
+        FakeSts sts = new FakeSts();
+        var factory = new StorageFileIoFactory(
+                new StorageRuntimePolicy(properties, List.of(managerWith(sts))), new StorageCredentialCache(properties));
+        var signed = catalog("promotion", aws("arn:aws:iam::1:role/r", List.of("s3://wh/db/orders")));
+        RequestContext.setPrincipal("alice");
+        try {
+            factory.catalogOptionsFor(signed, false);
+            String read = sts.last.get().policy();
+            assertTrue(read.contains("s3:GetObject"));
+            assertFalse(read.contains("s3:PutObject") || read.contains("s3:DeleteObject"));
+            factory.catalogOptionsFor(signed, false);
+            assertEquals(1, sts.calls.get());
+            factory.catalogOptionsFor(signed, true);
+            String write = sts.last.get().policy();
+            assertTrue(write.contains("s3:PutObject") && write.contains("s3:DeleteObject"));
+            factory.catalogOptionsFor(signed, true);
+            assertEquals(2, sts.calls.get());
+        } finally {
+            RequestContext.clear();
+        }
+    }
+
+    @Test
     void catalogTicketIsCachedButStaticRelayIsNot() {
         FakeSts sts = new FakeSts();
         List<String> locations = List.of("s3://wh/db1/t1", "s3://wh/db2/t2");
