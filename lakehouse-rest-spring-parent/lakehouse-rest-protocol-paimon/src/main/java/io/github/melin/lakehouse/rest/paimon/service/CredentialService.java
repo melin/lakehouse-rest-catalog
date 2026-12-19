@@ -70,6 +70,7 @@ public class CredentialService {
         dataPolicyService.requireRawCredentialsAllowed(prefix, database, table);
         CatalogEntity catalog = catalogRepository.findById(target.getCatalogId())
                 .orElseThrow(() -> ApiException.managementNotExist(ResourceType.CATALOG, prefix));
+        storagePolicy.requireCurrent(catalog);
         StorageConfigInfo storage = StorageConfigs.of(catalog);
 
         // 票里要不要写权限，判据是这个调用者**对这张表**有没有 UPDATE——
@@ -78,11 +79,13 @@ public class CredentialService {
         // 决定了后来者拿到哪一种。
         boolean allowWrite = authorization.allows(prefix, PermissionDtos.ResourceType.TABLE,
                 List.of(database), table, Access.UPDATE);
-        String key = StorageCredentialCache.key(catalog.getId(), storage, target.getPath(), allowWrite);
+        String key = StorageCredentialCache.key(StorageCredentialCache.scope(catalog), storage,
+                target.getPath(), allowWrite);
         // singleflight：一批引擎同时启动时，同一张表只会打一次 AssumeRole
         StorageCredentialCache.Cached cached = cache.resolve(key,
                 () -> storagePolicy.credentialManager()
                         .vend(storage, target.getId(), target.getPath(), allowWrite));
+        storagePolicy.requireCurrent(catalog);
 
         // 端点本身要求 USE_CREDENTIAL（能取票）；票里若有**没有时限的那对长期密钥**，
         // 还要 USE_SECRET（能拿走存着的钥匙）。判据在凭据自己身上，所以只能在这之后判：

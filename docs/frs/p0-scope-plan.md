@@ -4,7 +4,7 @@
 
 ## 当前进度
 
-[第一、二批已完成](p0-warehouse-credential-acceptance.md)，P0 已通过 27/32。尚待确认 0073、0169、0077。0096 的实际分页入口在 CatalogDetailView，CatalogStoragePanel 用于存储统计。下表保留原估算。
+[第一、二批已完成](p0-warehouse-credential-acceptance.md)，[第三批静态凭据管理已完成](acceptance.md#frs-0073)。P0 已通过 28/32。尚待确认 0169、0077。0096 的实际分页入口在 CatalogDetailView，CatalogStoragePanel 用于存储统计。下表保留原估算。
 
 ## 执行顺序
 

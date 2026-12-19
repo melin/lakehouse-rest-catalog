@@ -110,7 +110,8 @@ class FlywayBaselineTests {
             "V10__add_quality_runs.sql",
             "V11__add_quality_schedule.sql",
             "V12__scan_receipts.sql",
-            "V13__principal_and_oidc_state.sql");
+            "V13__principal_and_oidc_state.sql",
+            "V14__static_credential_state.sql");
 
     /**
      * MySQL 基线：整份执行一遍，建出全部实体表，且可重复执行。

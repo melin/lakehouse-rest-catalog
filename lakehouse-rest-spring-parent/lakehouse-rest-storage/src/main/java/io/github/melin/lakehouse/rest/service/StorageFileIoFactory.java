@@ -120,12 +120,14 @@ public class StorageFileIoFactory {
     public Map<String, String> optionsFor(CatalogEntity catalog, String scopeId, String scopePath,
                                           boolean allowWrite) {
         Map<String, String> options = new LinkedHashMap<>();
+        storagePolicy.requireCurrent(catalog);
         StorageConfigInfo storage = StorageConfigs.of(catalog);
         if (storage != null) {
             VendedStorageCredential vended = storagePolicy.credentialManager()
                     .vend(storage, scopeId, scopePath, allowWrite);
             options.putAll(vended.token());
         }
+        storagePolicy.requireCurrent(catalog);
         putWarehouse(options, catalog);
         return options;
     }
@@ -148,17 +150,19 @@ public class StorageFileIoFactory {
      */
     public Map<String, String> catalogOptionsFor(CatalogEntity catalog, boolean allowWrite) {
         Map<String, String> options = new LinkedHashMap<>();
+        storagePolicy.requireCurrent(catalog);
         StorageConfigInfo storage = StorageConfigs.of(catalog);
         if (storage != null) {
             options.putAll(catalogCredential(catalog, storage, allowWrite).token());
         }
+        storagePolicy.requireCurrent(catalog);
         putWarehouse(options, catalog);
         return options;
     }
 
     private VendedStorageCredential catalogCredential(CatalogEntity catalog, StorageConfigInfo storage,
                                                       boolean allowWrite) {
-        String key = StorageCredentialCache.catalogKey(catalog.getId(), storage, allowWrite);
+        String key = StorageCredentialCache.catalogKey(StorageCredentialCache.scope(catalog), storage, allowWrite);
         // singleflight 与「只缓存短期票」两件事一起做：并发时只签一次，
         // 而静态凭据（长期 AK/SK）用完即弃——库里的钥匙被换掉之后，
         // 服务端后台不该在缓存过期前继续拿着旧的那对。

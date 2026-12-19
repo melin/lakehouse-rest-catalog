@@ -786,21 +786,35 @@ FRS-0071 通过
 
 - 实现与配置 · [CatalogCredentialSource.java](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/CatalogCredentialSource.java)
 - 场景验收 FRS-0072 · 配置目录密钥、角色或缺少存储配置 · 通过 · 区分转发、签发、环境回退与无效配置，诊断不回传原始密钥。[CatalogCredentialSourceTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/CatalogCredentialSourceTests.java) `catalogCredentialsAreRelayedWhenThereIsNoRole`、`roleArnWithSigningKeysIsVended`、`nothingConfiguredIsTheLegacyEnvironmentBucket`、`missingStorageConfigIsInvalid` [StorageCredentialResolutionTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StorageCredentialResolutionTests.java) `s3FallsBackToEnvironmentCredentialChainWhenNothingConfigured`、`maskingReplacesTheKeyIdAndDropsTheSecret` [ConsoleApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ConsoleApiTests.java) `credentialSourcesCoverEveryVisibleCatalog`、`storageProbeNeverReturnsTheCloudErrorText`
-- 场景验收 FRS-0072 · 关联存储配置后核对来源优先级及控制台展示 · 通过 · 按目录 storageConfigInfo 与部署配置识别来源，storageName 只作标签。表单、列表和详情不得回显原始凭据。关闭下发时显示 DISABLED，存量 S3 角色按实际签名策略判断。
+- 场景验收 FRS-0072 · 关联存储配置后核对来源优先级及控制台展示 · 通过 · 按目录 storageConfigInfo 与部署配置识别来源，storageName 只作标签。表单、列表和详情不得回显原始凭据。部署关闭下发显示 DISABLED，目录静态凭据停用优先显示 SUSPENDED，存量 S3 角色按实际签名策略判断。
 
 FRS-0072 通过
 
 ## FRS-0073
 
-**P0 · 范围待确认**　[范围建议](p0-evidence-ce46f31.md#frs-0073)　已有省略保留、空值清除及未配置加密密钥时拒绝保存的用例，两类均被排除。未见可逆的单条停用状态。
-
-明确禁用指清除、关闭保存能力还是可逆停用。前两者需 API 证据，第三种需开发。依据见[StaticCredentialApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StaticCredentialApiTests.java)、[StaticCredentialDisabledApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StaticCredentialDisabledApiTests.java)、[CredentialCipher](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/support/CredentialCipher.java)。
+**P0 · 通过**　目录级可逆停用。见[操作说明](../../README.md#静态凭据停用与恢复)和 [StaticCredentialStateTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StaticCredentialStateTests.java)。依据见[StaticCredentialApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StaticCredentialApiTests.java)、[StaticCredentialDisabledApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StaticCredentialDisabledApiTests.java)、[CredentialCipher](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/support/CredentialCipher.java)。
 
 [storage · 静态凭据管理](../../openspec/specs/storage/spec.md#requirement-静态凭据管理) · [原始范围](../../docs/catalog-storage-auth-design.md) · 验证加密保存、脱敏查询、更新保留和禁用。
 
 - 实现与配置 · [CredentialCipher.java](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/support/CredentialCipher.java)
 - 场景验收 FRS-0073 · 读取未加密、不可解密或已脱敏的配置 · 通过 · 拒绝直接使用异常配置，展示时遮盖标识并移除秘密。[StorageCredentialResolutionTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StorageCredentialResolutionTests.java) `credentialsFailLoudlyWhenTheyCannotBeDecrypted`、`credentialsRejectUnsealedSecrets`、`maskingReplacesTheKeyIdAndDropsTheSecret`、`vendingAMaskedConfigFailsLoudly`
-- 场景验收 FRS-0073 · 经管理 API 创建、更新并禁用静态凭据，检查持久化密文与保留行为 · 待验收 · 有效秘密加密保存，未替换的秘密保留，禁用状态禁止继续使用。
+- 场景验收 FRS-0073 · 经管理 API 创建、更新并禁用静态凭据，检查持久化密文与保留行为 · 通过 · 有效秘密加密保存，省略或回传掩码保留，空值清除。仅已认证服务管理员可按当前目录版本停用和恢复。停用保留密文，阻止静态转发、角色签发和服务端使用，禁止回退到环境身份。切换后隔离旧缓存和在途票据，恢复重新取票。审计记录主体、目录、请求 ID、前后状态和版本，不含凭据。
+
+- `pauseAndRestoreWithoutReplacingSecrets` 先在本地建表，再接入合成 S3 配置。验证管理接口鉴权、缺版本、旧版本、重复操作、原密文保留、更新与清除、缓存清空、审计字段和脱敏。Paimon 走 HTTP 取票，Iceberg 和 Lance 走协议服务，另验目录及表级 FileIO 和使用存量密钥的预检。
+- `independentCacheRejectsOldAndInflightTickets` 用独立缓存和可控签发器模拟第二实例。暂停写票加载，完成停用及恢复后再放行。旧读票和迟到写票均不可交付，新请求重新加载。
+- 两个独立测试库用 Flyway 升至 V13，插入旧目录，再升级 V14。MySQL 8.0.46 用时 67 ms，PostgreSQL 16.16 用时 25 ms（Flyway 单条迁移计时）。均确认旧行默认启用、配置及版本不变、状态可写，validate 通过且重跑执行 0 条。仅为小样本升级，不代表生产大表耗时。
+- Chrome 以普通用户和管理员分别访问目录详情。普通用户无切换按钮，管理员确认停用后版本从 0 变为 1。关闭服务后用同一 H2 文件库重启，目录仍为停用，确认恢复后版本为 2。检查页面无合成密钥明文。
+- 本地测试未调用真实云签发服务。短票实际到期与云端权限回收仍由 FRS-0075、FRS-0078 跟踪。
+
+两份全量 SQL 快照也已在独立空库执行。两库均验证新目录默认启用、OIDC 初始记录存在、扫描回执具备级联删除外键。已验证的版本为 MySQL 8.0.46 和 PostgreSQL 16.16。
+
+JDK 17 定向回归共 29 类、313 项通过，无跳过。控制台 `npm test` 161 项、生产构建和 `verify-console.py` 266 项通过。用下列命令复验核心生命周期，测试使用合成凭据，无需外部存储。
+
+```bash
+bash scripts/test-server.sh -Dsurefire.failIfNoSpecifiedTests=false -Dtest=StaticCredentialStateTests,StaticCredentialDisabledApiTests,StorageCredentialCacheTests,ServerSideCredentialTests,WriteTicketTests,FlywayBaselineTests
+```
+
+FRS-0073 通过
 
 ## FRS-0074
 

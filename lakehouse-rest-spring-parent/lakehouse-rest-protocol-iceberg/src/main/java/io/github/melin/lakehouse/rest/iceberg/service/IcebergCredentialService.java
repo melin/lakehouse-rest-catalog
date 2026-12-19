@@ -107,7 +107,7 @@ public class IcebergCredentialService {
     @Transactional(readOnly = true)
     public Delegated delegated(CatalogEntity catalog, TableEntity table, List<String> levels,
                                String delegation) {
-        if (delegation == null || delegation.isBlank()) {
+        if (catalog.isStaticCredentialsDisabled() || delegation == null || delegation.isBlank()) {
             return null;
         }
         if (!requestsVendedCredentials(delegation)) {
@@ -248,15 +248,19 @@ public class IcebergCredentialService {
      */
     private StorageCredentialCache.Cached cached(CatalogEntity catalog, TableEntity table,
                                                  List<String> levels) {
+        storagePolicy.requireCurrent(catalog);
         StorageConfigInfo storage = StorageConfigs.of(catalog);
         // 写权限的判据是调用者对这张表的 UPDATE（设计稿 §2.3），不是建 catalog 时的选择。
         // 判在缓存之前：读写两种票的键不同，先判完再取键，才不会拿到另一方向的票。
         boolean allowWrite = authorization.allows(catalog.getPrefix(), ResourceType.TABLE, levels,
                 table.getName(), Access.UPDATE);
-        String key = StorageCredentialCache.key(catalog.getId(), storage, table.getPath(), allowWrite);
-        return cache.resolve(key,
+        String key = StorageCredentialCache.key(StorageCredentialCache.scope(catalog), storage,
+                table.getPath(), allowWrite);
+        StorageCredentialCache.Cached cached = cache.resolve(key,
                 () -> storagePolicy.credentialManager()
                         .vend(storage, table.getId(), table.getPath(), allowWrite));
+        storagePolicy.requireCurrent(catalog);
+        return cached;
     }
 
     /**

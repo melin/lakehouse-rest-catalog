@@ -732,6 +732,16 @@ Azure 只下发定位元数据是个明确的缺口：Polaris 的 `polaris.stora
 它靠服务进程自身的 Azure 标识签 SAS，而本工程没有那层标识。硬造一个签名错误的 SAS
 比不给更糟，因此这里传租户与账户，由引擎用它自己的身份换取访问权。
 
+#### 静态凭据停用与恢复
+
+启用管理 API 认证后，服务管理员可在目录详情的凭据来源区域切换状态。先读取目录的 `entityVersion`，再调用
+`PUT /api/management/v1/catalogs/{catalogName}/credentials/state`，请求示例为 `{"currentEntityVersion":3,"enabled":false}`。
+恢复时使用最新版本并传 `true`。普通用户和未认证身份返回 403，版本冲突返回 409，需重新读取并确认。无已存凭据的目录不支持切换。
+
+`staticCredentialsEnabled=false` 表示保留原密文并停用。停用期间不能更新存储配置，不能使用保存的密钥预检、下发或执行服务端文件操作。状态变更递增目录版本，提交后清理本机缓存。其他实例按版本隔离票据，取票前后读取已提交版本。数据库连接池需为独立版本查询预留连接。升级时应先完成 V14 和所有实例更新，再使用停用功能。
+
+目录事件 `catalog.credentials.disabled` 和 `catalog.credentials.restored` 可通过数据库审计监听器留存。停用不会中断已打开的文件流，也不能收回已发出的长期密钥或短票。紧急止损需在存储侧轮换或撤销权限。
+
 **作废入口**：`POST /api/management/v1/catalogs/{catalogName}/credentials/revoke`
 （判 `CATALOG:ALTER`）清掉该 catalog 的凭据缓存，下一次读表重新签发。回执里写明
 `alreadyIssuedStillWork: true`——**已经发出去的票到期前仍然有效**，四家云都没有

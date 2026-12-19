@@ -43,7 +43,7 @@ cd "$ROOT" || exit 1
 "$MVN" -o -pl :lakehouse-rest-server -am test \
   -Dfrontend.skip=true \
   -Dtest=PostgresDdlGeneratorTests \
-  -DfailIfNoTests=false \
+  -Dsurefire.failIfNoSpecifiedTests=false \
   "-Dpostgres.ddl.output=$GENERATED" \
   $MVN_ARGS \
   -q
@@ -84,6 +84,9 @@ HEADER
 
 # Hibernate 的脚本输出以空行开头，去掉它，让文件头与首个建表语句之间不留空档
 sed '/./,$!d' "$GENERATED" >>"$TARGET"
+
+# 追加无法从实体列推断的级联约束和初始化记录。
+cat "$ROOT/scripts/schema-supplement.sql" >>"$TARGET"
 
 mkdir -p "$(dirname "$OUT")"
 if [ -f "$OUT" ] && cmp -s "$OUT" "$TARGET"; then

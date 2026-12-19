@@ -10,19 +10,21 @@ import lombok.Setter;
 
 /** 部署划定信任边界，在线设置只能收窄登录范围或暂停登录。 */
 @Entity
-@Table(name = "lakehouse_oidc_settings")
+@Table(name = "lakehouse_oidc_settings", comment = "OIDC 登录设置")
 @Getter
 @Setter
 public class OidcSettingsEntity {
     @Id
+    @Column(comment = "固定主键")
     private Integer id = 1;
 
-    @Column(nullable = false)
+    @Column(nullable = false, comment = "是否允许登录")
     private boolean enabled = true;
 
-    @Column(name = "login_scope", length = 512)
+    @Column(name = "login_scope", length = 512, comment = "允许的登录范围")
     private String loginScope;
 
     @Version
+    @Column(comment = "乐观锁版本")
     private Long revision;
 }

@@ -223,6 +223,7 @@ export const ENDPOINTS = {
   createCatalog: { method: 'POST', path: '/api/management/v1/catalogs' },
   getCatalog: { method: 'GET', path: '/api/management/v1/catalogs/{catalogName}' },
   updateCatalog: { method: 'PUT', path: '/api/management/v1/catalogs/{catalogName}' },
+  setCredentialState: { method: 'PUT', path: '/api/management/v1/catalogs/{catalogName}/credentials/state' },
   deleteCatalog: { method: 'DELETE', path: '/api/management/v1/catalogs/{catalogName}' },
   // 控制台「存储」页的两个聚合端点（服务端扩展）：汇总一次算完 KPI/按库/Top10/直方图，
   // 逐表明细远程分页（分页/过滤/排序下推 SQL），替代逐表的 snapshot / loadTable。

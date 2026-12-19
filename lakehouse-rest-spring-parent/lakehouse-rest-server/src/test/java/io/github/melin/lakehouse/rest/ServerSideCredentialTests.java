@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
+import io.github.melin.lakehouse.rest.domain.repo.CatalogRepository;
 import io.github.melin.lakehouse.rest.dto.StorageDtos.AwsStorageConfigInfo;
 import io.github.melin.lakehouse.rest.service.AssumeRoleClient;
 import io.github.melin.lakehouse.rest.service.AssumeRoleCommand;
@@ -243,7 +244,7 @@ class ServerSideCredentialTests {
     void promotionUsesAnotherCachedPolicyForTheSamePrincipal() {
         FakeSts sts = new FakeSts();
         var factory = new StorageFileIoFactory(
-                new StorageRuntimePolicy(properties, List.of(managerWith(sts))), new StorageCredentialCache(properties));
+                new StorageRuntimePolicy(properties, List.of(managerWith(sts)), activeCatalogs()), new StorageCredentialCache(properties));
         var signed = catalog("promotion", aws("arn:aws:iam::1:role/r", List.of("s3://wh/db/orders")));
         RequestContext.setPrincipal("alice");
         try {
@@ -270,7 +271,7 @@ class ServerSideCredentialTests {
         DefaultStorageCredentialManager manager = managerWith(sts);
         StorageCredentialCache cache = new StorageCredentialCache(properties);
         StorageFileIoFactory factory = new StorageFileIoFactory(
-                new StorageRuntimePolicy(properties, List.of(manager)), cache);
+                new StorageRuntimePolicy(properties, List.of(manager), activeCatalogs()), cache);
 
         CatalogEntity signed = catalog("cat-signed", aws("arn:aws:iam::1:role/r", locations));
         factory.catalogOptionsFor(signed, false);
@@ -288,7 +289,7 @@ class ServerSideCredentialTests {
                 properties, cipher, List.of(new S3TokenCredentialProvider(properties, cipher, unused)));
         StorageCredentialCache relayCache = new StorageCredentialCache(properties);
         StorageFileIoFactory relayFactory = new StorageFileIoFactory(
-                new StorageRuntimePolicy(properties, List.of(relay)), relayCache);
+                new StorageRuntimePolicy(properties, List.of(relay), activeCatalogs()), relayCache);
         AwsStorageConfigInfo noSts = new AwsStorageConfigInfo(
                 List.of("s3://wh/db1/t1"), null, "arn:aws:iam::1:role/r", null, null, null, null,
                 "us-east-1", null, null, true, null, null, null, null, null, null);
@@ -307,6 +308,13 @@ class ServerSideCredentialTests {
         S3TokenCredentialProvider provider = new S3TokenCredentialProvider(properties, cipher, sts);
         properties.getCredential().setProviders(List.of(provider.name()));
         return new DefaultStorageCredentialManager(properties, cipher, List.of(provider));
+    }
+
+    private static CatalogRepository activeCatalogs() {
+        CatalogRepository repository = org.mockito.Mockito.mock(CatalogRepository.class);
+        org.mockito.Mockito.when(repository.activeCredentialVersion(org.mockito.Mockito.anyString()))
+                .thenReturn(java.util.Optional.of(0));
+        return repository;
     }
 
     private static CatalogEntity catalog(String id, AwsStorageConfigInfo storage) {

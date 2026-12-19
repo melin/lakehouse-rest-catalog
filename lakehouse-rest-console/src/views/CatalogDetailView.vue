@@ -202,6 +202,22 @@
               </dl>
               <div class="pc-side">
                 <p class="pc-dim pc-cred-hint">{{ credentialSource.hint }}</p>
+                <el-popconfirm
+                  v-if="catalog0?.canManageStaticCredentials && catalog0.staticCredentialsEnabled != null"
+                  width="310"
+                  :title="catalog0.staticCredentialsEnabled
+                    ? '停用后将阻止新取票及服务端文件访问，已发出的密钥仍可能有效。确认停用？'
+                    : '确认恢复使用此目录保存的静态凭据？'"
+                  confirm-button-text="确认"
+                  cancel-button-text="取消"
+                  @confirm="toggleCredentials"
+                >
+                  <template #reference>
+                    <el-button size="small" :loading="changingCredentials">
+                      {{ catalog0.staticCredentialsEnabled ? '停用静态凭据' : '恢复静态凭据' }}
+                    </el-button>
+                  </template>
+                </el-popconfirm>
               </div>
             </div>
 
@@ -686,12 +702,31 @@ async function loadCredentialSource() {
 
 onMounted(loadCredentialSource)
 
+const changingCredentials = ref(false)
+async function toggleCredentials() {
+  if (changingCredentials.value) return
+  changingCredentials.value = true
+  const enabled = !catalog0.value.staticCredentialsEnabled
+  try {
+    await managementApi.setCredentialState(catalogName.value, {
+      currentEntityVersion: catalog0.value.entityVersion,
+      enabled,
+    })
+    notifySuccess(enabled ? '静态凭据已恢复' : '静态凭据已停用')
+    await Promise.all([overview.load(), loadCredentialSource(), session.loadCatalogs()])
+  } catch (error) {
+    notifyError(describeError(error))
+  } finally {
+    changingCredentials.value = false
+  }
+}
+
 const credentialSource = computed(() => credentialSourceCell(credentialSourceEntry.value))
 
 /**
  * 续期一句话：只有短期票有「换一张」这回事。
  *
- * <p>六档里 {@code VENDED} 还要再分一次——S3 能续（Paimon 的 data-token、Iceberg 的
+ * <p>七档里 {@code VENDED} 还要再分一次——S3 能续（Paimon 的 data-token、Iceberg 的
  * /credentials），OSS / Azure / GCS 三家都不能续。这里不细分：能不能续写在
  * `credentialSource.js` 的 `renewable` 与来源明细里，而这一行只在「要不要为长作业做点什么」
  * 这个问题上有用——答案是「看方式」，不是「一律能」。
@@ -706,6 +741,8 @@ const credentialRenewNote = computed(() => {
       return '不需要：本地文件系统没有凭据这回事'
     case 'LEGACY_ENV':
       return '由各自的环境身份管理'
+    case 'SUSPENDED':
+      return '停用期间不能取票或续期'
     case 'DISABLED':
       return '此部署已关闭下发'
     default:
@@ -728,6 +765,8 @@ const credentialAccessNote = computed(() => {
       return 'USE_CREDENTIAL（票是现签的短期凭据，不需要 USE_SECRET）'
     case 'LOCAL':
       return '—（本地文件系统不发票）'
+    case 'SUSPENDED':
+      return '停用期间不能取票或续期'
     case 'DISABLED':
       return '此部署不提供取票服务'
     default:

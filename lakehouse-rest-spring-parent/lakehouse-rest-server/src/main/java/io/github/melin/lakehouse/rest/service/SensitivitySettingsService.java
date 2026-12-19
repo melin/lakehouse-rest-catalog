@@ -117,7 +117,8 @@ public class SensitivitySettingsService {
         if (request == null) {
             throw ApiException.badRequest("request body must not be empty");
         }
-        CatalogEntity catalog = requireCatalog(catalogName);
+        CatalogEntity catalog = catalogRepository.lockByPrefix(catalogName.trim())
+                .orElseThrow(() -> ApiException.managementNotExist(ResourceType.CATALOG, catalogName));
         if (request.entityVersion() != null && request.entityVersion() != catalog.getEntityVersion()) {
             throw ApiException.entityVersionMismatch(ResourceType.CATALOG, catalogName,
                     request.entityVersion(), catalog.getEntityVersion());

@@ -25,6 +25,7 @@ import org.hibernate.annotations.ColumnDefault;
  * （defaults → 客户端属性 → overrides，后者优先）。
  */
 @Entity
+@org.hibernate.annotations.DynamicUpdate
 @Table(name = "lakehouse_catalog",
         uniqueConstraints = @UniqueConstraint(name = "uk_catalog_prefix", columnNames = "prefix_value"),
         comment = "catalog 实例，REST 路径中的 {prefix} 即其对外标识")
@@ -109,6 +110,10 @@ public class CatalogEntity extends AuditedEntity {
     @Convert(converter = JsonConverters.StorageConfig.class)
     @Column(name = "storage_config_json", length = 65535, comment = "存储配置完整形态，存储配置的唯一真相源")
     private StorageConfigInfo storageConfig;
+
+    @Column(name = "static_credentials_disabled", nullable = false, comment = "停用目录静态凭据，保留密文")
+    @ColumnDefault("false")
+    private boolean staticCredentialsDisabled;
 
     /** {@code StorageConfigInfo.storageType} 的投影：存储实现类型。 */
     @Column(name = "storage_type", length = 32,

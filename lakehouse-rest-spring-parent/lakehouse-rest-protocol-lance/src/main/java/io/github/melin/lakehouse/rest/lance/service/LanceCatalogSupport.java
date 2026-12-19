@@ -199,6 +199,10 @@ public class LanceCatalogSupport {
         // 多打一次授权查询换不到任何区别。
         boolean allowWrite = vendCredentials && authorization.allows(catalog.getPrefix(),
                 PermissionDtos.ResourceType.TABLE, namespace, table, Access.UPDATE);
+        if (!vendCredentials && catalog.isStaticCredentialsDisabled()) {
+            return Map.of();
+        }
+        runtimePolicy.requireCurrent(catalog);
         VendedStorageCredential credential;
         try {
             credential = runtimePolicy.credentialManager()
@@ -213,6 +217,7 @@ public class LanceCatalogSupport {
             log.debug("credential vending failed for {}; answering without storage credentials", tableId, e);
             return Map.of();
         }
+        runtimePolicy.requireCurrent(catalog);
         if (vendCredentials) {
             requireVending(catalog, namespace, table, credential);
         }

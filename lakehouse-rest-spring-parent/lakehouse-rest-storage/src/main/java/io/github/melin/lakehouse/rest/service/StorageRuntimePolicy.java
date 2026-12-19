@@ -2,6 +2,9 @@ package io.github.melin.lakehouse.rest.service;
 
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.dto.ManagementEnums.StorageType;
+import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
+import io.github.melin.lakehouse.rest.domain.repo.CatalogRepository;
+import io.github.melin.lakehouse.rest.support.StorageConfigs;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.CredentialManagerType;
 import io.github.melin.lakehouse.rest.support.FileIoType;
@@ -36,10 +39,23 @@ public class StorageRuntimePolicy {
 
     private final StorageCredentialManager credentialManager;
 
-    public StorageRuntimePolicy(RestServerProperties properties, List<StorageCredentialManager> managers) {
+    private final CatalogRepository catalogs;
+
+    public StorageRuntimePolicy(RestServerProperties properties, List<StorageCredentialManager> managers,
+                                CatalogRepository catalogs) {
+        this.catalogs = catalogs;
         this.fileIo = FileIoType.require(properties.getFileIo().getType());
         this.credentialManager = selectCredentialManager(properties, managers);
         logEffective(properties);
+    }
+
+    /** 查缓存前和签发后均校验，防止其他实例复用旧配置或返回跨越停用窗口的票。 */
+    public void requireCurrent(CatalogEntity catalog) {
+        if (catalog.isStaticCredentialsDisabled()
+                || (StorageConfigs.hasCredentials(StorageConfigs.of(catalog))
+                && catalogs.activeCredentialVersion(catalog.getId()).orElse(-1) != catalog.getEntityVersion())) {
+            throw ApiException.forbidden("Static credentials are disabled or catalog configuration has changed");
+        }
     }
 
     /** 本部署接入的存储实现。 */

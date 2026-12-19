@@ -44,8 +44,8 @@ public class ConsoleCredentialSourceService {
             if (!visible(catalog.name())) {
                 continue;
             }
-            CatalogCredentialSource.Source source =
-                    CatalogCredentialSource.ofStored(catalog.storageConfigInfo(), properties);
+            CatalogCredentialSource.Source source = CatalogCredentialSource.ofStored(
+                    catalog.storageConfigInfo(), properties, Boolean.FALSE.equals(catalog.staticCredentialsEnabled()));
             entries.add(new ConsoleDtos.CatalogCredentialSources.Entry(
                     catalog.name(), source.mode().name(), source.detail()));
         }

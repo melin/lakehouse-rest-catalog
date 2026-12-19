@@ -59,6 +59,7 @@ USE `lakehouse_catalog`;
 
     create table lakehouse_catalog (
         entity_version integer not null comment '乐观并发版本号，对应管理 API 的 entityVersion',
+        static_credentials_disabled bit default false not null comment '停用目录静态凭据，保留密文',
         created_at bigint comment '创建时刻（epoch 毫秒）',
         updated_at bigint comment '最后更新时刻（epoch 毫秒）',
         catalog_format varchar(32) default 'PAIMON' not null comment 'REST 协议格式 PAIMON / ICEBERG，创建后不可变',
@@ -305,6 +306,14 @@ USE `lakehouse_catalog`;
         primary key (id)
     ) comment='表级血缘边：一对 (源, 目标) 一行，重复执行只累加计数' engine=InnoDB;
 
+    create table lakehouse_oidc_settings (
+        enabled bit not null comment '是否允许登录',
+        id integer not null comment '固定主键',
+        revision bigint not null comment '乐观锁版本',
+        login_scope varchar(512) comment '允许的登录范围',
+        primary key (id)
+    ) comment='OIDC 登录设置' engine=InnoDB;
+
     create table lakehouse_optimization_job (
         claim_attempt integer not null comment '提交代数（fencing）：每次重新抢占 +1',
         table_count integer not null comment '批次覆盖的表数',
@@ -397,6 +406,7 @@ USE `lakehouse_catalog`;
 
     create table lakehouse_principal (
         credential_rotation_required bit not null comment '是否要求下次使用时轮换凭据',
+        disabled boolean default false not null comment '主体是否停用',
         entity_version integer not null comment '乐观并发版本号，每次变更自增',
         created_at bigint comment '创建时刻（epoch 毫秒）',
         last_login_at bigint comment '最后一次成功 SSO 认证时刻（epoch 毫秒）',
@@ -480,6 +490,13 @@ USE `lakehouse_catalog`;
         principal varchar(255) not null comment '执行主体',
         primary key (table_id)
     ) comment='按稳定表标识配置的质量巡检计划' engine=InnoDB;
+
+    create table lakehouse_scan_receipt (
+        digest varchar(64) not null comment '回执内容摘要',
+        id varchar(64) not null comment '回执主键',
+        scan_id varchar(64) not null comment '所属扫描',
+        primary key (id)
+    ) comment='扫描回执摘要' engine=InnoDB;
 
     create table lakehouse_scheduler_lease (
         acquired_at bigint comment '本轮租约开始时刻（epoch 毫秒）',
@@ -1002,3 +1019,9 @@ USE `lakehouse_catalog`;
 
     alter table lakehouse_view 
        add constraint uk_view unique (catalog_id, database_id, name);
+
+-- 与 V12、V13 对齐。回执只存扫描 ID，实体没有关联关系，Hibernate 不生成外键。
+alter table lakehouse_scan_receipt
+    add foreign key (scan_id) references lakehouse_sensitivity_scan(id) on delete cascade;
+create index ix_scan_receipt_scan on lakehouse_scan_receipt(scan_id);
+insert into lakehouse_oidc_settings (id, enabled, revision) values (1, true, 0);

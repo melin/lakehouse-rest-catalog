@@ -15,7 +15,7 @@ import io.github.melin.lakehouse.rest.support.VendedStorageCredential;
 /**
  * 一个 catalog 的凭据从哪来：**配置意图的判定，不签发、不调云**。
  *
- * <p>六档是一个维度，不是两个（v2 的 {@code serverReadable} + {@code engineCredential}
+ * <p>七档是一个维度，不是两个（v2 的 {@code serverReadable} + {@code engineCredential}
  * 两维已收敛）。理由很实在：控制台能给的只有一格标签，而两维组合出来的四种状态里
  * 有一种（「服务端能读、引擎拿不到」）根本不应该被建出来。
  *
@@ -44,7 +44,7 @@ import io.github.melin.lakehouse.rest.support.VendedStorageCredential;
  */
 public final class CatalogCredentialSource {
 
-    /** 凭据来源的六档。取值即协议字段，改名等于改接口，因此不要为了措辞好看去动它。 */
+    /** 凭据来源的七档。取值即协议字段，改名等于改接口，因此不要为了措辞好看去动它。 */
     public enum Mode {
 
         /** 服务端现签短期凭据：按表收窄、到期失效（能不能续期看方式）。 */
@@ -66,12 +66,15 @@ public final class CatalogCredentialSource {
         /** 配置自相矛盾：声明了身份却缺签名材料，取票会失败或静默退回别的档。 */
         INVALID,
 
-        /** 部署显式关闭下发，优先于目录配置。 */
+        /** 目录仍有静态凭据，但管理员已停用。 */
+        SUSPENDED,
+
+        /** 部署显式关闭下发。 */
         DISABLED
     }
 
     /**
-     * @param mode   六档之一
+     * @param mode   七档之一
      * @param detail 一句话说明**这一档具体走的是哪条分支**，直接显示在界面上
      */
     public record Source(Mode mode, String detail) {
@@ -96,7 +99,7 @@ public final class CatalogCredentialSource {
         }
         if (storage == null) {
             // 没有存储配置的 catalog 在老数据里存在（早于 storageConfigInfo 必填）。
-            // 取票会 500，界面直接说清楚，而不是显示一个看起来正常的六档之一。
+            // 取票会 500，界面直接说清楚，而不是显示一个看起来正常的七档之一。
             return new Source(Mode.INVALID, "没有存储配置：取票会 500，请先补全 storageConfigInfo");
         }
         return switch (storage.storageType()) {
@@ -261,6 +264,12 @@ public final class CatalogCredentialSource {
                 ? "catalog 上有服务账号，但本部署没启用 gcs-downscope：不签发，也不转发它，"
                         + "服务端与引擎都只能用各自的身份"
                 : "没有 serviceAccountJson：服务端与引擎都只能用各自的身份");
+    }
+
+    public static Source ofStored(StorageConfigInfo storage, RestServerProperties properties,
+                                  boolean suspended) {
+        return suspended ? new Source(Mode.SUSPENDED, "目录静态凭据已停用，保留原密文")
+                : ofStored(storage, properties);
     }
 
     /** 新建要求目录签名密钥，存量 S3 角色则要与运行时的默认身份链开关保持一致。 */

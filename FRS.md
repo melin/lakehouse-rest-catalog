@@ -81,7 +81,7 @@
 | FRS-0070 | sso | [组到角色同步](openspec/specs/sso/spec.md#requirement-组到角色同步) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0070) |
 | FRS-0071 | storage | [允许位置与存储策略](openspec/specs/storage/spec.md#requirement-允许位置与存储策略) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0071) |
 | FRS-0072 | storage | [凭据来源识别](openspec/specs/storage/spec.md#requirement-凭据来源识别) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0072) |
-| FRS-0073 | storage | [静态凭据管理](openspec/specs/storage/spec.md#requirement-静态凭据管理) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0073) |
+| FRS-0073 | storage | [静态凭据管理](openspec/specs/storage/spec.md#requirement-静态凭据管理) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0073) |
 | FRS-0074 | storage | [存储认证表单与读写预检](openspec/specs/storage/spec.md#requirement-存储认证表单与读写预检) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0074) |
 | FRS-0075 | vending | [存储提供方与降权](openspec/specs/vending/spec.md#requirement-存储提供方与降权) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0075) |
 | FRS-0076 | vending | [服务内部取票](openspec/specs/vending/spec.md#requirement-服务内部取票) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0076) |
@@ -212,17 +212,17 @@
 - [FRS-0037 主体管理与密钥轮换](docs/frs/acceptance.md#frs-0037)、[FRS-0068 身份提供方管理](docs/frs/acceptance.md#frs-0068)、[FRS-0093 授权管理与候选对象](docs/frs/acceptance.md#frs-0093)、[FRS-0098 表文件和数据访问](docs/frs/acceptance.md#frs-0098)、[FRS-0110 扫描回调](docs/frs/acceptance.md#frs-0110)
 - [FRS-0116 上下游图与列可见性](docs/frs/acceptance.md#frs-0116)
 
-**范围已确认并通过（2）**
+**范围已确认并通过（3）**
 
-- [FRS-0096 仓库文件浏览授权](docs/frs/p0-warehouse-credential-acceptance.md#frs-0096)、[FRS-0072 目录凭据来源](docs/frs/p0-warehouse-credential-acceptance.md#frs-0072)
+- [FRS-0096 仓库文件浏览授权](docs/frs/p0-warehouse-credential-acceptance.md#frs-0096)、[FRS-0072 目录凭据来源](docs/frs/p0-warehouse-credential-acceptance.md#frs-0072)、[FRS-0073 静态凭据管理](docs/frs/acceptance.md#frs-0073)
 
-**范围待确认（3）**
+**范围待确认（2）**
 
-- [FRS-0073 静态凭据管理](docs/frs/acceptance.md#frs-0073)、[FRS-0077 引擎取票与刷新](docs/frs/acceptance.md#frs-0077)、[FRS-0169 云存储兼容矩阵](docs/frs/acceptance.md#frs-0169)
+- [FRS-0077 引擎取票与刷新](docs/frs/acceptance.md#frs-0077)、[FRS-0169 云存储兼容矩阵](docs/frs/acceptance.md#frs-0169)
 
 **初次复核缺验收证据（20）**
 
-[首次补验](docs/frs/p0-evidence-ce46f31.md)通过 16 条。[修复回归](docs/frs/p0-evidence-ce46f31.md#修复回归)补齐 FRS-0083、FRS-0164，并验证三种格式的目录别名。P0 共 27 条通过、5 条待验收，其中 FRS-0075、FRS-0078 等待云资源，另 3 条范围待确认。以下保留初次分组。
+[首次补验](docs/frs/p0-evidence-ce46f31.md)通过 16 条。[修复回归](docs/frs/p0-evidence-ce46f31.md#修复回归)补齐 FRS-0083、FRS-0164，并验证三种格式的目录别名。P0 共 28 条通过、4 条待验收，其中 FRS-0075、FRS-0078 等待云资源，另 2 条范围待确认。以下保留初次分组。
 
 - [FRS-0002 授权范围](docs/frs/acceptance.md#frs-0002)、[FRS-0014 Spark 目录别名与受保护表取票](docs/frs/acceptance.md#frs-0014)、[FRS-0062 登录与认证开关](docs/frs/acceptance.md#frs-0062)、[FRS-0064 资源继承与管理边界](docs/frs/acceptance.md#frs-0064)、[FRS-0066 OIDC 授权码登录](docs/frs/acceptance.md#frs-0066)
 - [FRS-0067 登出和路由守卫](docs/frs/acceptance.md#frs-0067)、[FRS-0074 存储认证表单与读写预检](docs/frs/acceptance.md#frs-0074)、[FRS-0075 存储提供方与降权](docs/frs/acceptance.md#frs-0075)、[FRS-0078 受保护表真实对象存储验收](docs/frs/acceptance.md#frs-0078)、[FRS-0080 长作业续期](docs/frs/acceptance.md#frs-0080)

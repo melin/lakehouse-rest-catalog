@@ -48,6 +48,9 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.JpaSort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import io.github.melin.lakehouse.rest.dto.ManagementDtos.CredentialStateRequest;
 
 /**
  * 管理 API 的 catalog 读写。
@@ -76,6 +79,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ManagementCatalogService {
 
     private final CatalogRepository catalogRepository;
+    private final AuthorizationService authorization;
     private final PermissionAssignmentRepository permissionAssignmentRepository;
     private final TableSnapshotRepository snapshotRepository;
     private final DatabaseService databaseService;
@@ -124,6 +128,9 @@ public class ManagementCatalogService {
             throw ApiException.badRequest("catalog is required");
         }
         Catalog inbound = request.catalog();
+        if (Boolean.FALSE.equals(inbound.staticCredentialsEnabled())) {
+            throw ApiException.badRequest("Use the credential state endpoint to disable stored credentials");
+        }
         String name = inbound.name();
         if (name == null || name.isBlank()) {
             throw ApiException.badRequest("catalog.name is required");
@@ -335,10 +342,61 @@ public class ManagementCatalogService {
         return value instanceof Number number ? number.longValue() : 0L;
     }
 
+    private boolean canManageCredentials() {
+        return RequestContext.authenticated() && authorization.isServiceAdmin(RequestContext.principal());
+    }
+
+    CatalogEntity lockForUpdate(String name) {
+        return catalogRepository.lockByPrefix(name)
+                .orElseThrow(() -> ApiException.managementNotExist(ResourceType.CATALOG, name));
+    }
+
+    @Transactional
+    public Catalog setCredentialState(String name, CredentialStateRequest request) {
+        if (!canManageCredentials()) {
+            throw ApiException.forbidden("Only authenticated service administrators can change credential state");
+        }
+        if (request == null || request.currentEntityVersion() == null || request.enabled() == null) {
+            throw ApiException.badRequest("currentEntityVersion and enabled are required");
+        }
+        CatalogEntity entity = lockForUpdate(name);
+        if (request.currentEntityVersion() != entity.getEntityVersion()) {
+            throw ApiException.entityVersionMismatch(ResourceType.CATALOG, name,
+                    request.currentEntityVersion(), entity.getEntityVersion());
+        }
+        StorageConfigInfo storage = StorageConfigs.of(entity);
+        if (!StorageConfigs.hasCredentials(storage)) {
+            throw ApiException.badRequest("Catalog has no stored static credentials");
+        }
+        boolean previous = !entity.isStaticCredentialsDisabled();
+        if (previous == request.enabled()) {
+            return toDto(entity);
+        }
+        if (request.enabled()) {
+            // 确认本实例能解密后才恢复。停用无需依赖解密密钥。
+            StorageConfigs.secrets(storage, cipher);
+        }
+        entity.setStaticCredentialsDisabled(!request.enabled());
+        entity.setEntityVersion(entity.getEntityVersion() + 1);
+        entity.touch(RequestContext.principal(), RequestContext.now());
+        catalogRepository.saveAndFlush(entity);
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                credentialCache.invalidateCatalog(entity.getId());
+            }
+        });
+        events.publish(request.enabled() ? CatalogEventType.CATALOG_CREDENTIALS_RESTORED
+                        : CatalogEventType.CATALOG_CREDENTIALS_DISABLED, name, CatalogEvent.TARGET_CATALOG, name,
+                Map.of("previousEnabled", previous, "enabled", request.enabled(),
+                        "entityVersion", entity.getEntityVersion()));
+        return toDto(entity);
+    }
+
     /** {@code PUT /catalogs/{catalogName}}。 */
     @Transactional
     public Catalog update(String name, UpdateCatalogRequest request) {
-        CatalogEntity entity = require(name);
+        CatalogEntity entity = lockForUpdate(name);
         if (request == null) {
             throw ApiException.badRequest("request body is required");
         }
@@ -353,6 +411,9 @@ public class ManagementCatalogService {
         }
         requireFormatUnchanged(entity, request.catalogFormat());
         if (request.storageConfigInfo() != null) {
+            if (entity.isStaticCredentialsDisabled()) {
+                throw ApiException.badRequest("Restore static credentials before changing storage configuration");
+            }
             applyStorage(entity, request.storageConfigInfo(), StorageConfigs.of(entity));
         }
         entity.setEntityVersion(entity.getEntityVersion() + 1);
@@ -453,7 +514,9 @@ public class ManagementCatalogService {
                 entity.getUpdatedAt(),
                 entity.getEntityVersion(),
                 StorageConfigs.withoutSecrets(StorageConfigs.of(entity)),
-                executionCluster);
+                executionCluster,
+                StorageConfigs.hasCredentials(StorageConfigs.of(entity)) ? !entity.isStaticCredentialsDisabled() : null,
+                canManageCredentials());
     }
 
     /**

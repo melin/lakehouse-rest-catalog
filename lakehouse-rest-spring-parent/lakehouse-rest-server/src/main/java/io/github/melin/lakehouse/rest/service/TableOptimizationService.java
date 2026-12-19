@@ -225,7 +225,7 @@ public class TableOptimizationService {
      */
     @Transactional
     public CatalogSettings updateSettings(String prefix, UpdateCatalogSettingsRequest request, String principal) {
-        CatalogEntity catalog = catalogService.require(prefix);
+        CatalogEntity catalog = catalogService.lockForUpdate(prefix);
         CatalogFormat format = formatOf(catalog);
         if (request == null || request.properties() == null || request.properties().isEmpty()) {
             throw ApiException.badRequest("properties must not be empty");
@@ -251,7 +251,7 @@ public class TableOptimizationService {
                     OptimizationOptions.catalogDefaults(merged, format, action));
         }
         ManagementDtos.UpdateCatalogRequest update = new ManagementDtos.UpdateCatalogRequest(
-                catalog.getEntityVersion(), null, merged, catalog.getStorageConfig());
+                catalog.getEntityVersion(), null, merged, null);
         catalogService.update(prefix, update);
         events.publish(CatalogEventType.OPTIMIZATION_POLICY_UPDATED, prefix, CatalogEvent.TARGET_CATALOG,
                 prefix,

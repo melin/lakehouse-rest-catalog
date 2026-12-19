@@ -1,6 +1,7 @@
 package io.github.melin.lakehouse.rest.service;
 
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
+import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
 import io.github.melin.lakehouse.rest.dto.StorageDtos.StorageConfigInfo;
 import io.github.melin.lakehouse.rest.support.Json;
 import io.github.melin.lakehouse.rest.support.VendedStorageCredential;
@@ -59,6 +60,11 @@ import org.springframework.stereotype.Component;
 public class StorageCredentialCache {
 
     private final RestServerProperties properties;
+
+    /** 目录 ID 保留在首段供批量失效使用，版本隔开其他实例在停用前缓存的票。 */
+    public static String scope(CatalogEntity catalog) {
+        return catalog.getId() + "|" + catalog.getEntityVersion();
+    }
 
     /** 访问序映射，容量由 {@code maxEntries} 约束。 */
     private final Map<String, Cached> entries = new LinkedHashMap<>(16, 0.75f, true);

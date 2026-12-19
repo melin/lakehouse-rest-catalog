@@ -29,6 +29,8 @@ public enum CatalogEventType {
     CATALOG_CREATED(CatalogEventCategory.CATALOG, "catalog.created"),
 
     /** 改 catalog 配置（属性、存储配置）。对标 {@code AFTER_UPDATE_CATALOG}。 */
+    CATALOG_CREDENTIALS_DISABLED(CatalogEventCategory.CATALOG, "catalog.credentials.disabled"),
+    CATALOG_CREDENTIALS_RESTORED(CatalogEventCategory.CATALOG, "catalog.credentials.restored"),
     CATALOG_UPDATED(CatalogEventCategory.CATALOG, "catalog.updated"),
 
     /** 删 catalog。对标 {@code AFTER_DELETE_CATALOG}。 */

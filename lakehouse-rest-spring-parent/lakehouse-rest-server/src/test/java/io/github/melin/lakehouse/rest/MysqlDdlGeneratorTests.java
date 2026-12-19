@@ -376,7 +376,7 @@ class MysqlDdlGeneratorTests {
             case "tinytext", "text", "mediumtext", "longtext" -> 12L;
             case "bigint" -> 8L;
             case "integer", "int" -> 4L;
-            case "bit" -> 1L;
+            case "bit", "boolean" -> 1L;
             // JPA double → MySQL DOUBLE，方言写成 float(53)
             case "float(53)" -> 8L;
             default -> throw new IllegalArgumentException("未建模的列类型 " + type

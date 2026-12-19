@@ -274,6 +274,7 @@ EXTENSION_ENDPOINTS = {
     ("GET", "/api/management/v1/catalogs"): "管理面扩展：catalog 列表",
     ("POST", "/api/management/v1/catalogs"): "管理面扩展：建 catalog",
     ("GET", "/api/management/v1/catalogs/{catalogName}"): "管理面扩展：catalog 详情",
+    ("PUT", "/api/management/v1/catalogs/{catalogName}/credentials/state"): "管理面扩展：停用或恢复目录静态凭据",
     ("PUT", "/api/management/v1/catalogs/{catalogName}"): "管理面扩展：整体替换 catalog 属性（PUT 语义）",
     ("DELETE", "/api/management/v1/catalogs/{catalogName}"): "管理面扩展：删 catalog（级联范围见事件框架）",
     ("GET", "/api/management/v1/principals"): "管理面扩展：主体列表",
@@ -2893,7 +2894,7 @@ print("24. 凭据来源（六档标签；判定在服务端，控制台只负责
 #     「界面说在签发、实际在转发」，只在出事那天才被发现。
 #   · 控制台只把 mode 翻成标签/颜色/一句说明。因此这里反向断言翻译层里
 #     **不出现判据本身**（roleArn / stsUnavailable）：出现就说明有人开始在前端算。
-#   · 四档的取值必须与服务端的 Mode 枚举逐字对应，否则界面会把一个新取值
+#   · 各档的取值必须与服务端的 Mode 枚举逐字对应，否则界面会把一个新取值
 #     显示成「—」，而人不会去看它是不是新加的档。
 #   · 同一套断言也要罩住**表单预览**（composables/credentialPreview.js）：
 #     它离判据字段最近（roleArn 就在同一个组件里），最容易被写成「顺手推断一下」。
@@ -2903,11 +2904,11 @@ credential_java = read(os.path.join(
           "lakehouse/rest/service/CatalogCredentialSource.java"))
 credential_detail = read(os.path.join(CONSOLE_DIR, "src/views/CatalogDetailView.vue"))
 
-credential_modes = ("VENDED", "STATIC", "LOCAL", "LEGACY_ENV", "INVALID", "DISABLED")
+credential_modes = ("VENDED", "STATIC", "LOCAL", "LEGACY_ENV", "INVALID", "DISABLED", "SUSPENDED")
 missing_in_java = [mode for mode in credential_modes
                    if not re.search(rf"^\s*{mode},?\s*$", credential_java, re.M)]
 missing_in_js = [mode for mode in credential_modes if f"{mode}: {{" not in credential_util]
-check("控制台的六档与后端 CatalogCredentialSource.Mode 一一对应",
+check("控制台的七档与后端 CatalogCredentialSource.Mode 一一对应",
       not missing_in_java and not missing_in_js,
       "Java 侧缺：{}；JS 侧缺：{}".format(missing_in_java or "无", missing_in_js or "无"))
 

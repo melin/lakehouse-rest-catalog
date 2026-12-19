@@ -56,7 +56,7 @@ public class PrincipalEntity extends AuditedEntity {
     @Column(name = "credential_rotation_required", nullable = false, comment = "是否要求下次使用时轮换凭据")
     private boolean credentialRotationRequired;
 
-    @Column(name = "disabled", nullable = false, columnDefinition = "boolean default false")
+    @Column(name = "disabled", nullable = false, columnDefinition = "boolean default false", comment = "主体是否停用")
     private boolean disabled;
 
     @Convert(converter = StringMap.class)

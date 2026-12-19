@@ -67,7 +67,12 @@ public final class ManagementDtos {
                           Long lastUpdateTimestamp,
                           Integer entityVersion,
                           StorageConfigInfo storageConfigInfo,
-                          ExecutionClusterDtos.Summary executionCluster) {
+                          ExecutionClusterDtos.Summary executionCluster,
+                          Boolean staticCredentialsEnabled,
+                          Boolean canManageStaticCredentials) {
+    }
+
+    public record CredentialStateRequest(Integer currentEntityVersion, Boolean enabled) {
     }
 
     /** {@code CreateCatalogRequest}。 */

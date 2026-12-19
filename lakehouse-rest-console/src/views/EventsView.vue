@@ -192,6 +192,8 @@ const CATEGORIES = [
  */
 const TYPES = [
   { value: 'catalog.created', label: '创建目录', tag: 'success', category: 'CATALOG' },
+  { value: 'catalog.credentials.disabled', label: '停用静态凭据', tag: 'warning', category: 'CATALOG' },
+  { value: 'catalog.credentials.restored', label: '恢复静态凭据', tag: 'success', category: 'CATALOG' },
   { value: 'catalog.updated', label: '修改目录', tag: 'warning', category: 'CATALOG' },
   { value: 'catalog.dropped', label: '删除目录', tag: 'danger', category: 'CATALOG' },
   { value: 'namespace.created', label: '建库', tag: 'success', category: 'NAMESPACE' },

@@ -124,6 +124,7 @@
 
     create table lakehouse_catalog (
         entity_version integer not null,
+        static_credentials_disabled boolean default false not null,
         created_at bigint,
         updated_at bigint,
         catalog_format varchar(32) default 'PAIMON' not null,
@@ -149,6 +150,9 @@
 
     comment on column lakehouse_catalog.entity_version is
         '乐观并发版本号，对应管理 API 的 entityVersion';
+
+    comment on column lakehouse_catalog.static_credentials_disabled is
+        '停用目录静态凭据，保留密文';
 
     comment on column lakehouse_catalog.created_at is
         '创建时刻（epoch 毫秒）';
@@ -1010,6 +1014,29 @@
     comment on column lakehouse_lineage_table_edge.target_ref is
         '目标表全名';
 
+    create table lakehouse_oidc_settings (
+        enabled boolean not null,
+        id integer not null,
+        revision bigint not null,
+        login_scope varchar(512),
+        primary key (id)
+    );
+
+    comment on table lakehouse_oidc_settings is
+        'OIDC 登录设置';
+
+    comment on column lakehouse_oidc_settings.enabled is
+        '是否允许登录';
+
+    comment on column lakehouse_oidc_settings.id is
+        '固定主键';
+
+    comment on column lakehouse_oidc_settings.revision is
+        '乐观锁版本';
+
+    comment on column lakehouse_oidc_settings.login_scope is
+        '允许的登录范围';
+
     create table lakehouse_optimization_job (
         claim_attempt integer not null,
         table_count integer not null,
@@ -1338,6 +1365,7 @@
 
     create table lakehouse_principal (
         credential_rotation_required boolean not null,
+        disabled boolean default false not null,
         entity_version integer not null,
         created_at bigint,
         last_login_at bigint,
@@ -1365,6 +1393,9 @@
 
     comment on column lakehouse_principal.credential_rotation_required is
         '是否要求下次使用时轮换凭据';
+
+    comment on column lakehouse_principal.disabled is
+        '主体是否停用';
 
     comment on column lakehouse_principal.entity_version is
         '乐观并发版本号，每次变更自增';
@@ -1631,6 +1662,25 @@
 
     comment on column lakehouse_quality_schedule.principal is
         '执行主体';
+
+    create table lakehouse_scan_receipt (
+        digest varchar(64) not null,
+        id varchar(64) not null,
+        scan_id varchar(64) not null,
+        primary key (id)
+    );
+
+    comment on table lakehouse_scan_receipt is
+        '扫描回执摘要';
+
+    comment on column lakehouse_scan_receipt.digest is
+        '回执内容摘要';
+
+    comment on column lakehouse_scan_receipt.id is
+        '回执主键';
+
+    comment on column lakehouse_scan_receipt.scan_id is
+        '所属扫描';
 
     create table lakehouse_scheduler_lease (
         acquired_at bigint,
@@ -2808,3 +2858,9 @@
 
     create index ix_view_database 
        on lakehouse_view (database_id);
+
+-- 与 V12、V13 对齐。回执只存扫描 ID，实体没有关联关系，Hibernate 不生成外键。
+alter table lakehouse_scan_receipt
+    add foreign key (scan_id) references lakehouse_sensitivity_scan(id) on delete cascade;
+create index ix_scan_receipt_scan on lakehouse_scan_receipt(scan_id);
+insert into lakehouse_oidc_settings (id, enabled, revision) values (1, true, 0);

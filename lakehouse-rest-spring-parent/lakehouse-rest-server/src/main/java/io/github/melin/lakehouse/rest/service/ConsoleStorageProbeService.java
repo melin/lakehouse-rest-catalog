@@ -395,6 +395,7 @@ public class ConsoleStorageProbeService {
             return StorageConfigs.mergeCredentials(draft, null, cipher);
         }
         CatalogEntity catalog = catalogs.require(catalogName);
+        storagePolicy.requireCurrent(catalog);
         return StorageConfigs.mergeCredentials(draft, StorageConfigs.of(catalog), cipher);
     }
 

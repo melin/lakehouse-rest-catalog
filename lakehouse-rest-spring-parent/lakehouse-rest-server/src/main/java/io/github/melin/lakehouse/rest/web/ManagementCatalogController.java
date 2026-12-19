@@ -181,6 +181,12 @@ public class ManagementCatalogController {
         return catalogService.update(catalogName, request);
     }
 
+    @PutMapping("/{catalogName}/credentials/state")
+    public Catalog credentialState(@PathVariable String catalogName,
+                                   @RequestBody ManagementDtos.CredentialStateRequest request) {
+        return catalogService.setCredentialState(catalogName, request);
+    }
+
     /** {@code DELETE /catalogs/{catalogName}}。 */
     @DeleteMapping("/{catalogName}")
     public ResponseEntity<Void> delete(@PathVariable String catalogName) {

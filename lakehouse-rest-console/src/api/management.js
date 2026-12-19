@@ -29,6 +29,7 @@ export const managementApi = {
   createCatalog: (catalog) => post('createCatalog', { body: { catalog } }),
   getCatalog: (catalogName) => get('getCatalog', { params: { catalogName } }),
   updateCatalog: (catalogName, body) => put('updateCatalog', { params: { catalogName }, body }),
+  setCredentialState: (catalogName, body) => put('setCredentialState', { params: { catalogName }, body }),
   deleteCatalog: (catalogName) => del('deleteCatalog', { params: { catalogName } }),
   // 存储页的两个聚合端点（服务端扩展，非官方规格）。
   // 汇总：KPI / 按库 / Top 10 / 直方图服务端一次算完；`query.onlyPaimon` 过滤 format 类表。
