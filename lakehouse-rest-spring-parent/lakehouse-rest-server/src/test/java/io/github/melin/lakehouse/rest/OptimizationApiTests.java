@@ -657,6 +657,23 @@ class OptimizationApiTests {
         assertEquals("FAILED", canceled.get("items").get(0).get("status").asString());
         json(400, "POST", M + "/jobs/" + pendingId + "/cancel", null);
 
+        // 运行中取消后，执行器晚到的成功报告不能重新打开明细。
+        String active = json(201, "POST", runPath(DB, TABLE), "{\"actions\":[\"compact\"]}").get("id").asString();
+        dispatcher.submitPending();
+        JsonNode before = job(active);
+        assertEquals(Job.RUNNING.name(), before.get("status").asString());
+        String path = M + "/jobs/" + active;
+        String item = path + "/items/" + before.get("items").get(0).get("id").asString();
+        String success = "{\"status\":\"SUCCESS\",\"metrics\":{\"files-after\":\"1\"}}";
+        json(403, "POST", item, success, "wrong-token");
+        assertEquals(before.get("items"), job(active).get("items"));
+        json(200, "POST", path + "/cancel", null);
+        assertTrue(StubSubmitter.INSTANCE.cancelled.contains("stub-" + active));
+        json(400, "POST", item, success, before.get("callbackToken").asString());
+        JsonNode stopped = job(active);
+        assertEquals(Job.CANCELED.name(), stopped.get("status").asString());
+        assertEquals("FAILED", stopped.get("items").get(0).get("status").asString());
+
         // 超时：把截止时间挪到过去，跟踪节拍应判失败并清理执行侧资源
         JsonNode runningJob = json(201, "POST", runPath(DB, TABLE), "{\"actions\":[\"compact\"]}");
         String runningId = runningJob.get("id").asString();

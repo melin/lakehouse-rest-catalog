@@ -1384,9 +1384,7 @@ FRS-0126 通过
 
 ## FRS-0130
 
-**其余模块 · 缺验收证据**　已有自建、EKS 与 AKS 的配置校验和分阶段探活路径。
-
-补三类真实集群的认证与探活失败显示。依据见[ExecutionClusterProbeService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/exec/ExecutionClusterProbeService.java)、[ExecutionClusterApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ExecutionClusterApiTests.java)。
+**P1 · 缺验收证据**　已完成配置与探活回归，仍需自建、EKS、AKS 三类真实环境。 [第六批记录](p1-maintenance-acceptance.md#frs-0130)。
 
 [execution-cluster · 集群类型与探活](../../openspec/specs/execution-cluster/spec.md#requirement-集群类型与探活) · [原始范围](../../docs/catalog-execution-cluster-design.md) · 自建 Kubernetes、EKS、AKS 分别核对认证、探活及失败反馈。
 
@@ -1408,15 +1406,15 @@ FRS-0131 通过
 
 ## FRS-0132
 
-**其余模块 · 缺验收证据**　两套维护过程有参数与调用顺序证据。
-
-补实际运行前后的文件、快照与孤儿清理统计。依据见[PaimonProcedures](../../lakehouse-rest-optimizer/src/main/java/io/github/melin/lakehouse/rest/optimizer/PaimonProcedures.java)、[IcebergProcedures](../../lakehouse-rest-optimizer/src/main/java/io/github/melin/lakehouse/rest/optimizer/IcebergProcedures.java)、[TableOptimizerJob](../../lakehouse-rest-optimizer/src/main/java/io/github/melin/lakehouse/rest/optimizer/TableOptimizerJob.java)。
+**P1 · 通过**　[第六批验收记录](p1-maintenance-acceptance.md#frs-0132)。
 
 [table-optimization · 维护动作与格式适配](../../openspec/specs/table-optimization/spec.md#requirement-维护动作与格式适配) · [原始范围](../../docs/table-optimization.md) · 分别验证 Paimon、Iceberg 小文件合并、快照过期和孤儿清理。
 
 - 实现与配置 · [TableOptimizerJob.java](../../lakehouse-rest-optimizer/src/main/java/io/github/melin/lakehouse/rest/optimizer/TableOptimizerJob.java)
 - 场景验收 FRS-0132 · 为 Paimon 和 Iceberg 同时指定合并、过期和孤儿清理 · 通过 · 按格式生成参数及固定执行顺序。[IcebergProceduresTests.java](../../lakehouse-rest-optimizer/src/test/java/io/github/melin/lakehouse/rest/optimizer/IcebergProceduresTests.java) `compactBinpackSendsByteTargetAndThreshold`、`expireAndOrphanUseUtcTimestamps`、`actionOrderIsFixedRegardlessOfInput` [PaimonProceduresTests.java](../../lakehouse-rest-optimizer/src/test/java/io/github/melin/lakehouse/rest/optimizer/PaimonProceduresTests.java) `compactBinpackOnlySendsThresholds`、`expireExpressesRetentionAsDurationOption`、`orphanDryRunIsBooleanLiteral`、`actionsRunInFixedOrder`
-- 场景验收 FRS-0132 · 实际执行后对比文件数、快照保留和孤儿清理结果 · 待验收 · 各维护动作仅改变适用的文件和快照。
+- 场景验收 FRS-0132 · 实际执行后对比文件数、快照保留和孤儿清理结果 · 通过 · 本地实表各合并 4→1，保留 4 个既有快照并新增 1 个，各清理 1 个测试孤儿文件，主表行集及对照表不变。
+
+FRS-0132 通过
 
 ## FRS-0133
 
@@ -1429,9 +1427,7 @@ FRS-0133 通过
 
 ## FRS-0134
 
-**其余模块 · 缺验收证据**　任务状态、过期回报及提交对象有测试。
-
-补集群中取消、回调授权及最终页面状态。依据见[OptimizationJobService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/OptimizationJobService.java)、[OptimizerJob](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/submit/OptimizerJob.java)、[OptimizationJobsView.vue](../../lakehouse-rest-console/src/views/OptimizationJobsView.vue)。
+**P1 · 缺验收证据**　本地 Spark 独立执行进程与服务端回调分开验收，尚缺同一批次的真实集群、控制台联合记录。 [第六批记录](p1-maintenance-acceptance.md#frs-0134)。
 
 [table-optimization · 优化任务执行](../../openspec/specs/table-optimization/spec.md#requirement-优化任务执行) · [原始范围](../../docs/table-optimization.md) · 核对 Spark 任务提交、回调授权、超时、取消及控制台详情。
 
@@ -1441,15 +1437,15 @@ FRS-0133 通过
 
 ## FRS-0135
 
-**其余模块 · 缺验收证据**　存在 Lance 专用过程及执行路径，已有不支持动作的断言。
-
-补实表维护前后的碎片和清理版本统计。依据见[LanceProcedures](../../lakehouse-rest-optimizer/src/main/java/io/github/melin/lakehouse/rest/optimizer/LanceProcedures.java)、[TableOptimizerJob](../../lakehouse-rest-optimizer/src/main/java/io/github/melin/lakehouse/rest/optimizer/TableOptimizerJob.java)。
+**P1 · 通过**　[第六批验收记录](p1-maintenance-acceptance.md#frs-0135)。
 
 [table-optimization · Lance 维护](../../openspec/specs/table-optimization/spec.md#requirement-lance-维护) · [原始范围](../../docs/lance-table-optimization-design.md) · 核对 OPTIMIZE、VACUUM 参数和前后统计，拒绝不适用的操作。
 
 - 实现与配置 · [LanceOptimizationOptions.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/support/LanceOptimizationOptions.java)
 - 场景验收 FRS-0135 · 选择 Lance 维护动作 · 通过 · 按 Lance 参数先合并再清理，拒绝孤儿文件动作。[LanceProceduresTests.java](../../lakehouse-rest-optimizer/src/test/java/io/github/melin/lakehouse/rest/optimizer/LanceProceduresTests.java) `compactRendersEveryOptionButBatchSize`、`vacuumPinsBothSafetyConstants`、`actionsRunCompactionBeforeExpire`、`orphanIsRejectedOnLance` [OptimizationApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/OptimizationApiTests.java) `lanceUsesItsOwnKeysAndRefusesOrphan`、`lanceSubmissionCarriesItsOwnFormat` [optimization.test.mjs](../../lakehouse-rest-console/tools/optimization-tests/optimization.test.mjs)（Node 单测）
-- 场景验收 FRS-0135 · 实表执行 OPTIMIZE 和 VACUUM 并对照前后统计 · 待验收 · 统计与维护前后数据集的实际变化一致。
+- 场景验收 FRS-0135 · 实表执行 OPTIMIZE 和 VACUUM 并对照前后统计 · 通过 · OPTIMIZE 将 4 个分片合为 1 个，VACUUM 在 72 小时窗口内删除 0 个旧版本，回读数据与指标相符。
+
+FRS-0135 通过
 
 ## FRS-0136
 
@@ -1546,15 +1542,15 @@ FRS-0161 通过
 
 ## FRS-0162
 
-**其余模块 · 缺验收证据**　分发描述包含脚本及配置，上轮 test 阶段未生产分发包。
-
-补 JDK 17 release 包结构、启动与控制台入口。依据见[release.xml](../../lakehouse-rest-spring-parent/lakehouse-rest-server/assembly/release.xml)、[server.sh](../../lakehouse-rest-spring-parent/lakehouse-rest-server/assembly/bin/server.sh)。
+**P1 · 通过**　[第六批验收记录](p1-maintenance-acceptance.md#frs-0162)。
 
 [operations · JDK 17 与分发包](../../openspec/specs/operations/spec.md#requirement-jdk-17-与分发包) · [原始范围](../../README.md) · 构建服务、控制台和 Maven release 包，核对配置、脚本与启动入口。
 
 - 实现与配置 · [release.xml](../../lakehouse-rest-spring-parent/lakehouse-rest-server/assembly/release.xml)、[server.sh](../../lakehouse-rest-spring-parent/lakehouse-rest-server/assembly/bin/server.sh)
 - 边界 · 本轮仅执行 test 阶段，需运行 mvn -Prelease -DskipTests package，解包并启动检查。
-- 场景验收 FRS-0162 · 使用 JDK 17 激活 release profile 构建分发包 · 待验收 · 包内提供启动脚本、配置与服务运行依赖，服务可加载控制台。
+- 场景验收 FRS-0162 · 使用 JDK 17 激活 release profile 构建分发包 · 通过 · JDK 17.0.13 release 包解压后通过脚本启动 H2，控制台、静态资源及元数据可读，Java 25 启动被拒绝。
+
+FRS-0162 通过
 
 ## FRS-0163
 
@@ -1582,9 +1578,7 @@ FRS-0164 通过
 
 ## FRS-0165
 
-**其余模块 · 缺验收证据**　当前交付方式为手动双架构发布，旧自动发布结果不适用。
-
-补手动发布后同一标签的两平台清单与摘要。依据见[build-image.sh](../../scripts/build-image.sh)。
+**P1 · 缺验收证据**　仅核对本地构建，未向 ACR 推送本批镜像。 [第六批记录](p1-maintenance-acceptance.md#frs-0165)。
 
 [operations · 双架构镜像发布](../../openspec/specs/operations/spec.md#requirement-双架构镜像发布) · [原始范围](../../README.md) · 手动发布镜像并回读 amd64、arm64 平台和清单摘要。
 
@@ -1594,9 +1588,7 @@ FRS-0164 通过
 
 ## FRS-0166
 
-**其余模块 · 缺验收证据**　清单独立声明仓库卷并保留挂载路径，已有静态检查。
-
-补迁移前核对、跨节点读写及卸载保留的环境记录。依据见[warehouse-pvc.yaml](../../deploy/kubernetes/warehouse-pvc.yaml)、[lakehouse-rest.yaml](../../deploy/kubernetes/lakehouse-rest.yaml)。
+**P1 · 缺验收证据**　只读确认现有 longhorn RWX 卷 Bound，未进行迁移、跨节点写入或卸载。 [第六批记录](p1-maintenance-acceptance.md#frs-0166)。
 
 [deployment · 共享仓库持久化](../../openspec/specs/deployment/spec.md#requirement-共享仓库持久化) · [原始范围](../../deploy/kubernetes/README.md) · 核对 Longhorn RWX PVC、原仓库路径、跨节点读写、卸载保留及迁移前检查。
 
@@ -1606,9 +1598,7 @@ FRS-0164 通过
 
 ## FRS-0167
 
-**其余模块 · 缺验收证据**　滚动配置为 maxSurge 1、maxUnavailable 0，探针端口有静态证据。
-
-补新旧副本时间线及开启认证后的实际入口响应。依据见[lakehouse-rest.yaml](../../deploy/kubernetes/lakehouse-rest.yaml)。
+**P1 · 缺验收证据**　只读确认现有工作负载使用 RollingUpdate，未触发升级。 [第六批记录](p1-maintenance-acceptance.md#frs-0167)。
 
 [deployment · 滚动升级与服务探针](../../openspec/specs/deployment/spec.md#requirement-滚动升级与服务探针) · [原始范围](../../deploy/kubernetes/README.md) · 验证新 Pod 就绪后旧 Pod 退出，鉴权开启时 NodePort 和控制台可用。
 

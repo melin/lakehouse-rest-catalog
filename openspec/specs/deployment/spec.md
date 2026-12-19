@@ -36,6 +36,7 @@ Kubernetes部署的适用范围包括共享仓库持久化、滚动升级与服�
 
 ## 依据
 
+- [第六批维护与交付环境验收](../../../docs/frs/p1-maintenance-acceptance.md#frs-0166)
 - [verify-k8s-manifests.py](../../../scripts/verify-k8s-manifests.py)
 - [warehouse-pvc.yaml](../../../deploy/kubernetes/warehouse-pvc.yaml)
 - [lakehouse-rest.yaml](../../../deploy/kubernetes/lakehouse-rest.yaml)

@@ -64,6 +64,7 @@
 
 ## 依据
 
+- [第六批维护与交付环境验收](../../../docs/frs/p1-maintenance-acceptance.md#frs-0130)
 - [技术文档](../../../docs/catalog-execution-cluster-design.md)
 - 实现 · [ExecutionClusterService](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/exec/ExecutionClusterService.java)、[ExecutionClusterController](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/ExecutionClusterController.java)
 - 回归 · [ExecutionClusterApiTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ExecutionClusterApiTests.java)

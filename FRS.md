@@ -132,10 +132,10 @@
 | FRS-0126 | data-quality | [巡检派发与控制台](openspec/specs/data-quality/spec.md#requirement-巡检派发与控制台) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0126) |
 | FRS-0130 | execution-cluster | [集群类型与探活](openspec/specs/execution-cluster/spec.md#requirement-集群类型与探活) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0130) |
 | FRS-0131 | execution-cluster | [扫描策略与参数控制](openspec/specs/execution-cluster/spec.md#requirement-扫描策略与参数控制) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0131) |
-| FRS-0132 | table-optimization | [维护动作与格式适配](openspec/specs/table-optimization/spec.md#requirement-维护动作与格式适配) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0132) |
+| FRS-0132 | table-optimization | [维护动作与格式适配](openspec/specs/table-optimization/spec.md#requirement-维护动作与格式适配) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0132) |
 | FRS-0133 | table-optimization | [手动与定时批次](openspec/specs/table-optimization/spec.md#requirement-手动与定时批次) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0133) |
 | FRS-0134 | table-optimization | [优化任务执行](openspec/specs/table-optimization/spec.md#requirement-优化任务执行) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0134) |
-| FRS-0135 | table-optimization | [Lance 维护](openspec/specs/table-optimization/spec.md#requirement-lance-维护) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0135) |
+| FRS-0135 | table-optimization | [Lance 维护](openspec/specs/table-optimization/spec.md#requirement-lance-维护) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0135) |
 | FRS-0136 | coordination | [多实例调度](openspec/specs/coordination/spec.md#requirement-多实例调度) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0136) |
 | FRS-0137 | coordination | [租约与失效接管](openspec/specs/coordination/spec.md#requirement-租约与失效接管) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0137) |
 | FRS-0138 | coordination | [外部副作用幂等](openspec/specs/coordination/spec.md#requirement-外部副作用幂等) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0138) |
@@ -144,7 +144,7 @@
 | FRS-0141 | audit | [增量读取和分页](openspec/specs/audit/spec.md#requirement-增量读取和分页) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0141) |
 | FRS-0160 | persistence | [实体映射与唯一性](openspec/specs/persistence/spec.md#requirement-实体映射与唯一性) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0160) |
 | FRS-0161 | engineering | [模块与架构约束](openspec/specs/engineering/spec.md#requirement-模块与架构约束) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0161) |
-| FRS-0162 | operations | [JDK 17 与分发包](openspec/specs/operations/spec.md#requirement-jdk-17-与分发包) | 待验收 | 0/1 | [核对](docs/frs/acceptance.md#frs-0162) |
+| FRS-0162 | operations | [JDK 17 与分发包](openspec/specs/operations/spec.md#requirement-jdk-17-与分发包) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0162) |
 | FRS-0163 | operations | [数据库初始化与升级](openspec/specs/operations/spec.md#requirement-数据库初始化与升级) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0163) |
 | FRS-0164 | operations | [生产配置与运行保护](openspec/specs/operations/spec.md#requirement-生产配置与运行保护) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0164) |
 | FRS-0165 | operations | [双架构镜像发布](openspec/specs/operations/spec.md#requirement-双架构镜像发布) | 待验收 | 0/1 | [核对](docs/frs/acceptance.md#frs-0165) |
@@ -231,12 +231,11 @@
 
 ### 其余模块（62 条）
 
-[P1 复核与开发验收计划](docs/frs/p1-review-plan.md)初始有 61 条待验收需求、67 个开放场景。[第一批目录协议验收](docs/frs/p1-catalog-acceptance.md)通过 13 条，含原已通过的 FRS-0020。[第二批存量库与多实例验收](docs/frs/p1-coordination-acceptance.md)通过 7 条。[第三批实表读写与血缘验收](docs/frs/p1-warehouse-acceptance.md)通过 13 条、15 个场景。[第四批数据质量与写入恢复验收](docs/frs/p1-quality-acceptance.md)通过 9 条、13 个场景。[第五批扫描、预览与控制台验收](docs/frs/p1-scan-console-acceptance.md)通过 11 条、11 个场景。P1 累计通过 54/62，剩余 8 条、8 个开放场景。
+[P1 复核与开发验收计划](docs/frs/p1-review-plan.md)初始有 61 条待验收需求、67 个开放场景。[第一批目录协议验收](docs/frs/p1-catalog-acceptance.md)通过 13 条，含原已通过的 FRS-0020。[第二批存量库与多实例验收](docs/frs/p1-coordination-acceptance.md)通过 7 条。[第三批实表读写与血缘验收](docs/frs/p1-warehouse-acceptance.md)通过 13 条、15 个场景。[第四批数据质量与写入恢复验收](docs/frs/p1-quality-acceptance.md)通过 9 条、13 个场景。[第五批扫描、预览与控制台验收](docs/frs/p1-scan-console-acceptance.md)通过 11 条、11 个场景。[第六批维护与交付环境验收](docs/frs/p1-maintenance-acceptance.md)通过 3 条，集群联调与外部发布仍待验收。P1 累计通过 57/62，剩余 5 条、5 个开放场景。
 
-**缺验收证据（8）**
+**缺验收证据（5）**
 
-- [FRS-0130 集群类型与探活](docs/frs/acceptance.md#frs-0130)、[FRS-0132 维护动作与格式适配](docs/frs/acceptance.md#frs-0132)、[FRS-0134 优化任务执行](docs/frs/acceptance.md#frs-0134)、[FRS-0135 Lance 维护](docs/frs/acceptance.md#frs-0135)、[FRS-0162 JDK 17 与分发包](docs/frs/acceptance.md#frs-0162)
-- [FRS-0165 双架构镜像发布](docs/frs/acceptance.md#frs-0165)、[FRS-0166 共享仓库持久化](docs/frs/acceptance.md#frs-0166)、[FRS-0167 滚动升级与服务探针](docs/frs/acceptance.md#frs-0167)
+- [FRS-0130 集群类型与探活](docs/frs/acceptance.md#frs-0130)、[FRS-0134 优化任务执行](docs/frs/acceptance.md#frs-0134)、[FRS-0165 双架构镜像发布](docs/frs/acceptance.md#frs-0165)、[FRS-0166 共享仓库持久化](docs/frs/acceptance.md#frs-0166)、[FRS-0167 滚动升级与服务探针](docs/frs/acceptance.md#frs-0167)
 
 **已有证据通过（1）**
 

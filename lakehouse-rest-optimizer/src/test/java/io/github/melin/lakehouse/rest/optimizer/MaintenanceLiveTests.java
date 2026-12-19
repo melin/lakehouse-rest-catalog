@@ -1,0 +1,241 @@
+package io.github.melin.lakehouse.rest.optimizer;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
+import io.github.melin.lakehouse.rest.optimizer.SparkSessions.Format;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.StreamSupport;
+import org.apache.spark.scheduler.SparkListener;
+import org.apache.spark.scheduler.SparkListenerJobStart;
+import org.apache.spark.sql.Row;
+import org.apache.spark.sql.SparkSession;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.api.io.TempDir;
+
+/** 只对本机独立 H2 服务的临时仓库执行维护，调度端用回环 HTTP 接收执行器报告。 */
+@EnabledIfSystemProperty(named = "maintenance.port", matches = "[0-9]+")
+class MaintenanceLiveTests {
+    private final ObjectMapper json = new ObjectMapper();
+    private final String base = "http://127.0.0.1:" + System.getProperty("maintenance.port");
+    private final String catalog = "opt" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+    private final String target = catalog + ".shop.orders";
+    private final String control = catalog + ".shop.control";
+    @TempDir Path root;
+
+    @Test void paimon() throws Exception { verify(Format.PAIMON); }
+    @Test void iceberg() throws Exception { verify(Format.ICEBERG); }
+    @Test void lance() throws Exception { verify(Format.LANCE); }
+
+    private SparkSession open(Format format) {
+        return SparkSessions.open("maintenance-live", catalog, format, base, "root");
+    }
+
+    @Test void cancelRewrite() throws Exception { verify(Format.ICEBERG, true); }
+
+    private void verify(Format format) throws Exception {
+        verify(format, false);
+    }
+
+    private void verify(Format format, boolean cancel) throws Exception {
+        boolean lance = format == Format.LANCE;
+        var request = HttpRequest.newBuilder(URI.create(base + "/api/management/v1/catalogs"))
+                .header("Authorization", "Bearer root").header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("""
+                        {"catalog":{"type":"INTERNAL","name":"%s","catalogFormat":"%s","properties":{},
+                        "storageConfigInfo":{"storageType":"FILE","allowedLocations":["%s"]}}}
+                        """.formatted(catalog, format, root.toUri()))).build();
+        var response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+        assertEquals(201, response.statusCode(), response.body());
+        SparkSession spark = open(format);
+        try {
+            spark.sql("CREATE NAMESPACE " + catalog + ".shop").collect();
+            for (String table : List.of(target, control)) {
+                spark.sql("CREATE TABLE " + table + " (id BIGINT)" + (lance ? "" : " USING " + format)).collect();
+            }
+            spark.sql("INSERT INTO " + control + " VALUES (99)").collect();
+            for (int i = 1; i <= 4; i++) {
+                spark.sql("INSERT INTO " + target + " VALUES (" + i + ")").collect();
+            }
+            var expected = List.of(1L, 2L, 3L, 4L);
+            assertEquals(expected, ids(spark, target));
+            var untouched = listing("control");
+            var snapshots = versions(spark, format);
+            long before = files(spark, format);
+            Path orphan = null;
+            if (!lance) {
+                // 仅给这张新表注入一个超出保留窗口的未引用文件。
+                try (var paths = Files.walk(root)) {
+                    var data = paths.filter(p -> p.toString().contains("/orders/"))
+                            .filter(p -> p.toString().endsWith(".parquet") || p.toString().endsWith(".orc"))
+                            .findFirst().orElseThrow();
+                    orphan = Files.writeString(data.resolveSibling("data-" + UUID.randomUUID() + "-0.parquet"), "unused");
+                    Files.setLastModifiedTime(orphan, FileTime.from(Instant.now().minusSeconds(7 * 86400L)));
+                }
+            }
+            if (cancel) {
+                // 只在这次重写的 Spark 作业真正开始后取消，避免把尚未提交当成已中止。
+                var context = spark.sparkContext();
+                context.addSparkListener(new SparkListener() {
+                    @Override
+                    public void onJobStart(SparkListenerJobStart start) {
+                        context.cancelJob(start.jobId(), "maintenance-test-cancel");
+                    }
+                });
+                var failed = runBatch(format, true);
+                assertEquals("FAILED", failed.path("status").asText());
+                assertTrue(failed.path("errorMessage").asText().contains("cancel"), failed.toString());
+                spark = open(format);
+                assertEquals(expected, ids(spark, target));
+                assertEquals(snapshots, versions(spark, format));
+                assertEquals(before, files(spark, format));
+                assertTrue(Files.exists(orphan));
+                assertEquals(untouched, listing("control"));
+                return;
+            }
+            var report = runBatch(format, false);
+            System.out.println("MAINTENANCE " + format + " " + report);
+            assertEquals("SUCCESS", report.path("status").asText(), report.toString());
+            assertEquals(7, report.path("fence").asInt());
+            spark = open(format);
+            var retained = versions(spark, format);
+            long after = files(spark, format);
+            System.out.printf("RESULT %s files=%d->%d versions=%s->%s%n", format, before, after, snapshots, retained);
+            assertEquals(expected, ids(spark, target));
+            assertEquals(List.of(99L), ids(spark, control));
+            assertEquals(untouched, listing("control"));
+            assertTrue(retained.containsAll(snapshots));
+            assertTrue(retained.size() > snapshots.size());
+            assertTrue(after > 0 && after < before);
+            var metrics = report.path("metrics");
+            if (orphan != null) {
+                assertFalse(Files.exists(orphan));
+                assertEquals("1", metrics.path("orphan.deleted-files").asText());
+            }
+            if (format == Format.PAIMON) {
+                assertEquals(before, metrics.path("compact.files-before").asLong());
+                assertEquals(after, metrics.path("compact.files-after").asLong());
+                assertEquals("0", metrics.path("expire.deleted-snapshots").asText());
+            } else if (format == Format.ICEBERG) {
+                assertEquals(before - after, metrics.path("compact.rewritten-files").asLong()
+                        - metrics.path("compact.added-files").asLong());
+                assertEquals("0", metrics.path("expire.deleted-data-files").asText());
+            }
+            if (lance) {
+                assertEquals(before - after, metrics.path("compact.files-removed").asLong()
+                        - metrics.path("compact.files-added").asLong());
+                assertEquals(before - after, metrics.path("compact.fragments-removed").asLong()
+                        - metrics.path("compact.fragments-added").asLong());
+                assertEquals("0", metrics.path("expire.old-versions").asText());
+            }
+        } finally {
+            spark.stop();
+        }
+    }
+
+    private List<Long> ids(SparkSession spark, String table) {
+        return spark.sql("SELECT id FROM " + table + " ORDER BY id").collectAsList().stream()
+                .map(r -> r.getLong(0)).toList();
+    }
+
+    private List<String> listing(String name) throws Exception {
+        try (var paths = Files.walk(root)) {
+            var result = paths.filter(Files::isRegularFile).map(Path::toString)
+                    .filter(p -> p.contains("/" + name + "/") || p.contains("/" + name + ".lance/")).sorted().toList();
+            assertFalse(result.isEmpty());
+            return result;
+        }
+    }
+
+    private JsonNode icebergSnapshots() throws Exception {
+        var request = HttpRequest.newBuilder(URI.create(base + "/v1/" + catalog + "/namespaces/shop/tables/orders"))
+                .header("Authorization", "Bearer root").build();
+        var response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, response.statusCode());
+        return json.readTree(response.body()).at("/metadata/snapshots");
+    }
+
+    private List<String> versions(SparkSession spark, Format format) throws Exception {
+        if (format == Format.LANCE) return listing("orders").stream().filter(p -> p.endsWith(".manifest"))
+                .map(p -> Path.of(p).getFileName().toString()).toList();
+        if (format == Format.ICEBERG) return StreamSupport.stream(icebergSnapshots().spliterator(), false)
+                .map(snapshot -> snapshot.get("snapshot-id").asText()).toList();
+        String table = catalog + ".shop.`orders$snapshots`";
+        return spark.sql("SELECT snapshot_id FROM " + table + " ORDER BY snapshot_id").collectAsList().stream()
+                .map(Row::toString).toList();
+    }
+
+    private long files(SparkSession spark, Format format) throws Exception {
+        if (format == Format.LANCE) {
+            var request = HttpRequest.newBuilder(URI.create(base + "/lance/v1/table/" + catalog
+                    + "$shop$orders/describe?load_detailed_metadata=true"))
+                    .header("Authorization", "Bearer root").header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
+            var body = json.readTree(HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString()).body());
+            assertTrue(body.at("/stats/num_fragments").isNumber());
+            return body.at("/stats/num_fragments").asLong();
+        }
+        if (format == Format.ICEBERG) {
+            var snapshots = icebergSnapshots();
+            return snapshots.get(snapshots.size() - 1).at("/summary/total-data-files").asLong(-1);
+        }
+        String table = catalog + ".shop.`orders$files`";
+        return spark.sql("SELECT * FROM " + table).count();
+    }
+
+    private JsonNode runBatch(Format format, boolean cancel) throws Exception {
+        boolean lance = format == Format.LANCE;
+        var compact = lance ? Map.of("target-rows-per-fragment", "1048576", "max-rows-per-group", "1024",
+                "materialize-deletions", "true", "materialize-deletions-threshold", "0.1", "defer-index-remap", "false")
+                : Map.of("min-input-files", "2", "target-file-size-mb", "64", "max-concurrent-file-group-rewrites", "1");
+        var expire = Map.of("retention-hours", "72", format == Format.PAIMON ? "retain-min" : "retain-last", "2");
+        var options = lance ? Map.of("compact", compact, "expire", Map.of("retention-hours", "72"))
+                : Map.of("compact", compact, "expire", expire, "orphan", Map.of("older-than-hours", "96", "dry-run", "false"));
+        var actions = lance ? List.of("compact", "expire") : List.of("compact", "expire", "orphan");
+        var table = new OptimizationApiClient.Table("item", target, "PENDING", options);
+        var plan = new OptimizationApiClient.Plan("job", catalog, format.name(), "MANUAL", actions, List.of(table), 7);
+        var result = new AtomicReference<JsonNode>();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/optimization/jobs/job", exchange -> {
+            try (exchange) {
+                if (!"test".equals(exchange.getRequestHeaders().getFirst("X-Optimization-Token"))) {
+                    exchange.sendResponseHeaders(403, -1);
+                    return;
+                }
+                if (exchange.getRequestMethod().equals("GET")) {
+                    byte[] bytes = json.writeValueAsBytes(plan);
+                    exchange.sendResponseHeaders(200, bytes.length);
+                    exchange.getResponseBody().write(bytes);
+                } else {
+                    result.set(json.readTree(exchange.getRequestBody()));
+                    exchange.sendResponseHeaders(204, -1);
+                }
+            }
+        });
+        server.start();
+        try {
+            int code = TableOptimizerJob.run(OptimizerOptions.parse(new String[]{"--job-id", "job", "--management-url",
+                    "http://127.0.0.1:" + server.getAddress().getPort(), "--token", "test",
+                    "--catalog-url", base, "--catalog-token", "root"}));
+            assertEquals(cancel ? 1 : 0, code, () -> String.valueOf(result.get()));
+            return result.get();
+        } finally {
+            server.stop(0);
+        }
+    }
+}

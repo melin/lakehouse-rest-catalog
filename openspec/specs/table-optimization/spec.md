@@ -96,6 +96,7 @@
 
 ## 依据
 
+- [第六批维护与交付环境验收](../../../docs/frs/p1-maintenance-acceptance.md#frs-0132)
 - [技术文档](../../../docs/table-optimization.md)
 - 实现 · [TableOptimizationService](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/TableOptimizationService.java)、[OptimizationJobService](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/OptimizationJobService.java)
 - 回归 · [OptimizationApiTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/OptimizationApiTests.java)、[OptimizationAuthorizationTests](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/OptimizationAuthorizationTests.java)

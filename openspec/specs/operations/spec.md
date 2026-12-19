@@ -68,6 +68,7 @@
 
 ## 依据
 
+- [第六批维护与交付环境验收](../../../docs/frs/p1-maintenance-acceptance.md#frs-0162)
 - [release.xml](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/assembly/release.xml)
 - [server.sh](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/assembly/bin/server.sh)
 - [FlywayBaselineTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/FlywayBaselineTests.java)
