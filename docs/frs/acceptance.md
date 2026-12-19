@@ -1704,3 +1704,12 @@ FRS-0169 通过
 - 场景验收 FRS-0170 · 逐协议对照错误码、未实现操作及 Paimon 和管理端点覆盖 · 通过 · 按方法和路径比对 Paimon 60 项、官方管理 10 项。权限操作 3 项已注册，labels 4 项及 policies 3 项未注册。Iceberg、Lance 使用各自的路由校验和错误响应回归。 `CatalogEndpointAuthorizationTests.paimonAndManagementOperationsMatchPublishedScope`、`ApiDocEndpointTests`
 
 FRS-0170 通过
+
+## FRS-0171
+
+[data-quality · 画像与采样](../../openspec/specs/data-quality/spec.md#requirement-画像与采样) · [第二批复验说明](p2-governance.md) · [原始范围](backlog-review-plan.md#frs-0171)
+
+- 场景验收 FRS-0171 · 固定版本可重复采样 · 通过 · 双版本重分区和空表复验，三格式快照复验见 MultiFormatQualityLiveTests。 [QualityEnhancedTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/QualityEnhancedTests.scala) `pinnedSample`
+- 场景验收 FRS-0171 · 明细单独授权与失效 · 通过 · 核对五分钟过期、未知总体、服务管理员、SELECT、表保护及运行详情。 [QualityScheduleTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/QualityScheduleTests.java) `sampleExpiryAndCoverage、sampleAccessRechecked`
+
+FRS-0171 通过

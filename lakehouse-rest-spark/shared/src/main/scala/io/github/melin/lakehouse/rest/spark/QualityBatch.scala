@@ -20,9 +20,11 @@ object QualityBatch {
   final class Client(base: URI, catalogToken: String) {
     private val http = HttpClient.newHttpClient()
 
-    def request(runId: String, tableId: String, inputRef: String, runToken: String, profile: Boolean = false): JsonNode = {
+    def request(runId: String, tableId: String, inputRef: String, runToken: String, profile: Boolean = false,
+                sampling: Option[JsonNode] = None): JsonNode = {
       val body = json.createObjectNode().put("runId", runId).put("tableId", tableId).put("inputRef", inputRef)
       if (profile) body.put("profile", true)
+      sampling.foreach(plan => body.set[JsonNode]("sampling", plan))
       send("", "POST", body, runToken, 202)
     }
 
@@ -56,8 +58,22 @@ object QualityBatch {
   }
 
   /** 只读巡检报告规则命中，保留目标表与输入数据。 */
-  def profile(input: DataFrame, run: JsonNode): JsonNode =
-    assess(input, run, None, None)
+  def profile(input: DataFrame, run: JsonNode): JsonNode = {
+    val plan = run.path("sampling")
+    if (!plan.isObject) return assess(input, run, None, None)
+    val limit = plan.path("limit").asInt()
+    val seed = plan.path("seed").asLong()
+    require(limit > 0 && limit <= 10000)
+    val population = input.count()
+    val key = to_json(struct(input.columns.toSeq.map(attribute): _*), Map("timeZone" -> "UTC"))
+    val selected = input.orderBy(xxhash64(lit(seed), key), key).limit(limit)
+    val result = assess(selected, run, None, None).asInstanceOf[com.fasterxml.jackson.databind.node.ObjectNode]
+    val size = result.at("/batch/inputRows").asLong()
+    val stats = result.putObject("sample").put("population", population).put("sampled", size)
+      .put("algorithm", "XXHASH64_V1").put("seed", seed)
+    if (population > 0) stats.put("coverage", size.toDouble / population)
+    result
+  }
 
   /** 隔离目标由受信任的作业绑定，控制面规则不能指定任意数据写入位置。 */
   def evaluateWithQuarantine(input: DataFrame, run: JsonNode)
@@ -115,6 +131,12 @@ object QualityBatch {
     val rows = result.putArray("rules")
     try {
       val flags = names.map(attribute)
+      if (append.isEmpty && run.at("/sampling/evidence").asBoolean(false)) {
+        // 仅上报失败规则个数，禁止上报原始字段或行标识。
+        val failures = result.putArray("failures")
+        val total = flags.foldLeft(lit(0))((n, flag) => n + when(!flag, 1).otherwise(0))
+        marked.select(total).limit(20).collect().foreach(row => failures.add(row.getInt(0)))
+      }
       val violations = flags.map(value => !coalesce(value, lit(false)))
       def matches(action: String): Column = actions.zip(violations).collect {
         case (a, violation) if a == action => violation

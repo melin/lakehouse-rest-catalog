@@ -223,10 +223,12 @@ class MultiFormatQualityLiveTests {
     val worker = new QualityProfileWorker.Worker(spark, URI.create(LiveSparkSession.managementUrl),
       LiveSparkSession.token, sys.props("e2e.quality.token"), sys.props("e2e.quality.port").toInt)
     try {
-      def inspect(ref: String): JsonNode = {
+      def inspect(ref: String, sample: Boolean = false): JsonNode = {
         val runId = UUID.randomUUID().toString
         val callback = UUID.randomUUID().toString
-        client.request(runId, tableId, ref, callback, profile = true)
+        val plan = if (sample) Some(new com.fasterxml.jackson.databind.ObjectMapper().readTree(
+          """{"limit":1,"seed":71,"evidence":true}""")) else None
+        client.request(runId, tableId, ref, callback, profile = true, sampling = plan)
         val deadline = System.nanoTime() + Duration.ofSeconds(45).toNanos
         var detail = client.load(runId)
         while (detail.path("status").asText() == "QUEUED" && System.nanoTime() < deadline) {
@@ -247,6 +249,11 @@ class MultiFormatQualityLiveTests {
       assertEquals("SUCCEEDED", original.path("status").asText(), () => original.toString)
       assertEquals(2L, original.at("/result/batch/inputRows").asLong())
       assertEquals(3L, inspect(newer).at("/result/batch/inputRows").asLong())
+      val sampled = inspect(mainRef, sample = true)
+      assertEquals(0.5, sampled.at("/result/sample/coverage").asDouble())
+      assertFalse(sampled.at("/result/failures").isArray)
+      assertEquals(1, rest(base + "/runs/" + sampled.path("runId").asText() + "/samples").size())
+      assertEquals(sampled.get("result"), inspect(mainRef, sample = true).get("result"))
       val invalid = prefix + Long.MaxValue
       assertEquals("ERROR", inspect(invalid).path("status").asText(), "失效版本不得回退到最新数据")
       val path = s"$base/schedules/$tableId"

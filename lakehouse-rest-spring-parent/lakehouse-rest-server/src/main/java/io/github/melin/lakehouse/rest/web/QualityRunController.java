@@ -82,7 +82,43 @@ public class QualityRunController {
         return version == null || version < 1 ? null : prefix(format) + version;
     }
 
-    public record Request(String runId, String tableId, String inputRef, Boolean profile) {
+    public record Sampling(int limit, long seed, boolean evidence) {
+        public Sampling {
+            if (limit < 1 || limit > 10000) throw ApiException.badRequest("Invalid sample size");
+        }
+    }
+
+    private record Frozen(List<QualityRuleController.Rule> rules, Sampling sampling) {}
+    public record Sample(Long population, long sampled, Double coverage, String algorithm, long seed) {}
+    private final QualitySampleEvidence evidence;
+    private final io.github.melin.lakehouse.rest.service.DataPolicyService policies;
+
+    @GetMapping("/{id}/samples")
+    @Transactional(readOnly = true)
+    public List<Integer> samples(@PathVariable String catalog, @PathVariable String id) {
+        authorization.requireServiceAdmin("Read quality sample evidence");
+        var run = runs.findById(id).orElseThrow(QualityRunController::notFound);
+        checkCatalog(catalog, run);
+        requireEvidenceAccess(catalog, rules.requireTable(catalog, run.getTableId(), Access.SELECT));
+        return evidence.read(id).orElseThrow(QualityRunController::notFound);
+    }
+
+    private void requireEvidenceAccess(String catalog, TableEntity table) {
+        if (!authorization.isServiceAdmin(RequestContext.principal())) {
+            throw ApiException.forbidden("Quality sample evidence requires an explicit service administrator");
+        }
+        String db = databases.findById(table.getDatabaseId()).orElseThrow().getName();
+        if (policies.hasActiveProtection(catalog, db, table.getName())) {
+            throw ApiException.forbidden("Protected tables do not expose sample evidence");
+        }
+    }
+
+    public record Request(String runId, String tableId, String inputRef, Boolean profile,
+                          @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                          Sampling sampling) {
+        public Request(String runId, String tableId, String inputRef, Boolean profile) {
+            this(runId, tableId, inputRef, profile, null);
+        }
     }
 
     public enum Execution { SUCCEEDED, ERROR }
@@ -106,11 +142,15 @@ public class QualityRunController {
     }
 
     public record Result(Execution execution, Commit commit, String commitRef, List<RuleResult> rules,
-                         BatchCounts batch, Quarantine quarantine) {
+                         BatchCounts batch, Quarantine quarantine, Sample sample, List<Integer> failures) {
+        public Result(Execution execution, Commit commit, String ref, List<RuleResult> rules,
+                      BatchCounts batch, Quarantine quarantine) {
+            this(execution, commit, ref, rules, batch, quarantine, null, null);
+        }
     }
 
     public record Detail(String runId, String tableId, String inputRef, long evaluatedAt,
-                         String status, String qualityVerdict, List<QualityRuleController.Rule> rules, Result result) {
+                         String status, String qualityVerdict, List<QualityRuleController.Rule> rules, Result result, Sampling sampling) {
     }
 
     /** 由数据库时间确定触发窗口。稳定 ID 同时防止易主和重启后重复创建运行。 */
@@ -143,6 +183,10 @@ public class QualityRunController {
             throw ApiException.badRequest("A fixed input reference and a run token of 32 to 256 characters are required");
         }
         boolean profile = Boolean.TRUE.equals(request.profile());
+        if (request.sampling() != null) {
+            if (!profile) throw ApiException.badRequest("Sampling requires a pinned profile");
+            if (request.sampling().evidence()) requireEvidenceAccess(catalog, table);
+        }
         String format = null;
         if (profile) {
             format = catalogs.findById(table.getCatalogId()).orElseThrow().getCatalogFormat();
@@ -175,7 +219,8 @@ public class QualityRunController {
         run.setCallbackDigest(Digests.sha256Hex(secret));
         run.setEvaluatedAt(clock.millis());
         run.setInputRef(request.inputRef());
-        run.setSnapshotJson(Json.write(snapshot));
+        run.setSnapshotJson(request.sampling() == null ? Json.write(snapshot)
+                : Json.write(new Frozen(snapshot, request.sampling())));
         try {
             Detail detail = view(runs.saveAndFlush(run));
             if (profile) {
@@ -272,8 +317,19 @@ public class QualityRunController {
             throw ApiException.badRequest("A scheduled or manual profile cannot commit data");
         }
         QualityResultChecks.validate(snapshot, result, ordered);
+        Sampling plan = sampling(run);
+        validateSample(plan, result, snapshot.size());
+        if (result.failures() != null && run.getResultJson() == null) {
+            var values = List.copyOf(result.failures());
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    evidence.save(id, values);
+                }
+            });
+        }
         Result canonical = new Result(result.execution(), result.commit(), result.commitRef(), ordered,
-                result.batch(), result.quarantine());
+                result.batch(), result.quarantine(), result.sample(), null);
         String normalized = Json.write(canonical);
         if (run.getResultJson() != null && !run.getResultJson().equals(normalized)) {
             Result previous = Json.read(run.getResultJson(), Result.class);
@@ -342,14 +398,44 @@ public class QualityRunController {
         return new ApiException(404, null, null, "Quality run does not exist");
     }
 
+    static void validateSample(Sampling plan, Result result, int rules) {
+        Sample s = result.sample();
+        if (plan != null && result.commit() != Commit.NOT_APPLICABLE) {
+            throw ApiException.badRequest("Sampling cannot write");
+        }
+        if (plan == null || result.execution() == Execution.ERROR) {
+            if (s != null || result.failures() != null) throw ApiException.badRequest("Unexpected sample");
+            return;
+        }
+        if (s == null || !"XXHASH64_V1".equals(s.algorithm()) || s.seed() != plan.seed()
+                || result.batch() == null || s.sampled() != result.batch().inputRows()
+                || s.sampled() > plan.limit() || (s.population() != null
+                && s.sampled() != Math.min(plan.limit(), s.population()))
+                || !java.util.Objects.equals(s.coverage(), s.population() == null || s.population() == 0
+                        ? null : (double) s.sampled() / s.population())) {
+            throw ApiException.badRequest("Sample does not match frozen plan");
+        }
+        var counts = result.failures();
+        if (counts != null && (!plan.evidence() || counts.size() > Math.min(20, s.sampled())
+                || counts.stream().anyMatch(n -> n == null || n < 0 || n > rules))) {
+            throw ApiException.badRequest("Invalid sample evidence");
+        }
+    }
+
+    private static Sampling sampling(QualityRunEntity run) {
+        return run.getSnapshotJson().stripLeading().startsWith("{")
+                ? Json.read(run.getSnapshotJson(), Frozen.class).sampling() : null;
+    }
+
     private static List<QualityRuleController.Rule> snapshot(QualityRunEntity run) {
+        if (sampling(run) != null) return Json.read(run.getSnapshotJson(), Frozen.class).rules();
         return Arrays.asList(Json.read(run.getSnapshotJson(), QualityRuleController.Rule[].class));
     }
 
     private static Detail view(QualityRunEntity run) {
         Result result = run.getResultJson() == null ? null : Json.read(run.getResultJson(), Result.class);
         return new Detail(run.getId(), run.getTableId(), run.getInputRef(), run.getEvaluatedAt(),
-                result == null ? "QUEUED" : result.execution().name(), verdict(result), snapshot(run), result);
+                result == null ? "QUEUED" : result.execution().name(), verdict(result), snapshot(run), result, sampling(run));
     }
 
     private static String verdict(Result result) {

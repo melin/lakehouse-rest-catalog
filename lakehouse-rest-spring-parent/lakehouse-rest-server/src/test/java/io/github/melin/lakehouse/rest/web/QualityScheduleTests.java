@@ -124,8 +124,60 @@ class QualityScheduleTests {
         }
     }
     @Autowired QualityRunController controller;
+
+
+    @Test void sampleExpiryAndCoverage() {
+        var clock = mock(java.time.Clock.class);
+        var store = new QualitySampleEvidence(clock);
+        store.save("id", List.of(0, 1));
+        when(clock.millis()).thenReturn(299999L, 300000L);
+        assertEquals(List.of(0, 1), store.read("id").orElseThrow());
+        assertTrue(store.read("id").isEmpty());
+        var plan = new Sampling(1, 7, false);
+        var batch = new BatchCounts(1, 0, 0, 0L);
+        var sample = new Sample(null, 1, null, "XXHASH64_V1", 7);
+        QualityRunController.validateSample(plan, new Result(Execution.SUCCEEDED, Commit.NOT_APPLICABLE,
+                null, List.of(), batch, null, sample, null), 0);
+        assertThrows(ApiException.class, () -> QualityRunController.validateSample(plan,
+                new Result(Execution.SUCCEEDED, Commit.NOT_APPLICABLE, null, List.of(), batch, null,
+                        new Sample(null, 1, 1.0, "XXHASH64_V1", 7), null), 0));
+    }
+
+    @Test void sampleAccessRechecked() {
+        var table = new TableEntity();
+        table.setId("sample-id");
+        table.setName("sample");
+        table.setDatabaseId("sample-db");
+        table.setCatalogId(catalogs.findByPrefix("paimon").orElseThrow().getId());
+        var database = new DatabaseEntity();
+        database.setName("src");
+        when(databases.findById("sample-db")).thenReturn(Optional.of(database));
+        when(rules.requireTable("paimon", table.getId(), Access.SELECT)).thenReturn(table);
+        String token = UUID.randomUUID().toString();
+        String id = UUID.randomUUID().toString();
+        RequestContext.setPrincipal("planner1");
+        try {
+            var plan = new Sampling(1, 42, true);
+            controller.request("paimon", new Request(id, table.getId(), "snapshot:1", true, plan), token);
+            var result = new Result(Execution.SUCCEEDED, Commit.NOT_APPLICABLE, null, List.of(),
+                    new BatchCounts(1, 0, 0, 0L), null, new Sample(2L, 1, 0.5, "XXHASH64_V1", 42), List.of(0));
+            assertNull(controller.finish("paimon", id, result, token).result().failures());
+            assertEquals(List.of(0), controller.samples("paimon", id));
+            assertNull(controller.get("paimon", id).result().failures());
+            when(samplePolicies.hasActiveProtection("paimon", "src", "sample")).thenReturn(true, false);
+            assertThrows(ApiException.class, () -> controller.samples("paimon", id));
+            RequestContext.setPrincipal("revoked");
+            assertThrows(ApiException.class, () -> controller.samples("paimon", id));
+            RequestContext.setPrincipal("planner1");
+            when(rules.requireTable("paimon", table.getId(), Access.SELECT)).thenThrow(ApiException.forbidden("revoked"));
+            assertThrows(ApiException.class, () -> controller.samples("paimon", id));
+        } finally {
+            RequestContext.clear();
+        }
+    }
     @Autowired QualityRunRepository runs;
     @MockitoBean QualityProfileDispatch dispatch;
+    @MockitoBean io.github.melin.lakehouse.rest.service.DataPolicyService samplePolicies;
     @MockitoBean QualityRuleController rules;
     @Autowired CatalogRepository catalogs;
     @MockitoBean DatabaseRepository databases;

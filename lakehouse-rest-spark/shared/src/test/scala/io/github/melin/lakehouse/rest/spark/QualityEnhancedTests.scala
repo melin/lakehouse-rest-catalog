@@ -8,6 +8,17 @@ import org.junit.jupiter.api.Test
 class QualityEnhancedTests {
   private val json = new ObjectMapper()
   private lazy val session = SharedTestSession.session.newSession()
+  @Test def pinnedSample(): Unit = {
+    val plan = run("0.5").deepCopy[com.fasterxml.jackson.databind.node.ObjectNode]()
+    plan.putObject("sampling").put("limit", 3).put("seed", 42L).put("evidence", true)
+    val report = QualityBatch.profile(batch, plan)
+    assertEquals(report, QualityBatch.profile(batch.repartition(2), plan))
+    assertEquals(0.5, report.at("/sample/coverage").asDouble())
+    assertEquals(3, report.get("failures").size())
+    assertFalse(report.toString.contains("2026-"))
+    assertTrue(QualityBatch.profile(batch.limit(0), plan).at("/sample/coverage").isMissingNode)
+  }
+
   private def batch = session.sql("""
     SELECT * FROM VALUES
       (1, TIMESTAMP '2026-01-01 00:00:00Z'),

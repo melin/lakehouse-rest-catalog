@@ -160,6 +160,7 @@
 | FRS-0168 | storage | [读写票据隔离](openspec/specs/storage/spec.md#requirement-读写票据隔离) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0168) |
 | FRS-0169 | vending | [云存储兼容矩阵](openspec/specs/vending/spec.md#requirement-云存储兼容矩阵) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0169) |
 | FRS-0170 | operations | [接口文档与兼容检查](openspec/specs/operations/spec.md#requirement-接口文档与兼容检查) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0170) |
+| FRS-0171 | data-quality | [画像与采样](openspec/specs/data-quality/spec.md#requirement-画像与采样) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0171) |
 
 ## 文档补录
 
@@ -189,7 +190,6 @@
 | FRS-0157 | ontology-manager | [健康度分析](docs/unity-ontology-design.md) · 分开统计检索、回传、引用和评价，缺失回传显示未知，跨域去重 · [P3 第4批](docs/frs/backlog-review-plan.md#frs-0157) | 待规划 | 0/0 | — |
 | FRS-0158 | ontology-manager | [反馈与建议工单](docs/unity-ontology-design.md) · 引用需匹配请求，问题去重、指派、修订、验证和关闭可追溯 · [P3 第4批](docs/frs/backlog-review-plan.md#frs-0158) | 待规划 | 0/0 | — |
 | FRS-0159 | ontology-manager | [来源运维与受限分析](docs/unity-ontology-design.md) · 监控同步与授权时效，限制样例、统计下钻与导出 · [P3 第4批](docs/frs/backlog-review-plan.md#frs-0159) | 待规划 | 0/0 | — |
-| FRS-0171 | data-quality | [画像与采样](docs/data-quality-design.md) · 限定采样权限、样本留存、覆盖率和结果可见范围 · [P2 第2批](docs/frs/backlog-review-plan.md#frs-0171) | 待规划 | 0/0 | — |
 | FRS-0172 | job-recovery | [Spark 作业故障诊断](docs/README.md) · 仅索引保留目标，原设计稿缺失，补齐故障观测、归因和人工确认边界后再评审 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0172) | 待规划 | 0/0 | — |
 
 ## 待验收复核
