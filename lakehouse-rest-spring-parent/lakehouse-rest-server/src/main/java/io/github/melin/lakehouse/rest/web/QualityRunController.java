@@ -18,6 +18,9 @@ import io.github.melin.lakehouse.rest.support.QualityRuleContract.Verdict;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import io.github.melin.lakehouse.rest.service.QualityVersionReader;
+import io.github.melin.lakehouse.rest.service.CatalogMetrics;
+import io.github.melin.lakehouse.rest.service.SideEffectOutbox;
+import io.github.melin.lakehouse.rest.service.QualityWebhook;
 import io.github.melin.lakehouse.rest.domain.entity.TableEntity;
 import org.springframework.beans.factory.ObjectProvider;
 import java.time.Clock;
@@ -38,6 +41,9 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/management/v1/catalogs/{catalog}/quality/runs")
 public class QualityRunController {
     private final QualityRuleController rules;
+    private final ObjectProvider<CatalogMetrics> metrics;
+    private final QualityWebhook webhook;
+    private final SideEffectOutbox outbox;
     private final QualityRuleVersionRepository versions;
     private final QualityRunRepository runs;
     private final CatalogRepository catalogs;
@@ -276,8 +282,38 @@ public class QualityRunController {
                 throw ApiException.conflict("Quality run already has a different final result");
             }
         }
+        if (!normalized.equals(run.getResultJson())) {
+            recordOutcome(run, canonical);
+        }
         run.setResultJson(normalized);
         return view(run);
+    }
+
+    private void recordOutcome(QualityRunEntity run, Result result) {
+        var outcome = result.execution() == Execution.ERROR ? CatalogMetrics.Outcome.ERROR
+                : CatalogMetrics.Outcome.valueOf(verdict(result));
+        metrics.ifAvailable(registry -> TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        registry.quality(outcome);
+                    }
+                }));
+        if (!webhook.enabled() || (outcome != CatalogMetrics.Outcome.ERROR && outcome != CatalogMetrics.Outcome.FAIL)) {
+            return;
+        }
+        // 同一表不同运行可能同时结束，先串行化登记。投递始终由提交后的独立节拍完成。
+        if (outcome == CatalogMetrics.Outcome.ERROR) {
+            outbox.enqueueAlert(webhook.alert(run.getCatalogId(), run.getTableId(), null,
+                    "EXECUTION_ERROR", run.getEvaluatedAt()));
+            return;
+        }
+        for (var rule : result.rules()) {
+            if (rule.counts().verdict() == Verdict.FAIL) {
+                outbox.enqueueAlert(webhook.alert(run.getCatalogId(), run.getTableId(), rule.ruleId(),
+                        "RULE_FAILED", run.getEvaluatedAt()));
+            }
+        }
     }
 
     private void checkCatalog(String catalog, QualityRunEntity run) {

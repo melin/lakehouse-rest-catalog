@@ -485,6 +485,34 @@ class PolicyPreviewTests {
     }
 
     @Test
+    void historicalCursorPinsIdentityAndOutput(@TempDir Path dir) throws Exception {
+        var store = partitionedTable(dir);
+        var previews = service(dir);
+        var table = target(dir, "customers_part");
+        table.table().setId("original");
+        var all = new PreviewDtos.PartitionSelectionRequest("all", null, false);
+        long id = store.latestSnapshot().orElseThrow().id();
+        var first = previews.preview(table, new PreviewDtos.PreviewRequest(
+                null, all, List.of("id"), 1, null, id), null);
+        assertTrue(first.hasMore());
+        write(store, GenericRow.of(4, null, null, BinaryString.fromString("CN")));
+        var request = new PreviewDtos.PreviewRequest(null, all, List.of("id"), 10, first.cursor(), id);
+        var rest = previews.preview(table, request, null);
+        assertEquals(id, rest.snapshotId());
+        var ids = new java.util.HashSet<>(first.rows());
+        ids.addAll(rest.rows());
+        assertEquals(java.util.Set.of(List.of(1), List.of(2), List.of(3)), ids);
+        assertThrows(ApiException.class, () -> previews.preview(table,
+                new PreviewDtos.PreviewRequest(null, all, List.of("name"), 10, first.cursor(), id), null));
+        assertThrows(ApiException.class, () -> previews.preview(table,
+                new PreviewDtos.PreviewRequest(null, all, List.of("id"), 10, first.cursor(), id + 1), null));
+        var hidden = new DataPolicyService.PreviewPolicy("hash", 2, Map.of(), Map.of(), List.of("id"), List.of());
+        assertThrows(ApiException.class, () -> previews.preview(table, request, hidden));
+        table.table().setId("replacement");
+        assertThrows(ApiException.class, () -> previews.preview(table, request, null));
+    }
+
+    @Test
     void fileBudgetContinuesWithoutDuplicates(@TempDir Path dir) throws Exception {
         FileStoreTable store = partitionedTable(dir);
         GenericRow[] extra = new GenericRow[10];

@@ -45,6 +45,10 @@
 		镜像里有什么，看这一个 POM 就够了——这正是把可执行物单独成一个模块的价值。
 	-->
 	<dependencies>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
 		<dependency>
 			<groupId>io.github.melin</groupId>
 			<artifactId>lakehouse-rest-core</artifactId>

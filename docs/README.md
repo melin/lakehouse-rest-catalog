@@ -8,6 +8,17 @@
 「要改一处东西，先读哪份」。改代码前的规则与陷阱另有一份
 [`AGENTS.md`](../AGENTS.md) §3（面向「动手改」，本表面向「先理解」）。
 
+## 从哪里开始
+
+| 目标 | 推荐阅读顺序 |
+| --- | --- |
+| 理解服务内部实现 | [架构指南](architecture/README.md) → [系统全景](architecture/overview.md) → [模块依赖](architecture/module-architecture.md) → [元数据模型](architecture/metadata-model.md) |
+| 第一次连接目录 | [接入指南与版本矩阵](integration/README.md) → [本地启动](integration/quick-start.md) → [登记测试目录](integration/rest-api.md) → [Spark](integration/spark.md) 或 [Flink](integration/flink.md) |
+| 接入指定表格式 | [Paimon 主键更新](integration/paimon.md) · [Iceberg 快照](integration/iceberg.md) · [Lance Namespace](integration/lance.md) |
+| 排查数据访问 | [身份认证](architecture/authentication.md) → [资源授权](architecture/authorization.md) → [行列策略](architecture/data-policy.md) → [存储凭据](integration/object-storage.md) |
+| 追溯一次写入 | [质量运行](architecture/data-quality.md) → [运行血缘](architecture/lineage.md) → [事件投递](architecture/event-framework.md) |
+| 部署与维护 | [Kubernetes](integration/kubernetes.md) · [监控告警](integration/monitoring.md) · [多实例恢复](architecture/high-availability.md) · [故障定位](integration/troubleshooting.md) |
+
 ## 现行行为规范
 
 | 模块 | 适用范围 | 技术文档 |

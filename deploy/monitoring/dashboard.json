@@ -1,0 +1,108 @@
+{
+  "title": "Lakehouse Catalog 服务概况",
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "id": 1,
+      "title": "请求速率",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation,result) (rate(lakehouse_http_seconds_count[5m]))"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "请求耗时 P95（秒）",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le,operation) (rate(lakehouse_http_seconds_bucket[5m])))"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "预览结果",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (result) (increase(lakehouse_preview_total[5m]))"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "质量结果",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (result) (increase(lakehouse_quality_total[5m]))"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "凭据缓存查询速率",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (result) (rate(lakehouse_cache_lookups_total[5m]))"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "预览表查询耗时 P95（秒）",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(lakehouse_repository_seconds_bucket[5m])))"
+        }
+      ]
+    }
+  ]
+}

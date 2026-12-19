@@ -1,6 +1,6 @@
 # Lakehouse Catalog 待规划需求复核与开发验收计划
 
-基于 [dbd55cf](https://github.com/melin/lakehouse-rest-catalog/commit/dbd55cfe6b5f683c3b3daf5e62b0d863fc919d40) 复核 [FRS 台账](../../FRS.md) 的 31 项文档补录。以下是建议范围与预期结果。代码链接指向可复用入口或现有限制，设计链接说明目标。所有条目保留待规划和 0/0。
+基于 [dbd55cf](https://github.com/melin/lakehouse-rest-catalog/commit/dbd55cfe6b5f683c3b3daf5e62b0d863fc919d40) 复核 [FRS 台账](../../FRS.md) 的 31 项文档补录。以下是建议范围与预期结果。代码链接指向可复用入口或现有限制，设计链接说明目标。第一批 5 项已进入正式规格，见[复验说明](p2-preview-monitoring.md)。其余 26 项保留待规划和 0/0。
 
 优先补现有读写链路的正确性与可观测性，再用一个业务域验证语义能力。P2、P3、P4 仅表示本计划的建议顺序。三格式指 Paimon、Iceberg、Lance，按各自已有协议能力验证，单一格式通过不能外推。
 

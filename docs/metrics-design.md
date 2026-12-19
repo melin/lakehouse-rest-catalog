@@ -1,6 +1,6 @@
 # 指标（Metrics）设计：Polaris 的 telemetry 能借哪一半
 
-> 状态：**设计稿，未实现**（本文只给方案，不含代码）。  
+> 第一批已实现范围及启用方式见[监控与质量告警](../deploy/monitoring/README.md)。本文其余内容为设计目标。
 > 对标：Apache Polaris 的 telemetry（Micrometer + Prometheus，1.7 的管理端口 8182 `/q/metrics`），  
 > 以及 main 分支里 API / 持久化 / 缓存三层的指标和 Iceberg 用量上报。  
 > 范围：服务端五个模块（core / storage / protocol-paimon / protocol-iceberg / server）。  

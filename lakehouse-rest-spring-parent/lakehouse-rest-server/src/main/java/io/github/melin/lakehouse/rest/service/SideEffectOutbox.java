@@ -2,6 +2,7 @@ package io.github.melin.lakehouse.rest.service;
 
 import io.github.melin.lakehouse.rest.domain.entity.SideEffectOutboxEntity;
 import io.github.melin.lakehouse.rest.domain.repo.SideEffectOutboxRepository;
+import io.github.melin.lakehouse.rest.domain.repo.TableRepository;
 import io.github.melin.lakehouse.rest.event.CatalogEvent;
 import io.github.melin.lakehouse.rest.event.CatalogEventPublisher;
 import io.github.melin.lakehouse.rest.event.CatalogEventType;
@@ -42,6 +43,8 @@ public class SideEffectOutbox {
 
     private final SideEffectOutboxRepository repository;
     private final CatalogEventPublisher events;
+    private final QualityWebhook webhook;
+    private final TableRepository tables;
     /**
      * 时间源：投递节拍按 {@code next_retry_at <= DB now} 捞行，因此这两列必须写 DB 时间。
      * 用 JVM 时钟的话，一台钟慢的实例写下的行会被所有实例「还没到点」地跳过。
@@ -65,11 +68,25 @@ public class SideEffectOutbox {
             log.debug("side effect {} already queued, skip", key);
             return;
         }
+        enqueue(key, SideEffectOutboxEntity.TYPE_EVENT, serialize(event), event.principal());
+    }
+
+    /** 在结果事务中按表串行登记。使用当前读，避免重复读隔离下看到旧快照。 */
+    @Transactional
+    public void enqueueAlert(QualityWebhook.Alert alert) {
+        tables.findLockedById(alert.tableId());
+        String key = alert.key();
+        if (repository.findLockedByIdempotencyKey(key).isEmpty()) {
+            enqueue(key, QualityWebhook.TYPE, Json.write(alert), "quality");
+        }
+    }
+
+    private void enqueue(String key, String type, String payload, String owner) {
         SideEffectOutboxEntity row = new SideEffectOutboxEntity();
         row.setId(UUID.randomUUID().toString());
         row.setIdempotencyKey(key);
-        row.setType(SideEffectOutboxEntity.TYPE_EVENT);
-        row.setPayload(serialize(event));
+        row.setType(type);
+        row.setPayload(payload);
         row.setStatus(SideEffectOutboxEntity.NEW);
         row.setAttempt(0);
         // 取不到库时间时回落 JVM 时钟：这一行最坏是「晚一点被投递」，
@@ -80,9 +97,9 @@ public class SideEffectOutbox {
         row.setFence(null);
         row.setCreatedAt(now);
         row.setUpdatedAt(now);
-        row.setOwner(event.principal());
+        row.setOwner(owner);
         repository.save(row);
-        log.debug("queued side effect {} for {}", key, event.type().wire());
+        log.debug("queued side effect {} for {}", key, type);
     }
 
     /** 把 payload 还原成事件；类型不认识时抛异常（让这条行走向失败而不是静默丢弃）。 */
@@ -109,6 +126,10 @@ public class SideEffectOutbox {
     @Transactional
     public void deliverAndConfirm(SideEffectOutboxEntity row, int attempt, long now) {
         if (repository.markDelivered(row.getId(), attempt, SideEffectOutboxEntity.CONFIRMED, now) != 1) {
+            return;
+        }
+        if (QualityWebhook.TYPE.equals(row.getType())) {
+            webhook.send(row.getIdempotencyKey(), row.getPayload());
             return;
         }
         if (!row.event()) {

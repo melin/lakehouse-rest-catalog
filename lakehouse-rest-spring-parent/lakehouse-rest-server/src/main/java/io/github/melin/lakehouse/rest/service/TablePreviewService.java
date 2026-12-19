@@ -26,6 +26,8 @@ import io.github.melin.lakehouse.rest.support.CatalogFormat;
 import io.github.melin.lakehouse.rest.support.Paging;
 import io.github.melin.lakehouse.rest.support.PolicyExpressionEvaluator;
 import io.github.melin.lakehouse.rest.support.ResourceType;
+import io.github.melin.lakehouse.rest.support.Digests;
+import io.github.melin.lakehouse.rest.support.Json;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -70,6 +72,9 @@ public class TablePreviewService {
 
     /** 同一主体同时进行的预览数上限；超了 429。 */
     private static final int MAX_CONCURRENT_PER_PRINCIPAL = 2;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CatalogMetrics metrics;
 
     private final TableRepository tableRepository;
 
@@ -117,8 +122,16 @@ public class TablePreviewService {
      * 管理 / 控制台端点的分工一致。
      */
     public PreviewTarget resolve(String tableId) {
-        TableEntity table = tableRepository.findById(tableId)
-                .orElseThrow(() -> ApiException.managementNotExist(ResourceType.TABLE, tableId));
+        long start = System.nanoTime();
+        TableEntity table;
+        try {
+            table = tableRepository.findById(tableId)
+                    .orElseThrow(() -> ApiException.managementNotExist(ResourceType.TABLE, tableId));
+        } finally {
+            if (metrics != null) {
+                metrics.previewLookup(start);
+            }
+        }
         CatalogEntity catalog = catalogRepository.findById(table.getCatalogId())
                 .orElseThrow(() -> ApiException.managementNotExist(ResourceType.CATALOG,
                         table.getCatalogId()));
@@ -181,13 +194,28 @@ public class TablePreviewService {
         // 游标优先于请求里的快照：第二页必须读第一页那一个快照，否则会在一份新的
         // 清单上跳过旧的行数（见 PreviewCursorCodec 的类注释）
         PreviewCursorCodec.Cursor cursor = cursors.decode(req.cursor());
+        if (cursor != null && req.snapshotId() != null && !req.snapshotId().equals(cursor.snapshotId())) {
+            throw ApiException.conflict("Snapshot differs from the preview cursor");
+        }
         Long snapshotId = cursor == null ? req.snapshotId() : cursor.snapshotId();
 
+        boolean success = false;
         String key = requireSlot();
         try (PreviewTable table = open(target, snapshotId)) {
-            return readSlice(target, table, req, cursor, policy);
+            if (snapshotId != null && !snapshotId.equals(table.snapshotId())) {
+                throw ApiException.snapshotNotExist(snapshotId);
+            }
+            if (policy != null && table.historicalSchema()) {
+                throw ApiException.conflict("Historical schema cannot be matched to current data policies");
+            }
+            var response = readSlice(target, table, req, cursor, policy);
+            success = true;
+            return response;
         } finally {
             releaseSlot(key);
+            if (metrics != null) {
+                metrics.preview(success);
+            }
         }
     }
 
@@ -280,6 +308,10 @@ public class TablePreviewService {
                     limits.maxFiles(),
                     limits.maxBytes(),
                     startedAt + limits.timeoutMs() * 1_000_000L));
+            if (chunk.timedOut()) {
+                // 采样调用没有续读游标，不能把超时截断当作一次成功的完整采样。
+                throw new ApiException(504, null, null, "Sample read timed out");
+            }
             return new Sample(names, chunk.rows(), table.snapshotId(), chunk.rowsRead());
         } finally {
             releaseSlot(key);
@@ -353,6 +385,7 @@ public class TablePreviewService {
             }
             outputCount = outputColumns.size();
             readerOutputCount = readNames.size();
+            compiled = PreviewFilters.compile(req.filters(), readNames, byName, limits.maxFilters());
         }
 
         List<String> fields = table.partitionFields();
@@ -366,8 +399,10 @@ public class TablePreviewService {
         Set<String> maskedPartitionFields = policy == null ? Set.of()
                 : maskedPartitionFields(policy.masks().keySet(), fields);
 
-        String fingerprint =
-                PreviewCursorCodec.fingerprint(req.filters(), projection.readNames(), decision.resolved());
+        // 区分显式历史读取与最新分页，也要区分输出列和仅供过滤的补读列。
+        String fingerprint = Digests.sha256Hex(Json.write(java.util.Arrays.asList(
+                target.table().getId(), req.snapshotId(), req.partition(), req.columns(), req.filters(),
+                readNames, outputColumns, decision.resolved(), policy)));
         if (cursor != null && !fingerprint.equals(cursor.fingerprint())) {
             // 条件变了但游标还是旧的：继续读会在一份"按别的条件裁好的"位置上下跳
             throw new ApiException(409, ResourceType.TABLE, target.table().getName(),
@@ -445,6 +480,9 @@ public class TablePreviewService {
         }
 
         List<String> warnings = new ArrayList<>(decision.warnings());
+        if (chunk.timedOut()) {
+            warnings.add("读取超时，本页结果已截断，可加载更多继续读取");
+        }
         if (policy != null) {
             warnings.add("已按行过滤/列脱敏策略处理：读出 " + chunk.rows().size() + " 行、返回 "
                     + resultRows.size() + " 行（行过滤挡下 " + policyDropped
@@ -464,7 +502,7 @@ public class TablePreviewService {
         }
         if (sampled) {
             // 两个分母都要在：只说 3/12 会让人以为全表就 12 个文件
-            warnings.add("只读了最近 " + chunk.filesRead() + "/" + filesInScope + " 个文件"
+            warnings.add("本页实际读取 " + chunk.filesRead() + "/" + filesInScope + " 个文件"
                     + (filesInScope < filesInTable ? "（本分区）" : "")
                     + "，全表 " + filesInTable + " 个");
         }

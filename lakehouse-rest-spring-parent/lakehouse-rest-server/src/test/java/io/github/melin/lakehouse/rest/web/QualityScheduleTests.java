@@ -56,6 +56,11 @@ class QualityScheduleTests {
     private static final String PLANS = "/api/management/v1/catalogs/paimon/quality/schedules/";
 
     @Test
+    void metricsAreDisabledByDefault(@Autowired org.springframework.context.ApplicationContext context) {
+        assertTrue(context.getBeansOfType(io.github.melin.lakehouse.rest.service.CatalogMetrics.class).isEmpty());
+    }
+
+    @Test
     void deployedScheduleRejectsDirectChanges() throws Exception {
         String path = PLANS + "deployed";
         mvc.perform(put(path).header("Authorization", "Bearer planner1").contentType("application/json")

@@ -51,6 +51,18 @@ class PaimonPreviewReadTests {
                 GenericRow.of(2, BinaryString.fromString("beta")));
 
         try (PaimonPreviewTable preview = new PaimonPreviewTable(table, null)) {
+            var outside = new io.github.melin.lakehouse.rest.preview.PreviewFilters.Compiled(
+                    0, "gt", 2, io.github.melin.lakehouse.rest.preview.PreviewColumn.Kind.NUMBER);
+            var skipped = preview.read(new PreviewTable.ReadSpec(new int[]{0}, 1, List.of(outside), List.of(),
+                    0, 0, 10, 8, 64000000L, 0));
+            assertEquals(0, skipped.filesRead());
+            var partial = preview.read(new PreviewTable.ReadSpec(new int[]{1}, 1, List.of(), List.of(),
+                    0, 0, 10, 8, 64000000L, 1));
+            assertTrue(partial.timedOut());
+            var resumed = preview.read(new PreviewTable.ReadSpec(new int[]{1}, 1, List.of(), List.of(),
+                    partial.nextSplitOffset(), partial.nextSplitRows(), 10, 8, 64000000L, 0));
+            assertEquals(List.of(List.of("alpha")), partial.rows());
+            assertEquals(List.of(List.of("beta")), resumed.rows());
             PreviewChunk chunk = preview.read(spec(100));
 
             assertEquals(2, chunk.rows().size(), "两行都应读出来");

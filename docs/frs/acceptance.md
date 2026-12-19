@@ -1322,6 +1322,24 @@ FRS-0116 通过
 
 FRS-0117 通过
 
+## FRS-0120
+
+[preview · 列投影和历史快照](../../openspec/specs/preview/spec.md#requirement-列投影和历史快照) · [第一批复验说明](p2-preview-monitoring.md) · [原始范围](backlog-review-plan.md#frs-0120)
+
+- 场景验收 FRS-0120 · 宽表和历史字段投影 · 通过 · 43 列选两列，历史快照按改名前的列名读出原值。 [IcebergPreviewTableTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/iceberg/preview/IcebergPreviewTableTests.java) `realParquetProjectionNullAndContinuation、anExpiredOrWrongSnapshotIsA404`
+- 场景验收 FRS-0120 · 历史翻页重新校验 · 通过 · 真实 Paimon 表追加后仍只读到原三行，切换表 ID、投影、版本或隐藏列均拒绝。 [PolicyPreviewTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/PolicyPreviewTests.java) `historicalCursorPinsIdentityAndOutput`
+
+FRS-0120 通过
+
+## FRS-0121
+
+[preview · 统计裁剪和超时降级](../../openspec/specs/preview/spec.md#requirement-统计裁剪和超时降级) · [第一批复验说明](p2-preview-monitoring.md) · [原始范围](backlog-review-plan.md#frs-0121)
+
+- 场景验收 FRS-0121 · 统计缺失与整数边界 · 通过 · 同文件有无统计对照，核对严格与含等号边界、空值、day 分区变换标识及超时续读。 [IcebergPreviewTableTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/iceberg/preview/IcebergPreviewTableTests.java) `realParquetProjectionNullAndContinuation、partitionFieldsUseTheSourceColumnNameNotTheSpecFieldName`
+- 场景验收 FRS-0121 · 原生裁剪与超时续读 · 通过 · 不相交条件打开零文件，强制截止后两页依次为 alpha、beta。 [PaimonPreviewReadTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/paimon/preview/PaimonPreviewReadTests.java) `readsRowsFromALocalParquetTable`
+
+FRS-0121 通过
+
 ## FRS-0122
 
 **P1 · 通过**　[第四批验收记录](p1-quality-acceptance.md#frs-0122)。
@@ -1381,6 +1399,15 @@ FRS-0125 通过
 - 场景验收 FRS-0126 · 实测无执行器、派发超时和重试，核对控制台启停、详情及版本 · 通过 · 无执行器返回 503，同窗口派发超时重试沿用运行 ID 和版本，计划可启停，等待执行与质量结论分别显示。
 
 FRS-0126 通过
+
+## FRS-0129
+
+[data-quality · 质量告警](../../openspec/specs/data-quality/spec.md#requirement-质量告警) · [第一批复验说明](p2-preview-monitoring.md) · [原始范围](backlog-review-plan.md#frs-0129)
+
+- 场景验收 FRS-0129 · 回写分类和窗口去重 · 通过 · 重复回写、同窗多运行、不同规则、跨窗和执行错误共四条逻辑告警。 [QualityAlertMetricsTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/QualityAlertMetricsTests.java) `callbacksDeduplicateAndRetryWithTheSameKey`
+- 场景验收 FRS-0129 · 接收方超时后重投 · 通过 · 回环 HTTP 服务延迟首次响应，核对两次请求键及最终 CONFIRMED。 [QualityAlertMetricsTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/QualityAlertMetricsTests.java) `callbacksDeduplicateAndRetryWithTheSameKey`
+
+FRS-0129 通过
 
 ## FRS-0130
 
@@ -1518,6 +1545,24 @@ FRS-0140 通过
 - 场景验收 FRS-0141 · 在控制台联动分页与筛选，确认没有漏项或重复 · 通过 · 真实事件页按时间和类别筛选，20+4 条与基准 ID 逐一相符，切换类别回到第一页。
 
 FRS-0141 通过
+
+## FRS-0142
+
+[metrics · 指标采集与暴露](../../openspec/specs/metrics/spec.md#requirement-指标采集与暴露) · [第一批复验说明](p2-preview-monitoring.md) · [原始范围](backlog-review-plan.md#frs-0142)
+
+- 场景验收 FRS-0142 · 关闭指标与拒绝匿名抓取 · 通过 · 默认上下文无指标组件。授权与拒绝见同批 QualityAlertMetricsTests，重复回写不增加计数。 [QualityScheduleTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/QualityScheduleTests.java) `metricsAreDisabledByDefault`
+- 场景验收 FRS-0142 · 采集业务和基础指标 · 通过 · 核对导出名称、分桶及未命中增量，StorageCredentialCacheTests 另核对一次命中和一次未命中。 [CatalogMetricsTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/CatalogMetricsTests.java) `fixedLabelSetAndBuckets`
+
+FRS-0142 通过
+
+## FRS-0143
+
+[metrics · 标签基数与运维告警](../../openspec/specs/metrics/spec.md#requirement-标签基数与运维告警) · [第一批复验说明](p2-preview-monitoring.md) · [原始范围](backlog-review-plan.md#frs-0143)
+
+- 场景验收 FRS-0143 · 对象数量不扩大时序 · 通过 · 核对请求计数、秒桶边界和导出内容。 [CatalogMetricsTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/CatalogMetricsTests.java) `fixedLabelSetAndBuckets`
+- 场景验收 FRS-0143 · 错误率和延时告警恢复 · 通过 · Prometheus 3.5.0 规则测试通过。看板提供六个查询面板。 [alerts-test.yml](../../deploy/monitoring/alerts-test.yml) `promtool test rules alerts-test.yml`
+
+FRS-0143 通过
 
 ## FRS-0160
 

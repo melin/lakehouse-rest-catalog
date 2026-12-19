@@ -192,6 +192,20 @@
 - **WHEN** 实测无执行器、派发超时和重试，核对控制台启停、详情及版本
 - **THEN** 同一窗口重试沿用固定版本，未执行的运行不显示成功。
 
+### Requirement: 质量告警
+
+启用质量告警时，系统 SHALL 在结果事务内持久化去重的告警任务。按固定评估时间划窗，区分执行错误和规则未达标，并以稳定键重试投递。
+
+#### Scenario: 回写分类和窗口去重
+
+- **WHEN** 相同结果重复回写、不同运行在同窗失败或跨窗失败
+- **THEN** 按目录、表、规则或执行错误类型和窗口去重。无数据不触发，消息不含样本、输入引用及回写令牌。
+
+#### Scenario: 接收方超时后重投
+
+- **WHEN** 本地接收方已收到消息但未及时响应
+- **THEN** 本次确认回滚，重新领取时使用相同的幂等键，收到成功响应后确认。
+
 ## 依据
 
 - [第四批数据质量与写入恢复验收](../../../docs/frs/p1-quality-acceptance.md)
@@ -204,3 +218,4 @@
 - [QualityResultChecks.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityResultChecks.java)
 - [qualityInput.test.mjs](../../../lakehouse-rest-console/tools/governance-tests/qualityInput.test.mjs)
 - [QualityProfileScheduler.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/QualityProfileScheduler.java)
+- [P2 第一批复验记录](../../../docs/frs/p2-preview-monitoring.md)

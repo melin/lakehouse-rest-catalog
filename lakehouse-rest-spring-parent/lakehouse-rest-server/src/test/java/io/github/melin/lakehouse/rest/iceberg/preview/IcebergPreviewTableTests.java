@@ -139,7 +139,7 @@ class IcebergPreviewTableTests {
             }
         }
         live.newAppend().appendFile(org.apache.iceberg.DataFiles.builder(live.spec())
-                .withPath(output.location()).withFileSizeInBytes(writer.length()).withRecordCount(2).build()).commit();
+                .withPath(output.location()).withFileSizeInBytes(writer.length()).withMetrics(writer.metrics()).build()).commit();
         var repo = org.mockito.Mockito.mock(io.github.melin.lakehouse.rest.domain.repo.CatalogRepository.class);
         org.mockito.Mockito.when(repo.findById("cat")).thenReturn(java.util.Optional.of(
                 new io.github.melin.lakehouse.rest.domain.entity.CatalogEntity()));
@@ -149,6 +149,33 @@ class IcebergPreviewTableTests {
         var access = new io.github.melin.lakehouse.rest.service.StorageFileAccess(repo, factory);
         var operations = ((org.apache.iceberg.BaseTable) live).operations();
         var reader = new IcebergPreviewTable(access, "cat", operations.current(), "live", null);
+        var outside = new io.github.melin.lakehouse.rest.preview.PreviewFilters.Compiled(0, "gt", 2, Kind.NUMBER);
+        var skipped = reader.read(new PreviewTable.ReadSpec(new int[] {0}, 1, List.of(outside), List.of(),
+                0, 0, 10, 8, 64000000L, 0));
+        assertEquals(0, skipped.filesRead());
+        assertTrue(skipped.exhausted());
+        var partial = reader.read(new PreviewTable.ReadSpec(new int[] {0}, 1, List.of(), List.of(),
+                0, 0, 10, 8, 64000000L, 1));
+        assertTrue(partial.timedOut());
+        assertEquals(List.of(List.of(1L)), partial.rows());
+        var resumed = reader.read(new PreviewTable.ReadSpec(new int[] {0}, 1, List.of(), List.of(),
+                partial.nextSplitOffset(), partial.nextSplitRows(), 10, 8, 64000000L, 0));
+        assertEquals(List.of(List.of(2L)), resumed.rows());
+        var original = live.currentSnapshot().snapshotId();
+        var update = live.updateSchema().renameColumn("name", "renamed");
+        for (int i = 0; i < 40; i++) {
+            update.addColumn("extra_" + i, Types.StringType.get());
+        }
+        update.commit();
+        var wide = new IcebergPreviewTable(access, "cat", operations.current(), "live", null);
+        assertEquals(43, wide.columns().size());
+        assertEquals(List.of(List.of("alpha", 1L)), wide.read(new PreviewTable.ReadSpec(
+                new int[]{1, 0}, 2, List.of(), List.of(), 0, 0, 1, 8, 64000000L, 0)).rows());
+        var historical = new IcebergPreviewTable(access, "cat", operations.current(), "live", original);
+        assertTrue(historical.historicalSchema());
+        assertEquals("name", historical.columns().get(1).name());
+        assertEquals(List.of(List.of("alpha")), historical.read(new PreviewTable.ReadSpec(
+                new int[]{1}, 1, List.of(), List.of(), 0, 0, 1, 8, 64000000L, 0)).rows());
         var page = reader.read(new PreviewTable.ReadSpec(new int[] {1, 0}, 2, List.of(), List.of(),
                 0, 0, 1, 8, 64000000L, 0));
         assertEquals(List.of(List.of("alpha", 1L)), page.rows());
@@ -161,6 +188,20 @@ class IcebergPreviewTableTests {
         var selected = reader.read(new PreviewTable.ReadSpec(new int[] {0, 1}, 1, List.of(filter), List.of(),
                 0, 0, 10, 8, 64000000L, 0));
         assertEquals(List.of(List.of(1L)), selected.rows());
+        // 同一个文件在没有上下界的清单中必须打开，不能把统计缺失理解成无匹配行。
+        var plain = tables.create(SCHEMA, dir.resolve("plain").toUri().toString());
+        plain.newAppend().appendFile(org.apache.iceberg.DataFiles.builder(plain.spec())
+                .withPath(output.location()).withFileSizeInBytes(writer.length()).withRecordCount(2).build()).commit();
+        var baseline = new IcebergPreviewTable(access, "cat",
+                ((org.apache.iceberg.BaseTable) plain).operations().current(), "plain", null);
+        var bound = new io.github.melin.lakehouse.rest.preview.PreviewFilters.Compiled(0, "ge", 2, Kind.NUMBER);
+        for (var condition : List.of(outside, bound)) {
+            var request = new PreviewTable.ReadSpec(new int[]{0}, 1, List.of(condition), List.of(),
+                    0, 0, 10, 8, 64000000L, 0);
+            var expected = baseline.read(request);
+            assertEquals(1, expected.filesRead());
+            assertEquals(expected.rows(), reader.read(request).rows());
+        }
         assertEquals(List.of(Kind.NUMBER, Kind.TEXT, Kind.TEMPORAL),
                 reader.columns().stream().map(PreviewColumn::kind).toList());
     }

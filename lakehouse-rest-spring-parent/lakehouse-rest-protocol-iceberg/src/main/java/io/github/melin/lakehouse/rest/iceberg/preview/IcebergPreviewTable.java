@@ -113,7 +113,6 @@ public class IcebergPreviewTable implements PreviewTable {
                         String name, Long requestedSnapshot) {
         this.fileAccess = fileAccess;
         this.catalogId = catalogId;
-        this.schema = metadata.schema();
 
         IcebergPreviewFileIo io = new IcebergPreviewFileIo(fileAccess, catalogId);
         this.table = new BaseTable(new StaticTableOperations(metadata, io), name);
@@ -129,12 +128,18 @@ public class IcebergPreviewTable implements PreviewTable {
                 throw ApiException.snapshotNotExist(requestedSnapshot);
             }
         }
+        // 仅显式历史读取采用快照 schema，避免将旧列误认成重建后的同名列。
+        this.schema = requestedSnapshot == null ? metadata.schema()
+                : readSnapshot.schemaId() == null ? null : metadata.schemasById().get(readSnapshot.schemaId());
+        if (schema == null) {
+            throw ApiException.snapshotNotExist(requestedSnapshot);
+        }
         this.snapshotId = requestedSnapshot == null ? latestSnapshotId : requestedSnapshot;
         // 时间旅行走 Iceberg 自己的 scan 选项，而不是"拿历史 manifest 自己拼队列"：
         // 快照里带着 schema-id 与 spec-id，扫描器据此挑对应版本的 schema 与分区布局
-        this.scan = requestedSnapshot == null || requestedSnapshot.equals(latestSnapshotId)
+        this.scan = (requestedSnapshot == null || requestedSnapshot.equals(latestSnapshotId)
                 ? table.newScan()
-                : table.newScan().useSnapshot(requestedSnapshot);
+                : table.newScan().useSnapshot(requestedSnapshot)).includeColumnStats();
         this.writeTime = readSnapshot == null ? 0 : readSnapshot.timestampMillis();
 
         Map<String, String> transforms = new LinkedHashMap<>();
@@ -162,6 +167,11 @@ public class IcebergPreviewTable implements PreviewTable {
     @Override
     public String formatLabel() {
         return "Iceberg";
+    }
+
+    @Override
+    public boolean historicalSchema() {
+        return schema.schemaId() != table.schema().schemaId();
     }
 
     @Override
@@ -251,6 +261,7 @@ public class IcebergPreviewTable implements PreviewTable {
         long bytesRead = 0;
         int filesRead = 0;
         boolean exhausted = true;
+        boolean timedOut = false;
         long skip = spec.skipRows();
         int nextSplit = files.size();
         long nextSplitRows = 0;
@@ -264,6 +275,9 @@ public class IcebergPreviewTable implements PreviewTable {
                 break;
             }
             FileScanTask task = files.get(index).task();
+            if (maySkip(task, expectedFields, spec.filters())) {
+                continue;
+            }
             boolean limitReached = false;
             long consumedInSplit = 0;
             try (CloseableIterable<Record> records = records(task, expected)) {
@@ -284,8 +298,11 @@ public class IcebergPreviewTable implements PreviewTable {
                         // 过滤列可以只参与判定，判定之后再收窄输出。
                         rows.add(PreviewValues.truncate(values.subList(0, spec.outputCount())));
                     }
-                    if (rowsRead % DEADLINE_CHECK_EVERY == 0) {
-                        checkDeadline(spec.deadlineNanos(), rowsRead);
+                    if ((consumedInSplit == spec.skipRows() + 1 || rowsRead % DEADLINE_CHECK_EVERY == 0)
+                            && spec.deadlineNanos() > 0 && System.nanoTime() >= spec.deadlineNanos()) {
+                        timedOut = true;
+                        limitReached = true;
+                        break;
                     }
                     if (rows.size() >= spec.limit()) {
                         // 最后一个文件也可能跨页，不能仅按文件序号判定读完。
@@ -307,7 +324,7 @@ public class IcebergPreviewTable implements PreviewTable {
             }
         }
         return new PreviewChunk(rows, rowsRead, bytesRead, filesRead, exhausted,
-                nextSplit, nextSplitRows);
+                nextSplit, nextSplitRows, timedOut);
     }
 
     /**
@@ -356,15 +373,46 @@ public class IcebergPreviewTable implements PreviewTable {
         return deletes.filter(records);
     }
 
-    private void checkDeadline(long deadlineNanos, long rowsRead) {
-        if (deadlineNanos > 0 && System.nanoTime() > deadlineNanos) {
-            throw new ApiException(504, null, null,
-                    "preview timed out after reading " + rowsRead + " rows; narrow the partition"
-                            + " or add a filter");
+    /** 本次要读的文件：选了分区就按分区键过滤，没选就是全部。 */
+    // 仅使用有确定顺序的整型边界。统计缺失、转换有损、其他类型都继续逐行判断。
+    private static boolean maySkip(FileScanTask task, List<Types.NestedField> fields,
+                                   List<PreviewFilters.Compiled> filters) {
+        var file = task.file();
+        if (file.format() != org.apache.iceberg.FileFormat.PARQUET
+                || file.lowerBounds() == null || file.upperBounds() == null) {
+            return false;
         }
+        for (var filter : filters) {
+            var field = fields.get(filter.position());
+            var lower = file.lowerBounds().get(field.fieldId());
+            var upper = file.upperBounds().get(field.fieldId());
+            if (lower == null || upper == null || filter.value() == null
+                    || (field.type().typeId() != Type.TypeID.INTEGER && field.type().typeId() != Type.TypeID.LONG)) {
+                continue;
+            }
+            var lo = (Number) org.apache.iceberg.types.Conversions.fromByteBuffer(field.type(), lower.duplicate());
+            var hi = (Number) org.apache.iceberg.types.Conversions.fromByteBuffer(field.type(), upper.duplicate());
+            if (lo.longValue() > hi.longValue()) {
+                continue;
+            }
+            var value = new java.math.BigDecimal(filter.value().toString().trim());
+            int min = java.math.BigDecimal.valueOf(lo.longValue()).compareTo(value);
+            int max = java.math.BigDecimal.valueOf(hi.longValue()).compareTo(value);
+            boolean impossible = switch (filter.op()) {
+                case "eq" -> min > 0 || max < 0;
+                case "lt" -> min >= 0;
+                case "le" -> min > 0;
+                case "gt" -> max <= 0;
+                case "ge" -> max < 0;
+                default -> false;
+            };
+            if (impossible) {
+                return true;
+            }
+        }
+        return false;
     }
 
-    /** 本次要读的文件：选了分区就按分区键过滤，没选就是全部。 */
     private List<IcebergPartitions.PlannedFile> scope(List<PartitionSlice> selection) {
         if (selection == null || selection.isEmpty()) {
             return plan();

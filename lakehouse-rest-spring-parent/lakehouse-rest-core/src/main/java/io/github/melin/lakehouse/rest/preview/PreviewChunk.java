@@ -22,6 +22,7 @@ import java.util.List;
  * @param filesRead      本次打开的数据文件数
  * @param exhausted      是否已经读到作用域末尾（没有更多行了）
  * @param nextSplitOffset 下一页从这个 split 开始；{@code exhausted} 时无意义
+ * @param timedOut     本页到达时间预算，后续按消费位置继续
  * @param nextSplitRows  在该 split 内已经消费掉的行数（下一页要跳过这么多）
  */
 public record PreviewChunk(
@@ -31,5 +32,11 @@ public record PreviewChunk(
         int filesRead,
         boolean exhausted,
         int nextSplitOffset,
-        long nextSplitRows) {
+        long nextSplitRows,
+        boolean timedOut) {
+
+    public PreviewChunk(List<List<Object>> rows, long rowsRead, long bytesRead, int filesRead,
+                        boolean exhausted, int nextSplitOffset, long nextSplitRows) {
+        this(rows, rowsRead, bytesRead, filesRead, exhausted, nextSplitOffset, nextSplitRows, false);
+    }
 }

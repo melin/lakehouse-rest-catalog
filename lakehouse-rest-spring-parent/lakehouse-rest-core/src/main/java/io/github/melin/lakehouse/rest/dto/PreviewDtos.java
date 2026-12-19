@@ -30,7 +30,7 @@ public final class PreviewDtos {
      * @param partition  分区范围；缺省等于 {@code mode=auto}（自动锁最新分区）
      * @param columns    投影列名；缺省为全部列（宽表默认只取前 N 列，见服务端）
      * @param limit      本页行数；缺省 100、上限 200
-     * @param cursor     上一页返回的游标；给了它就忽略 filters/columns/partition（都绑在游标里了）
+     * @param cursor     上一页返回的游标；续读须重发原快照和筛选、投影及分区条件
      * @param snapshotId 快照 id；缺省为最新快照（时间旅行预览用）
      */
     public record PreviewRequest(

@@ -1,0 +1,33 @@
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'lakehouse_http_seconds_count{job="catalog",result="success"}'
+        values: '0+90x6 640+100x9'
+      - series: 'lakehouse_http_seconds_count{job="catalog",result="error"}'
+        values: '0+10x6 60+0x9'
+      - series: 'lakehouse_http_seconds_bucket{job="catalog",le="1.0"}'
+        values: '0+80x6 580+100x9'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LakehouseHighErrorRate
+        exp_alerts:
+          - exp_labels: {job: catalog}
+            exp_annotations: {summary: 目录服务 5 分钟错误率高于 5%}
+      - eval_time: 5m
+        alertname: LakehouseSlowRequests
+        exp_alerts:
+          - exp_labels: {job: catalog}
+            exp_annotations: {summary: 目录服务超过 5% 的请求耗时大于 1 秒}
+      - {eval_time: 14m, alertname: LakehouseHighErrorRate, exp_alerts: []}
+      - {eval_time: 14m, alertname: LakehouseSlowRequests, exp_alerts: []}
+  - interval: 1m
+    input_series:
+      - series: 'lakehouse_http_seconds_count{job="catalog",result="error"}'
+        values: '0+0x10'
+      - series: 'lakehouse_http_seconds_bucket{job="catalog",le="1.0"}'
+        values: '0+0x10'
+    alert_rule_test:
+      - {eval_time: 8m, alertname: LakehouseHighErrorRate, exp_alerts: []}
+      - {eval_time: 8m, alertname: LakehouseSlowRequests, exp_alerts: []}

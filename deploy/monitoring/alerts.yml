@@ -1,0 +1,18 @@
+groups:
+  - name: lakehouse
+    interval: 1m
+    rules:
+      - alert: LakehouseHighErrorRate
+        expr: |
+          (sum by (job) (rate(lakehouse_http_seconds_count{result="error"}[5m]))
+          / sum by (job) (rate(lakehouse_http_seconds_count[5m]))) > 0.05
+        for: 2m
+        annotations:
+          summary: 目录服务 5 分钟错误率高于 5%
+      - alert: LakehouseSlowRequests
+        expr: |
+          (sum by (job) (rate(lakehouse_http_seconds_bucket{le="1.0"}[5m]))
+          / sum by (job) (rate(lakehouse_http_seconds_count[5m]))) < 0.95
+        for: 2m
+        annotations:
+          summary: 目录服务超过 5% 的请求耗时大于 1 秒

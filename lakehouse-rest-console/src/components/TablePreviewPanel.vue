@@ -2,6 +2,8 @@
   <div class="tp">
     <!-- ------------------------------- 工具行 -------------------------------->
     <div class="tp-tools">
+      <el-input v-model.trim="snapshotInput" size="small" clearable placeholder="快照 ID（默认最新）"
+                style="width: 220px" :disabled="loading" @change="selectSnapshot" />
       <el-popover
         v-if="partitionFields.length"
         placement="bottom-start"
@@ -64,7 +66,8 @@
         filterable
         size="small"
         class="tp-cols"
-        placeholder="全部列"
+        :allow-create="!!snapshotInput"
+        :placeholder="snapshotInput ? '选择或输入历史列名' : '默认列'"
         @change="reload"
       >
         <el-option v-for="column in columnOptions" :key="column.name" :label="column.name" :value="column.name" />
@@ -114,7 +117,7 @@
     <div v-if="sampled" class="tp-banner tp-banner-warn">
       <el-icon><WarningFilled /></el-icon>
       <span>
-        只读了最近 <b>{{ scanned.filesRead }}</b> / <b>{{ scanned.filesInScope }}</b> 个文件{{
+        本页实际读取 <b>{{ scanned.filesRead }}</b> / <b>{{ scanned.filesInScope }}</b> 个文件{{
           scanned.filesInScope < scanned.filesInTable ? '（本分区）' : ''
         }}，全表 <b>{{ scanned.filesInTable }}</b> 个。下面的行不是全表样例，别据此下全表结论。
       </span>
@@ -279,6 +282,25 @@ const partitionKeyword = ref('')
 
 const filters = ref([])
 const draft = reactive({ column: '', op: '', value: '' })
+// Iceberg 的长整型 ID 超出 JS 安全整数范围，整个请求链路保持字符串。
+const snapshotInput = ref('')
+function selectSnapshot() {
+  columnSelection.value = []
+  filters.value = []
+  draft.column = ''
+  draft.value = ''
+  partitions.value = []
+  partitionFields.value = []
+  warnings.value = []
+  sampled.value = false
+  partitionValues.value = []
+  partitionMode.value = 'auto'
+  partition.value = null
+  columns.value = []
+  rows.value = []
+  reload()
+}
+
 const columnSelection = ref([])
 
 const partitionLabel = computed(() => partition.value?.label || null)
@@ -291,7 +313,9 @@ const filterColumns = computed(() => {
   return props.columns
 })
 
-const columnOptions = computed(() => (props.columns.length ? props.columns : columns.value))
+const columnOptions = computed(() =>
+  snapshotInput.value ? columns.value : props.columns.length ? props.columns : columns.value,
+)
 
 const draftColumn = computed(() => filterColumns.value.find((item) => item.name === draft.column) || null)
 
@@ -306,6 +330,9 @@ const canAddFilter = computed(
 )
 
 const emptyText = computed(() => {
+  if (hasMore.value) {
+    return '本页尚无匹配行，可加载更多继续读取'
+  }
   if (scanned.filesInTable === 0) {
     return '这张表还没有数据文件（还没有成功提交过写快照）'
   }
@@ -322,6 +349,7 @@ const emptyText = computed(() => {
 
 function baseRequest() {
   const request = {
+    snapshotId: snapshotInput.value || undefined,
     limit: PAGE_SIZE,
     columns: columnSelection.value.length ? columnSelection.value : undefined,
     filters: filters.value.length ? filters.value : undefined,
@@ -348,7 +376,9 @@ async function loadMore() {
   await fetchPage(true)
 }
 
+let generation = 0
 async function fetchPage(append) {
+  const current = ++generation
   loading.value = true
   error.value = null
   try {
@@ -357,11 +387,11 @@ async function fetchPage(append) {
       request.cursor = cursor.value
     }
     const response = await previewApi.preview(props.tableId, request)
-    apply(response, append)
+    if (current === generation) apply(response, append)
   } catch (failure) {
-    error.value = describePreviewError(failure)
+    if (current === generation) error.value = describePreviewError(failure)
   } finally {
-    loading.value = false
+    if (current === generation) loading.value = false
   }
 }
 
@@ -410,6 +440,7 @@ async function loadPartitions() {
   partitionsLoading.value = true
   try {
     const page = await previewApi.partitions(props.tableId, {
+      snapshotId: snapshotInput.value || undefined,
       page: 1,
       pageSize: 50,
       keyword: partitionKeyword.value || undefined,
@@ -606,12 +637,8 @@ function describePreviewError(failure) {
 watch(
   () => props.tableId,
   () => {
-    rows.value = []
-    columns.value = []
-    partition.value = null
-    cursor.value = null
-    hasMore.value = false
-    reload()
+    snapshotInput.value = ''
+    selectSnapshot()
   },
 )
 

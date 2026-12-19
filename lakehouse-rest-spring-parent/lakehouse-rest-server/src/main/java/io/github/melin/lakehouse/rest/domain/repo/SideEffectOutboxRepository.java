@@ -19,6 +19,9 @@ import org.springframework.transaction.annotation.Transactional;
  */
 public interface SideEffectOutboxRepository extends JpaRepository<SideEffectOutboxEntity, String> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    java.util.Optional<SideEffectOutboxEntity> findLockedByIdempotencyKey(String key);
+
     /**
      * 到期待投递的一批。
      *

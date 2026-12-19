@@ -25,6 +25,11 @@ public interface PreviewTable extends AutoCloseable {
     /** 本次读取的快照 id；表还没有任何快照时为 {@code null}（响应里如实回 {@code null}）。 */
     Long snapshotId();
 
+    /** 历史字段与现行策略按名称绑定不安全时，调用方必须拒绝读取。 */
+    default boolean historicalSchema() {
+        return false;
+    }
+
     /**
      * 表**当前**的最新快照 id；空表为 {@code null}。
      *

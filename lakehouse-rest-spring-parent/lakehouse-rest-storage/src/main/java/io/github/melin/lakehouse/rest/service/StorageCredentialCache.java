@@ -97,6 +97,19 @@ public class StorageCredentialCache {
      * 定时任务在没有流量的部署里纯属空转，而读路径本来就要判断过期。
      */
     public synchronized Optional<Cached> get(String key) {
+        Optional<Cached> result = lookup(key);
+        (result.isPresent() ? hits : misses).incrementAndGet();
+        return result;
+    }
+
+    private final AtomicLong hits = new AtomicLong();
+    private final AtomicLong misses = new AtomicLong();
+
+    public long lookupCount(boolean hit) {
+        return (hit ? hits : misses).get();
+    }
+
+    private Optional<Cached> lookup(String key) {
         Cached entry = entries.get(key);
         if (entry == null) {
             return Optional.empty();

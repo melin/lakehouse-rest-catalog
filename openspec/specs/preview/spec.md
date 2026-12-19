@@ -57,6 +57,34 @@
 - **WHEN** 受限用户预览含隐藏列和掩码列的表
 - **THEN** 先过滤再脱敏，隐藏列和策略辅助列不输出，拒绝按掩码列过滤。
 
+### Requirement: 列投影和历史快照
+
+Paimon 和 Iceberg 预览 SHALL 按指定快照与请求列顺序读取。策略与过滤的依赖列不得额外输出，不得回退到最新快照。
+
+#### Scenario: 宽表和历史字段投影
+
+- **WHEN** 在表结构变化后分别预览当前表与指定历史快照
+- **THEN** 当前表仅读取请求列和必要依赖列，历史请求使用当时的字段名，快照不存在时返回 404。
+
+#### Scenario: 历史翻页重新校验
+
+- **WHEN** 首次读取后又有新写入，或用户更换表、快照、列及权限
+- **THEN** 显式历史分页仍读原快照，条件不符或字段已隐藏时拒绝续读。
+
+### Requirement: 统计裁剪和超时降级
+
+预览 SHALL 在保留分区选择和逐行复核的前提下保守裁剪文件。读取达到时间预算时，仅在有可靠消费位置时返回截断提示与续读游标。
+
+#### Scenario: 统计缺失与整数边界
+
+- **WHEN** Iceberg Parquet 文件统计证明整型范围不相交，或缺少上下界
+- **THEN** 可证明无交集的文件不打开，缺统计时逐行判断，包含边界的结果一致。
+
+#### Scenario: 原生裁剪与超时续读
+
+- **WHEN** Paimon 主键整数过滤排除全部数据，或在分片中途达到时间预算
+- **THEN** 原生扫描可排除无交集文件。截断标记随读取结果返回，下一次从已经消费的行之后继续。
+
 ## 依据
 
 - [第五批扫描、预览与控制台验收](../../../docs/frs/p1-scan-console-acceptance.md#frs-0099)
@@ -70,3 +98,4 @@
 - [PreviewCursorCodec.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/PreviewCursorCodec.java)
 - [PolicyPreviewTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/PolicyPreviewTests.java)
 - [TablePreviewService.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/TablePreviewService.java)
+- [P2 第一批复验记录](../../../docs/frs/p2-preview-monitoring.md)

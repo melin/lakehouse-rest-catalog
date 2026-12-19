@@ -20,6 +20,8 @@ import org.apache.paimon.data.BinaryRow;
 import org.apache.paimon.data.InternalRow;
 import org.apache.paimon.manifest.PartitionEntry;
 import org.apache.paimon.reader.RecordReader;
+import org.apache.paimon.predicate.Predicate;
+import org.apache.paimon.predicate.PredicateBuilder;
 import org.apache.paimon.table.FileStoreTable;
 import org.apache.paimon.table.source.DataSplit;
 import org.apache.paimon.table.source.InnerTableScan;
@@ -91,7 +93,8 @@ public class PaimonPreviewTable implements PreviewTable {
                     CoreOptions.SCAN_SNAPSHOT_ID.key(), String.valueOf(requestedSnapshot)));
             this.snapshotId = requestedSnapshot;
         } else {
-            this.table = table;
+            this.table = latest == null ? table : table.copyWithoutTimeTravel(Map.of(
+                    CoreOptions.SCAN_SNAPSHOT_ID.key(), String.valueOf(latest.id())));
             this.snapshotId = latest == null ? null : latest.id();
         }
 
@@ -144,6 +147,11 @@ public class PaimonPreviewTable implements PreviewTable {
     @Override
     public List<String> partitionFields() {
         return partitionKeys;
+    }
+
+    @Override
+    public boolean historicalSchema() {
+        return table.schema().id() != base.schema().id();
     }
 
     @Override
@@ -217,7 +225,9 @@ public class PaimonPreviewTable implements PreviewTable {
         if (spec.projection().length > 0) {
             builder = builder.withProjection(spec.projection());
         }
-        TableScan scan = builder.newScan();
+        // 让原生扫描器在合并前判断可跳过的文件，绝不手拆含删除记录的 split。
+        List<Predicate> predicates = predicates(spec);
+        TableScan scan = (predicates.isEmpty() ? builder : builder.withFilter(predicates)).newScan();
         List<BinaryRow> selected = nativeRows(spec.partitions());
         if (!selected.isEmpty()) {
             scan = ((InnerTableScan) scan).withPartitionFilter(selected);
@@ -234,6 +244,7 @@ public class PaimonPreviewTable implements PreviewTable {
         long bytesRead = 0;
         int filesRead = 0;
         boolean exhausted = true;
+        boolean timedOut = false;
         long skip = spec.skipRows();
         int nextSplit = splits.size();
         long nextSplitRows = 0;
@@ -272,8 +283,11 @@ public class PaimonPreviewTable implements PreviewTable {
                             // 过滤列可以只参与判定，判定之后再收窄输出。
                             rows.add(PreviewValues.truncate(values.subList(0, spec.outputCount())));
                         }
-                        if (rowsRead % DEADLINE_CHECK_EVERY == 0) {
-                            checkDeadline(spec.deadlineNanos(), rowsRead);
+                        if ((consumedInSplit == spec.skipRows() + 1 || rowsRead % DEADLINE_CHECK_EVERY == 0)
+                                && spec.deadlineNanos() > 0 && System.nanoTime() >= spec.deadlineNanos()) {
+                            timedOut = true;
+                            limitReached = true;
+                            break;
                         }
                         if (rows.size() >= spec.limit() && index + 1 < splits.size()) {
                             limitReached = true;
@@ -298,15 +312,43 @@ public class PaimonPreviewTable implements PreviewTable {
             }
         }
         return new PreviewChunk(rows, rowsRead, bytesRead, filesRead, exhausted,
-                nextSplit, nextSplitRows);
+                nextSplit, nextSplitRows, timedOut);
     }
 
-    private void checkDeadline(long deadlineNanos, long rowsRead) {
-        if (deadlineNanos > 0 && System.nanoTime() > deadlineNanos) {
-            throw new ApiException(504, null, null,
-                    "preview timed out after reading " + rowsRead + " rows; narrow the partition"
-                            + " or add a filter");
+    private List<Predicate> predicates(ReadSpec spec) {
+        var result = new ArrayList<Predicate>();
+        var builder = new PredicateBuilder(table.rowType());
+        for (var filter : spec.filters()) {
+            int index = spec.projection().length == 0 ? filter.position() : spec.projection()[filter.position()];
+            if (filter.value() == null || (!table.primaryKeys().isEmpty()
+                    && !table.primaryKeys().contains(columns.get(index).name()))) {
+                continue;
+            }
+            try {
+                Object value = switch (dataTypes.get(index).getTypeRoot()) {
+                    case INTEGER -> new java.math.BigDecimal(filter.value().toString()).intValueExact();
+                    case BIGINT -> new java.math.BigDecimal(filter.value().toString()).longValueExact();
+                    default -> null;
+                };
+                if (value == null) {
+                    continue;
+                }
+                Predicate predicate = switch (filter.op()) {
+                    case "eq" -> builder.equal(index, value);
+                    case "gt" -> builder.greaterThan(index, value);
+                    case "ge" -> builder.greaterOrEqual(index, value);
+                    case "lt" -> builder.lessThan(index, value);
+                    case "le" -> builder.lessOrEqual(index, value);
+                    default -> null;
+                };
+                if (predicate != null) {
+                    result.add(predicate);
+                }
+            } catch (ArithmeticException ignored) {
+                // 整数列与小数或越界常量比较时只做行级判定。
+            }
         }
+        return result;
     }
 
     private List<BinaryRow> nativeRows(List<PartitionSlice> selection) {

@@ -100,6 +100,8 @@ class StorageCredentialCacheTests {
             return shortLived("two");
         });
 
+        assertEquals(1, cache.lookupCount(true));
+        assertEquals(1, cache.lookupCount(false));
         assertSame(first, second, "命中应当返回同一个条目");
         assertEquals(1, calls.get());
     }

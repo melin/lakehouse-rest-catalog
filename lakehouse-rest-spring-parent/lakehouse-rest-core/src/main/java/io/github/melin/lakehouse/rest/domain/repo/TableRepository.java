@@ -15,6 +15,9 @@ public interface TableRepository extends JpaRepository<TableEntity, String> {
     Optional<TableEntity> findByCatalogIdAndDatabaseIdAndName(String catalogId, String databaseId, String name);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<TableEntity> findLockedById(String id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<TableEntity> findLockedByCatalogIdAndDatabaseIdAndName(String catalogId, String databaseId, String name);
 
     boolean existsByDatabaseIdAndName(String databaseId, String name);
