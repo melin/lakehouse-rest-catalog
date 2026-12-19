@@ -63,6 +63,21 @@ class PaimonPreviewReadTests {
     }
 
     @Test
+    void snapshotFileListStaysPinnedAfterAppend(@TempDir Path dir) throws Exception {
+        FileStoreTable table = parquetTable(dir);
+        write(table, GenericRow.of(1, BinaryString.fromString("first")));
+        long id = table.latestSnapshot().orElseThrow().id();
+        write(table, GenericRow.of(2, BinaryString.fromString("next")));
+        try (var first = new PaimonPreviewTable(table, id);
+             var latest = new PaimonPreviewTable(table, null)) {
+            assertEquals(1, first.snapshotFiles().size());
+            assertEquals(1L, first.snapshotFiles().get(0).records());
+            assertTrue(first.snapshotFiles().get(0).bytes() > 0);
+            assertEquals(2L, latest.snapshotFiles().stream().mapToLong(PreviewTable.SnapshotFile::records).sum());
+        }
+    }
+
+    @Test
     void projectionKeepsColumnOrder(@TempDir Path dir) throws Exception {
         FileStoreTable table = parquetTable(dir);
         write(table, GenericRow.of(7, BinaryString.fromString("gamma")));

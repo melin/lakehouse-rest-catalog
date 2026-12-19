@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import io.github.melin.lakehouse.rest.domain.entity.PrincipalEntity;
 import io.github.melin.lakehouse.rest.domain.repo.PrincipalRepository;
 import io.github.melin.lakehouse.rest.service.LoginAttemptLimiter;
+import io.github.melin.lakehouse.rest.service.PrincipalService;
 import io.github.melin.lakehouse.rest.support.Paging;
 import io.github.melin.lakehouse.rest.support.Secrets;
 import java.nio.charset.StandardCharsets;
@@ -677,5 +678,37 @@ class ConsoleAuthEndpointTests {
         entity.setSecretHash(Secrets.hash(salt, secret));
         entity.markCreated("system", System.currentTimeMillis());
         return entity;
+    }
+
+    @Autowired
+    private PrincipalService principals;
+
+    @Test
+    void rotationRejectsTheOldSecretAndAcceptsItsReplacement() throws Exception {
+        assertEquals(200, tokenRequest(CLIENT_ID, CLIENT_SECRET, "client_credentials", null)
+                .getResponse().getStatus());
+        var rotated = principals.rotate(PRINCIPAL_NAME);
+        assertEquals(CLIENT_ID, rotated.credentials().get("clientId"));
+        assertEquals(401, tokenRequest(CLIENT_ID, CLIENT_SECRET, "client_credentials", null)
+                .getResponse().getStatus());
+        assertEquals(200, tokenRequest(CLIENT_ID, (String) rotated.credentials().get("clientSecret"),
+                "client_credentials", null).getResponse().getStatus());
+    }
+
+    @Test
+    void suspensionBlocksExistingTokensAndNewLogins() throws Exception {
+        String token = json(tokenRequest(CLIENT_ID, CLIENT_SECRET, "client_credentials", null), 200)
+                .get("access_token").asString();
+        var principal = principalRepository.findByName(PRINCIPAL_NAME).orElseThrow();
+        principal.setDisabled(true);
+        principalRepository.saveAndFlush(principal);
+        assertEquals(401, login(MAPPED_USER, MAPPED_PASSWORD).getResponse().getStatus());
+        assertEquals(401, tokenRequest(CLIENT_ID, CLIENT_SECRET, "client_credentials", null)
+                .getResponse().getStatus());
+        assertEquals(401, mockMvc.perform(get(PROTECTED).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andReturn().getResponse().getStatus());
+        principal.setDisabled(false);
+        principalRepository.saveAndFlush(principal);
+        assertEquals(200, login(MAPPED_USER, MAPPED_PASSWORD).getResponse().getStatus());
     }
 }

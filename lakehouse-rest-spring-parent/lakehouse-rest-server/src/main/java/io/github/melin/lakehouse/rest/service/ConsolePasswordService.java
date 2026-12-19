@@ -1,6 +1,7 @@
 package io.github.melin.lakehouse.rest.service;
 
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
+import io.github.melin.lakehouse.rest.domain.repo.PrincipalRepository;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.Digests;
 import java.nio.charset.StandardCharsets;
@@ -45,6 +46,7 @@ public class ConsolePasswordService {
     private static final String ABSENT_PASSWORD_DIGEST = "absent";
 
     private final RestServerProperties properties;
+    private final PrincipalRepository principals;
 
     private final AccessTokenService accessTokens;
 
@@ -113,6 +115,10 @@ public class ConsolePasswordService {
         }
 
         String principal = principalName(name);
+        if (principals.existsByNameAndDisabledTrue(principal)) {
+            limiter.recordFailure(rateLimit(), clientAddress, name);
+            throw new ApiException(401, null, null, "invalid username or password");
+        }
         AccessTokenService.Issued issued =
                 accessTokens.issue(principal, ClientCredentialsService.SCOPE_ALL);
         log.info("issued an access token for principal {} (console username={}, expires in {}s)",

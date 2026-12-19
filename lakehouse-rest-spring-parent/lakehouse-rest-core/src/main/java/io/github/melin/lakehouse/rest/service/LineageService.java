@@ -603,6 +603,8 @@ public class LineageService {
     public GraphPayload tables(String ref, String direction, Integer depth, String engine,
                                Integer maxNodes, boolean columnCount) {
         String root = requireRoot(ref);
+        Visibility visibility = new Visibility();
+        visibility.require(root);
         Direction dir = Direction.parse(direction);
         int hops = depth == null ? 1 : depth;
         int limit = maxNodes == null ? properties.getLineage().getMaxNodes() : maxNodes;
@@ -617,7 +619,7 @@ public class LineageService {
         }
 
         String engineFilter = engine == null || engine.isBlank() ? null : engine.trim();
-        long[] budgetCounts = directNeighbourCounts(root, dir, engineFilter);
+        long[] budgetCounts = directNeighbourCounts(root, dir, engineFilter, visibility);
 
         Map<String, LineageTableEdgeEntity> edges = new LinkedHashMap<>();
         Set<String> visited = new LinkedHashSet<>();
@@ -637,24 +639,27 @@ public class LineageService {
                 continue;
             }
             for (LineageTableEdgeEntity edge : neighbours(current.ref(), dir, engineFilter)) {
-                edges.putIfAbsent(edgeKey(edge), edge);
                 String next = nextRef(edge, current.ref(), dir);
-                if (next == null || visited.contains(next)) {
+                if (next == null || !visibility.allows(next)) {
                     continue;
                 }
-                if (visited.size() >= limit) {
+                if (!visited.contains(next) && visited.size() >= limit) {
                     truncated = true;
                     break outer;
+                }
+                edges.putIfAbsent(edgeKey(edge), edge);
+                if (visited.contains(next)) {
+                    continue;
                 }
                 visited.add(next);
                 queue.add(new Hop(next, current.hop() + 1));
             }
         }
 
-        Set<String> moreUpstream = boundaryWithMore(boundary, true);
-        Set<String> moreDownstream = boundaryWithMore(boundary, false);
+        Set<String> moreUpstream = boundaryWithMore(boundary, true, engineFilter, visibility);
+        Set<String> moreDownstream = boundaryWithMore(boundary, false, engineFilter, visibility);
         Map<String, NodeMeta> meta = describe(visited);
-        Map<String, Integer> columnCounts = columnCount ? columnCounts(visited, edges.values()) : Map.of();
+        Map<String, Integer> columnCounts = columnCount ? columnCounts(visited, edges.values(), visibility) : Map.of();
 
         // 边的顺序：按 lastSeen 倒序，让「最近写过」的边排在前面。
         // 布局不依赖顺序（§9.2 的确定性要求），但图例与列表会
@@ -685,6 +690,29 @@ public class LineageService {
         return new GraphPayload(full, compact);
     }
 
+    // 判权结果仅在单次请求内共享，下一次查询立即反映授权变化。
+    private final class Visibility {
+        private final boolean unrestricted = !authorizationService.enabled()
+                || authorizationService.isServiceAdmin(RequestContext.principal());
+        private final Map<String, Boolean> cache = new HashMap<>();
+
+        boolean allows(String ref) {
+            if (unrestricted) {
+                return true;
+            }
+            return cache.computeIfAbsent(ref, key -> LineageRefs.parse(key)
+                    .filter(p -> catalogRepository.findByPrefix(p.catalog()).isPresent())
+                    .map(p -> authorizationService.allows(p.catalog(), ResourceType.TABLE,
+                            p.namespace(), p.table(), Access.DESCRIBE)).orElse(false));
+        }
+
+        void require(String ref) {
+            if (!allows(ref)) {
+                throw ApiException.forbidden("DESCRIBE is required to read lineage");
+            }
+        }
+    }
+
     private String requireRoot(String ref) {
         if (ref == null || ref.isBlank()) {
             throw ApiException.badRequest("ref is required");
@@ -697,20 +725,24 @@ public class LineageService {
     }
 
     /** root 的直接邻居数（真实总数，不随 {@code maxNodes} 变化）。 */
-    private long[] directNeighbourCounts(String root, Direction dir, String engine) {
+    private long[] directNeighbourCounts(String root, Direction dir, String engine, Visibility visibility) {
         long upstream = 0;
         long downstream = 0;
         if (dir != Direction.DOWNSTREAM) {
             Set<String> refs = new HashSet<>();
             for (LineageTableEdgeEntity edge : upstreamEdges(root, engine)) {
-                refs.add(edge.getSourceRef());
+                if (visibility.allows(edge.getSourceRef())) {
+                    refs.add(edge.getSourceRef());
+                }
             }
             upstream = refs.size();
         }
         if (dir != Direction.UPSTREAM) {
             Set<String> refs = new HashSet<>();
             for (LineageTableEdgeEntity edge : downstreamEdges(root, engine)) {
-                refs.add(edge.getTargetRef());
+                if (visibility.allows(edge.getTargetRef())) {
+                    refs.add(edge.getTargetRef());
+                }
             }
             downstream = refs.size();
         }
@@ -760,7 +792,8 @@ public class LineageService {
      *
      * <p>一次 {@code in} 查询而不是逐节点查：300 个边界节点逐个查就是 300 次往返。
      */
-    private Set<String> boundaryWithMore(Collection<String> boundary, boolean upstream) {
+    private Set<String> boundaryWithMore(Collection<String> boundary, boolean upstream,
+                                         String engine, Visibility visibility) {
         if (boundary.isEmpty()) {
             return Set.of();
         }
@@ -770,13 +803,16 @@ public class LineageService {
                 : tableEdgeRepository.findBySourceRefHashIn(hashes);
         Set<String> result = new HashSet<>();
         for (LineageTableEdgeEntity edge : edges) {
-            result.add(upstream ? edge.getTargetRef() : edge.getSourceRef());
+            if ((engine == null || engine.equals(edge.getEngine()))
+                    && visibility.allows(upstream ? edge.getSourceRef() : edge.getTargetRef())) {
+                result.add(upstream ? edge.getTargetRef() : edge.getSourceRef());
+            }
         }
         return result;
     }
 
     private Map<String, Integer> columnCounts(Collection<String> nodes,
-                                              Collection<LineageTableEdgeEntity> edges) {
+                                              Collection<LineageTableEdgeEntity> edges, Visibility visibility) {
         Set<String> edgeKeys = new HashSet<>();
         for (LineageTableEdgeEntity edge : edges) {
             edgeKeys.add(edge.getSourceRef() + '\u0000' + edge.getTargetRef());
@@ -785,7 +821,7 @@ public class LineageService {
         Map<String, Set<String>> concealed = new HashMap<>();
         Map<String, Integer> counts = new HashMap<>();
         for (LineageColumnEdgeEntity edge : columnEdgeRepository.findByTargetRefHashIn(hashes)) {
-            if (!visibleColumnEdge(edge, concealed)) {
+            if (!visibleColumnEdge(edge, concealed, visibility)) {
                 continue;
             }
             String key = edge.getSourceRef() + '\u0000' + edge.getTargetRef();
@@ -914,6 +950,8 @@ public class LineageService {
     @Transactional(readOnly = true)
     public ColumnGraph columns(String ref, String direction, String engine) {
         String target = requireRoot(ref);
+        Visibility visibility = new Visibility();
+        visibility.require(target);
         Direction dir = Direction.parse(direction);
         String targetHash = Digests.sha256Hex(target);
 
@@ -922,7 +960,7 @@ public class LineageService {
         Map<String, List<LineageColumnEdgeEntity>> byColumn = new LinkedHashMap<>();
         if (dir != Direction.DOWNSTREAM) {
             for (LineageColumnEdgeEntity edge : columnEdgeRepository.findByTargetRefHash(targetHash)) {
-                if (!visibleColumnEdge(edge, concealed)) {
+                if (!visibleColumnEdge(edge, concealed, visibility)) {
                     continue;
                 }
                 byColumn.computeIfAbsent(edge.getTargetColumn(), key -> new ArrayList<>()).add(edge);
@@ -930,7 +968,7 @@ public class LineageService {
         }
         if (dir != Direction.UPSTREAM) {
             for (LineageColumnEdgeEntity edge : columnEdgeRepository.findBySourceRefHash(targetHash)) {
-                if (!visibleColumnEdge(edge, concealed)) {
+                if (!visibleColumnEdge(edge, concealed, visibility)) {
                     continue;
                 }
                 byColumn.computeIfAbsent(edge.getSourceColumn(), key -> new ArrayList<>()).add(edge);
@@ -1001,6 +1039,8 @@ public class LineageService {
             throw ApiException.badRequest("refs must not exceed " + MAX_COLUMN_EDGE_REFS + " entries");
         }
 
+        Visibility visibility = new Visibility();
+        nodes.forEach(visibility::require);
         Map<String, Integer> indexByRef = new HashMap<>();
         for (int i = 0; i < nodes.size(); i += 1) {
             indexByRef.put(nodes.get(i), i);
@@ -1013,7 +1053,7 @@ public class LineageService {
         Map<String, Set<String>> concealed = new HashMap<>();
         List<ColumnEdgeRow> edges = new ArrayList<>();
         for (LineageColumnEdgeEntity edge : columnEdgeRepository.findByTargetRefHashIn(hashes)) {
-            if (!visibleColumnEdge(edge, concealed)) {
+            if (!visibleColumnEdge(edge, concealed, visibility)) {
                 continue;
             }
             Integer targetIndex = indexByRef.get(edge.getTargetRef());
@@ -1043,7 +1083,12 @@ public class LineageService {
         return new ColumnEdgeGraph(nodes, edges);
     }
 
-    private boolean visibleColumnEdge(LineageColumnEdgeEntity edge, Map<String, Set<String>> concealed) {
+    private boolean visibleColumnEdge(LineageColumnEdgeEntity edge, Map<String, Set<String>> concealed,
+                                      Visibility visibility) {
+        if (!visibility.allows(edge.getTargetRef())
+                || (!edge.getSourceRef().isEmpty() && !visibility.allows(edge.getSourceRef()))) {
+            return false;
+        }
         return !concealed.computeIfAbsent(edge.getTargetRef(), this::hiddenLineageColumns)
                         .contains(edge.getTargetColumn())
                 && !concealed.computeIfAbsent(edge.getSourceRef(), this::hiddenLineageColumns)
@@ -1081,6 +1126,10 @@ public class LineageService {
         int size = limit == null || limit <= 0 ? 50 : Math.min(limit, MAX_RUN_PAGE);
         String needle = ref == null || ref.isBlank() ? null
                 : REF_SEPARATOR + escapeLike(ref.trim()) + REF_SEPARATOR;
+        Visibility visibility = new Visibility();
+        if (needle != null) {
+            visibility.require(ref.trim());
+        }
         Cursor parsed = Cursor.parse(cursor);
 
         Specification<LineageRunEntity> spec = (root, query, cb) -> {
@@ -1094,18 +1143,33 @@ public class LineageService {
             if (since != null) {
                 predicates.add(cb.greaterThanOrEqualTo(root.get("finishedAt"), since));
             }
-            if (parsed != null) {
-                predicates.add(cb.or(
-                        cb.lessThan(root.get("finishedAt"), parsed.finishedAt()),
-                        cb.and(cb.equal(root.get("finishedAt"), parsed.finishedAt()),
-                                cb.lessThan(root.get("id"), parsed.id()))));
-            }
             query.orderBy(cb.desc(root.get("finishedAt")), cb.desc(root.get("id")));
             return cb.and(predicates.toArray(new Predicate[0]));
         };
 
-        List<HistoryRow> page = runRepository.findBy(spec,
-                query -> query.as(HistoryRow.class).limit(size + 1).all());
+        // 先过滤再分页。游标始终指向已返回的可见记录。
+        List<HistoryRow> page = new ArrayList<>();
+        final int chunk = Math.max(size + 1, 64);
+        Cursor seek = parsed;
+        while (page.size() <= size) {
+            Cursor after = seek;
+            Specification<LineageRunEntity> window = after == null ? spec : spec.and((root, query, cb) ->
+                    cb.or(cb.lessThan(root.get("finishedAt"), after.finishedAt()),
+                            cb.and(cb.equal(root.get("finishedAt"), after.finishedAt()),
+                                    cb.lessThan(root.get("id"), after.id()))));
+            List<HistoryRow> rows = runRepository.findBy(window,
+                    query -> query.as(HistoryRow.class).limit(chunk).all());
+            for (HistoryRow row : rows) {
+                if (splitTargetRefs(row.getTargetRefs()).stream().anyMatch(visibility::allows)) {
+                    page.add(row);
+                }
+            }
+            if (rows.size() < chunk) {
+                break;
+            }
+            HistoryRow last = rows.get(rows.size() - 1);
+            seek = Cursor.of(last.getFinishedAt(), last.getId());
+        }
         String next = null;
         if (page.size() > size) {
             page = page.subList(0, size);
@@ -1117,7 +1181,7 @@ public class LineageService {
             summaries.add(new RunSummary(run.getRunId(), run.getEngine(), run.getEngineVersion(),
                     run.getStatementType(), run.getWriteMode(), run.getMode(), run.getPrincipal(),
                     nullToZero(run.getStartedAt()), nullToZero(run.getFinishedAt()),
-                    splitTargetRefs(run.getTargetRefs()), run.isColumnsTruncated()));
+                    splitTargetRefs(run.getTargetRefs()).stream().filter(visibility::allows).toList(), run.isColumnsTruncated()));
         }
         return new RunList(summaries, next);
     }
@@ -1138,14 +1202,24 @@ public class LineageService {
                         io.github.melin.lakehouse.rest.support.ResourceType.LINEAGE_RUN, runId));
         Map<String, Set<String>> concealed = new HashMap<>();
         boolean showAuditText = canReadLineageAuditText();
+        Visibility visibility = new Visibility();
+        if (splitTargetRefs(run.getTargetRefs()).stream().noneMatch(visibility::allows)) {
+            throw ApiException.managementNotExist(
+                    io.github.melin.lakehouse.rest.support.ResourceType.LINEAGE_RUN, runId);
+        }
         String rawSnapshot = run.getColumnSnapshotJson();
         List<TargetReport> targets = new ArrayList<>();
         if (rawSnapshot == null) {
             for (String ref : splitTargetRefs(run.getTargetRefs())) {
-                targets.add(new TargetReport(ref, null));
+                if (visibility.allows(ref)) {
+                    targets.add(new TargetReport(ref, null));
+                }
             }
         } else {
             for (TargetReport target : Json.read(rawSnapshot, TargetReport[].class)) {
+                if (!visibility.allows(target.table())) {
+                    continue;
+                }
                 if (target.columns() == null) {
                     targets.add(target);
                     continue;
@@ -1157,6 +1231,7 @@ public class LineageService {
                         continue;
                     }
                     List<ColumnSource> sources = column.sources().stream()
+                            .filter(source -> visibility.allows(source.table()))
                             .filter(source -> !concealed.computeIfAbsent(source.table(), this::hiddenLineageColumns)
                                     .contains(source.column()))
                             .toList();
@@ -1171,15 +1246,15 @@ public class LineageService {
                 targets.add(new TargetReport(target.table(), List.copyOf(columns)));
             }
         }
-        return new RunDetail(summary(run), showAuditText ? run.getSqlText() : null, run.getSqlHash(),
-                List.copyOf(targets), run.getAttributes(), rawSnapshot == null ? "LEGACY_UNAVAILABLE" : "AVAILABLE");
+        return new RunDetail(summary(run, visibility), showAuditText ? run.getSqlText() : null, run.getSqlHash(),
+                List.copyOf(targets), visibility.unrestricted ? run.getAttributes() : Map.of(), rawSnapshot == null ? "LEGACY_UNAVAILABLE" : "AVAILABLE");
     }
 
-    private RunSummary summary(LineageRunEntity run) {
+    private RunSummary summary(LineageRunEntity run, Visibility visibility) {
         return new RunSummary(run.getRunId(), run.getEngine(), run.getEngineVersion(),
                 run.getStatementType(), run.getWriteMode(), run.getMode(), run.getPrincipal(),
                 nullToZero(run.getStartedAt()), nullToZero(run.getFinishedAt()),
-                splitTargetRefs(run.getTargetRefs()), run.isColumnsTruncated());
+                splitTargetRefs(run.getTargetRefs()).stream().filter(visibility::allows).toList(), run.isColumnsTruncated());
     }
 
     private static List<String> splitTargetRefs(String targetRefs) {

@@ -323,11 +323,8 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
-import { catalogFormatOf, governanceTableRoute, ICEBERG, LANCE } from '@/utils/catalogFormat.js'
-import { icebergApi, collectPages, listAllNamespaces, namespaceLabel, namespaceLevels } from '@/api/iceberg.js'
-import { collectLancePages } from '@/utils/lancePages.js'
-import { lanceApi, lanceId, lanceNameOf } from '@/api/lance.js'
-import { catalogApi } from '@/api/catalog.js'
+import { catalogFormatOf, governanceTableRoute, LANCE } from '@/utils/catalogFormat.js'
+import { columnFields, databaseNames, tableNames } from '@/api/resourceCandidates.js'
 import { managementApi } from '@/api/management.js'
 import { policyApi } from '@/api/policy.js'
 import TipAlert from '@/components/TipAlert.vue'
@@ -385,42 +382,6 @@ async function loadCatalogs() {
 
 loadCatalogs()
 
-async function databaseNames(prefix) {
-  if (format.value === ICEBERG) return (await listAllNamespaces(prefix, { pageSize: 100 })).map(namespaceLabel)
-  if (format.value === LANCE) {
-    const names = await collectLancePages(query => lanceApi.listNamespaces(prefix, query), 'namespaces')
-    return names.map(lanceNameOf)
-  }
-  const payload = await catalogApi.listDatabases(prefix, { page: 1, pageSize: 2000 })
-  return (payload.databases || []).map(item => typeof item === 'string' ? item : item.name)
-}
-
-async function tableNames(prefix, database) {
-  if (format.value === ICEBERG) {
-    const levels = namespaceLevels(database)
-    const page = await collectPages(query => icebergApi.listTables(prefix, levels, query), 'identifiers', { pageSize: 100 })
-    return page.items.map(item => item.name)
-  }
-  if (format.value === LANCE) {
-    const id = lanceId(prefix, database)
-    const names = await collectLancePages(query => lanceApi.listTables(id, query), 'tables')
-    return names.map(lanceNameOf)
-  }
-  const payload = await catalogApi.listTables(prefix, database, { page: 1, pageSize: 2000 })
-  return (payload.tables || []).map(item => typeof item === 'string' ? item : item.name)
-}
-
-async function columnFields(prefix, database, table) {
-  if (format.value === ICEBERG) {
-    const { metadata } = await icebergApi.loadTable(prefix, namespaceLevels(database), table)
-    return metadata.schemas?.find(schema => schema['schema-id'] === metadata['current-schema-id'])?.fields
-  }
-  const detail = format.value === LANCE
-    ? await lanceApi.describeTable(lanceId(prefix, database, table), { detailed: true })
-    : await catalogApi.getTable(prefix, database, table)
-  return detail?.schema?.fields
-}
-
 watch(() => target.catalog, async (prefix, _, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
@@ -431,7 +392,7 @@ watch(() => target.catalog, async (prefix, _, onCleanup) => {
   databaseLoading.value = !!prefix
   if (!prefix) return
   try {
-    const names = await databaseNames(prefix)
+    const names = await databaseNames(format.value, prefix)
     if (active) databases.value = names
   } catch (cause) {
     if (active) notifyError(cause)
@@ -448,7 +409,7 @@ watch(() => target.database, async (database, _, onCleanup) => {
   tableLoading.value = !!database
   if (!database || !target.catalog) return
   try {
-    const names = await tableNames(target.catalog, database)
+    const names = await tableNames(format.value, target.catalog, database)
     if (active) tables.value = names
   } catch (cause) {
     if (active) notifyError(cause)
@@ -470,7 +431,7 @@ watch(() => [target.catalog, target.database, target.table], async ([prefix, dat
   if (!prefix || !database || !table) return
   try {
     const [fields, policy] = await Promise.all([
-      columnFields(prefix, database, table),
+      columnFields(format.value, prefix, database, table),
       policyApi.get(prefix, database, table),
     ])
     if (!active) return

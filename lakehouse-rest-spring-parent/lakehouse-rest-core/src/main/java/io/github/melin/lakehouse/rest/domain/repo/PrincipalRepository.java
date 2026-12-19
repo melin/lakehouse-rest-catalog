@@ -11,6 +11,12 @@ public interface PrincipalRepository extends JpaRepository<PrincipalEntity, Stri
 
     Optional<PrincipalEntity> findByName(String name);
 
+    boolean existsByNameAndDisabledTrue(String name);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select p from PrincipalEntity p where p.name = :name")
+    Optional<PrincipalEntity> lockByName(@org.springframework.data.repository.query.Param("name") String name);
+
     /**
      * 按 clientId 查主体。
      *

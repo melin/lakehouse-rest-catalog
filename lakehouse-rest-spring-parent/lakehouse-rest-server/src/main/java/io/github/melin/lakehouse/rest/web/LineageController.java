@@ -30,8 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code CatalogEndpointAuthorizationTests} 里覆盖——血缘是「关于表的关系」，
  * 不是「表上的操作」，不该挤进那张表。
  *
- * <p><b>读不判表级权限，写要判。</b>读走管理 API 的既有门禁（认证 + 服务管理员/授权），
- * 与事件页、{@code /meta} 一致：能看见目录的人能看见这张表的上游。写必须逐条 run 判
+ * <p>读取按表检查 DESCRIBE，服务管理员豁免。写必须逐条 run 判
  * 「能写目标表 + 能读源表」（{@code LineageService#requirePermission}），
  * 因为上报的是「我改了这张表」这句话——不能让人替别人声明。
  */

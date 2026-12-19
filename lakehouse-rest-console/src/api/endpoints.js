@@ -57,6 +57,7 @@ export const ENDPOINTS = {
   previewTable: { method: 'POST', path: '/api/console/v1/tables/{tableId}/preview' },
   // 分区选择器的数据源。与预览同一道门（TABLE 级 SELECT）：分区值与文件数本身就是
   // 数据分布信息。`?keyword=` 按分区值前缀过滤，`?page=`/`?pageSize=` 走全站远程分页。
+  snapshotFiles: { method: 'GET', path: '/api/console/v1/tables/{tableId}/snapshot-files' },
   listTablePartitions: { method: 'GET', path: '/api/console/v1/tables/{tableId}/partitions' },
   // 名字 → 内部 id。只给 Iceberg 表详情页用：它按名字加载表（LoadTableResult 里没有内部
   // id），而上面两条按 id 寻址。判权与预览同一道门（TABLE 级 SELECT）。
@@ -267,7 +268,8 @@ export const ENDPOINTS = {
   // ------------------------------------------------------------------ 管理 API：身份接入
   // 三件一组，缺一件都会让「登录成功但没有权限」只能靠翻日志：
   // 配置说「我以为什么」、连通性说「现在连不连得上」、claim 样例说「令牌里实际有什么」。
-  // 整组**只读**：这几项是部署配置，改它们等于改准入规则，得走 yml + 重启。
+  // 仅启停与 scope 支持在线更新，信任来源仍由部署配置。
+  updateIdentityProvider: { method: 'PUT', path: '/api/management/v1/identity-provider' },
   identityProvider: { method: 'GET', path: '/api/management/v1/identity-provider' },
   // 主动探活（会真的向 IdP 发请求）：POST 而非 GET，避免被缓存或预览链接触发
   probeIdentityProvider: { method: 'POST', path: '/api/management/v1/identity-provider/probe' },

@@ -133,7 +133,8 @@ public class PrincipalService {
     /** {@code PUT /principals/{principalName}}。 */
     @Transactional
     public Principal update(String name, UpdatePrincipalRequest request) {
-        PrincipalEntity entity = require(name);
+        PrincipalEntity entity = principalRepository.lockByName(name)
+                .orElseThrow(() -> ApiException.managementNotExist(ResourceType.PRINCIPAL, name));
         if (request == null || request.currentEntityVersion() == null) {
             throw ApiException.badRequest("currentEntityVersion is required");
         }
@@ -141,15 +142,23 @@ public class PrincipalService {
             throw ApiException.entityVersionMismatch(ResourceType.PRINCIPAL, name,
                     request.currentEntityVersion(), entity.getEntityVersion());
         }
-        if (request.properties() == null) {
-            throw ApiException.badRequest("properties is required");
+        if (request.properties() == null && request.disabled() == null) {
+            throw ApiException.badRequest("properties or disabled is required");
         }
-        entity.setProperties(new LinkedHashMap<>(request.properties()));
+        if (request.disabled() != null) {
+            if (request.disabled() && entity.getName().equalsIgnoreCase(RequestContext.principal())) {
+                throw ApiException.badRequest("Cannot disable the current principal");
+            }
+            entity.setDisabled(request.disabled());
+        }
+        if (request.properties() != null) {
+            entity.setProperties(new LinkedHashMap<>(request.properties()));
+        }
         entity.setEntityVersion(entity.getEntityVersion() + 1);
         entity.touch(RequestContext.principal(), RequestContext.now());
         PrincipalEntity saved = principalRepository.save(entity);
         events.publish(CatalogEventType.PRINCIPAL_UPDATED, "", CatalogEvent.TARGET_PRINCIPAL, name,
-                Map.of("entityVersion", saved.getEntityVersion()));
+                Map.of("entityVersion", saved.getEntityVersion(), "disabled", saved.isDisabled()));
         return toDto(saved);
     }
 

@@ -102,3 +102,7 @@ labels 与 policies 本服务端未实现；权限那 3 个是**当前唯一的�
   - `PermissionManagementTests` —— 权限端点的增删查、词表校验、分页与过滤。
 - `scripts/verify-management-contract.py` 仍在校验 `docs/management-api-contract.md`
   与 Polaris 规格逐行一致——那是**存档文档**的自洽性，不再代表服务端行为。
+
+### 主体停用和恢复
+
+V13 为存量主体设置 disabled=false。管理员使用 `PUT /principals/{principalName}` 提交 currentEntityVersion 与 disabled 即可停用或恢复其他主体，省略 properties 时保留原属性。停用期间阻止新登录和使用已有令牌。恢复后未过期的令牌可能再次可用。密钥轮换保留 clientId，旧密钥不能再换票。

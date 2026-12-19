@@ -339,6 +339,9 @@
               size="small"
               empty-text="这张表还没有快照（还没有写入过数据）"
             >
+              <el-table-column label="文件" width="100">
+                <template #default="{ row }"><SnapshotFiles :table-id="table0.id" :snapshot="row.id" /></template>
+              </el-table-column>
               <el-table-column label="快照 ID" min-width="170">
                 <template #default="{ row }"><span class="pc-mono">{{ row.id }}</span></template>
               </el-table-column>
@@ -794,6 +797,7 @@
 </template>
 
 <script setup>
+import SnapshotFiles from '@/components/SnapshotFiles.vue'
 import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 

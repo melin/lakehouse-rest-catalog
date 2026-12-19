@@ -201,6 +201,21 @@ public class IcebergPreviewTable implements PreviewTable {
     }
 
     @Override
+    public List<SnapshotFile> snapshotFiles() {
+        if (snapshotId == null) {
+            return List.of();
+        }
+        var files = new java.util.TreeMap<String, SnapshotFile>();
+        for (var plannedFile : plan()) {
+            var file = plannedFile.task().file();
+            String path = file.path().toString();
+            String name = path.substring(path.lastIndexOf('/') + 1).split("[?#]", 2)[0];
+            files.putIfAbsent(path, new SnapshotFile(name, file.fileSizeInBytes(), file.recordCount()));
+        }
+        return List.copyOf(files.values());
+    }
+
+    @Override
     public int totalFiles() {
         return plan().size();
     }

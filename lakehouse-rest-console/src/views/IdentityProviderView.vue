@@ -13,13 +13,16 @@
     </PageHeader>
 
     <TipAlert type="info" class="pc-hint">
-      <template #title>这一页只读</template>
-      这里的每一项都来自部署配置（<code>application.yml</code> / ConfigMap / 环境变量）。
-      做成可在线修改意味着「一个登录进来的人可以改掉自己的准入规则」，而配错的表现是
-      <b>所有人都登不上</b>——那需要重启、回滚与审计流程。改配置请改 <code>lakehouse.rest.auth.console.oidc.*</code>
-      后重启服务端，本页用来确认改完的效果。
+      <template #title>登录设置</template>
+      签发者、客户端及身份映射由部署配置管理。管理员可以暂停登录或缩小登录范围。
+      停用前请确认另有可用的管理员登录方式。
     </TipAlert>
 
+    <el-form v-if="configView.configured" inline @submit.prevent="saveSettings">
+      <el-form-item label="启用 OIDC"><el-switch v-model="enabled" /></el-form-item>
+      <el-form-item label="Scope"><el-input v-model="scope" placeholder="openid profile email" /></el-form-item>
+      <el-button type="primary" native-type="submit" :loading="saving">保存登录设置</el-button>
+    </el-form>
     <div class="pc-idp-grid">
       <PanelCard>
         <SectionTitle title="生效配置" />
@@ -233,7 +236,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { Connection, Refresh } from '@element-plus/icons-vue'
 
 import { describeError } from '@/api/client.js'
@@ -244,15 +247,10 @@ import ResourceState from '@/components/ResourceState.vue'
 import SectionTitle from '@/components/SectionTitle.vue'
 import TimeText from '@/components/TimeText.vue'
 import TipAlert from '@/components/TipAlert.vue'
-import { onConsoleRefresh, useResource } from '@/composables/index.js'
+import { confirmDanger, notifyError, notifySuccess, onConsoleRefresh, useResource } from '@/composables/index.js'
 
 /**
  * OIDC 配置页（原型 `#idp`）。
- *
- * <p><b>为什么是只读页。</b>这一页的每一项都是部署配置。让它可写意味着「一个登录进来的人
- * 能改掉自己的准入规则」，而配错的表现是所有人都登不上——那需要重启与回滚，
- * 不是浏览器能承担的操作。所以这里做的是「把黑盒打开」：配置是什么、
- * 现在连不连得上、最近登录的人带回了什么 claim。
  *
  * <p><b>为什么三块必须放在一起。</b>「登录成功但没有权限」这一个现象至少有两个根因：
  * 配置写错了（`group-claim` / `sync-mode`），或者 IdP 根本没给那个 claim。
@@ -263,6 +261,30 @@ const { loading, error, data: config, load } = useResource(() => managementApi.g
 
 /** 未取到时给一份空壳：模板里到处是可选链，但 `config` 本身不能是 null。 */
 const configView = computed(() => config.value || {})
+const enabled = ref(false)
+const scope = ref('')
+const saving = ref(false)
+watch(config, value => {
+  enabled.value = Boolean(value?.enabled)
+  scope.value = value?.scope || ''
+}, { immediate: true })
+
+async function saveSettings() {
+  const body = { enabled: enabled.value, scope: scope.value.trim() || null, revision: config.value.revision }
+  if (!body.enabled && !(await confirmDanger({
+    title: '暂停 OIDC 登录', target: config.value.issuer,
+    detail: '当前 OIDC 会话将无法继续访问，请确认其他管理员登录方式可用。', confirmText: '暂停',
+  }))) return
+  saving.value = true
+  try {
+    config.value = await managementApi.updateIdentityProvider(body)
+    notifySuccess('登录设置已保存')
+  } catch (error) {
+    notifyError(error)
+  } finally {
+    saving.value = false
+  }
+}
 
 const probing = ref(false)
 const probe = ref(null)

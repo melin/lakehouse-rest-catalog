@@ -48,7 +48,7 @@
 | FRS-0034 | table-optimization | [终态保护](openspec/specs/table-optimization/spec.md#requirement-终态保护) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0034) |
 | FRS-0035 | catalog-admin | [目录生命周期](openspec/specs/catalog-admin/spec.md#requirement-目录生命周期) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0035) |
 | FRS-0036 | catalog-admin | [目录属性与默认值](openspec/specs/catalog-admin/spec.md#requirement-目录属性与默认值) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0036) |
-| FRS-0037 | catalog-admin | [主体管理与密钥轮换](openspec/specs/catalog-admin/spec.md#requirement-主体管理与密钥轮换) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0037) |
+| FRS-0037 | catalog-admin | [主体管理与密钥轮换](openspec/specs/catalog-admin/spec.md#requirement-主体管理与密钥轮换) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0037) |
 | FRS-0038 | catalog-admin | [角色装配与授权查询](openspec/specs/catalog-admin/spec.md#requirement-角色装配与授权查询) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0038) |
 | FRS-0039 | paimon | [配置发现与数据库管理](openspec/specs/paimon/spec.md#requirement-配置发现与数据库管理) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0039) |
 | FRS-0040 | paimon | [表类型与位置](openspec/specs/paimon/spec.md#requirement-表类型与位置) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0040) |
@@ -117,13 +117,13 @@
 | FRS-0107 | sensitive-data | [探测与分类分级](openspec/specs/sensitive-data/spec.md#requirement-探测与分类分级) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0107) |
 | FRS-0108 | sensitive-data | [受限采样](openspec/specs/sensitive-data/spec.md#requirement-受限采样) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0108) |
 | FRS-0109 | sensitive-data | [扫描计划和执行路由](openspec/specs/sensitive-data/spec.md#requirement-扫描计划和执行路由) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0109) |
-| FRS-0110 | sensitive-data | [扫描回调](openspec/specs/sensitive-data/spec.md#requirement-扫描回调) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0110) |
+| FRS-0110 | sensitive-data | [扫描回调](openspec/specs/sensitive-data/spec.md#requirement-扫描回调) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0110) |
 | FRS-0111 | sensitive-data | [血缘传播与人工优先](openspec/specs/sensitive-data/spec.md#requirement-血缘传播与人工优先) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0111) |
 | FRS-0112 | sensitive-data | [分类结果消费](openspec/specs/sensitive-data/spec.md#requirement-分类结果消费) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0112) |
 | FRS-0113 | lineage | [Spark 读写关系采集](openspec/specs/lineage/spec.md#requirement-spark-读写关系采集) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0113) |
 | FRS-0114 | lineage | [列依赖解析](openspec/specs/lineage/spec.md#requirement-列依赖解析) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0114) |
 | FRS-0115 | lineage | [异步上报与故障隔离](openspec/specs/lineage/spec.md#requirement-异步上报与故障隔离) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0115) |
-| FRS-0116 | lineage | [上下游图与列可见性](openspec/specs/lineage/spec.md#requirement-上下游图与列可见性) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0116) |
+| FRS-0116 | lineage | [上下游图与列可见性](openspec/specs/lineage/spec.md#requirement-上下游图与列可见性) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0116) |
 | FRS-0117 | lineage | [历史查询和清理](openspec/specs/lineage/spec.md#requirement-历史查询和清理) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0117) |
 | FRS-0122 | data-quality | [完整性与有效性](openspec/specs/data-quality/spec.md#requirement-完整性与有效性) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0122) |
 | FRS-0123 | data-quality | [运行申请与单次授权](openspec/specs/data-quality/spec.md#requirement-运行申请与单次授权) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0123) |
@@ -194,7 +194,7 @@
 
 ## 待验收复核
 
-以 [03a95cc](https://github.com/melin/lakehouse-rest-catalog/commit/03a95cc) 的 94 条待验收需求为起点。P0 优先检查身份授权、凭据与对象存储、行列策略，以及预览、血缘、扫描、质量回写和审计中的访问控制。点击编号查看代码、证据边界及下一步。此次仅读取代码和既有记录，未执行测试。
+以 [03a95cc](https://github.com/melin/lakehouse-rest-catalog/commit/03a95cc) 的 94 条待验收需求为起点。P0 优先检查身份授权、凭据与对象存储、行列策略，以及预览、血缘、扫描、质量回写和审计中的访问控制。点击编号查看代码、证据边界及下一步。初次复核仅读取代码和既有记录，以下分组保留当时的分类。
 
 本批 94 条中，2 条已有证据通过，7 条存在实现缺口，7 条需确认范围，78 条缺验收证据。FRS-0021 补齐两个场景后仍计入缺验收证据。原有 31 条待规划需求未纳入本次复核。
 
@@ -205,7 +205,9 @@
 
 ### P0（32 条）
 
-**实现缺口（6）**
+**初次复核的实现缺口（6）**
+
+后续修复中，FRS-0116、FRS-0110、FRS-0037 已通过全部场景。FRS-0068 仅开放部署范围内的启停和 scope 更新，待外部配置重启验证。FRS-0093、FRS-0098 已补功能，待三格式授权界面、非空 Iceberg 快照与数据访问配置验收。详见[本轮回归记录](docs/frs/acceptance.md#p0-修复回归)。
 
 - [FRS-0037 主体管理与密钥轮换](docs/frs/acceptance.md#frs-0037)、[FRS-0068 身份提供方管理](docs/frs/acceptance.md#frs-0068)、[FRS-0093 授权管理与候选对象](docs/frs/acceptance.md#frs-0093)、[FRS-0098 表文件和数据访问](docs/frs/acceptance.md#frs-0098)、[FRS-0110 扫描回调](docs/frs/acceptance.md#frs-0110)
 - [FRS-0116 上下游图与列可见性](docs/frs/acceptance.md#frs-0116)

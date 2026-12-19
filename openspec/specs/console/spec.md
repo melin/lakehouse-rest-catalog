@@ -45,7 +45,7 @@
 
 ### Requirement: 授权管理与候选对象
 
-系统 SHALL 将授权候选对象限定在所选资源范围。
+系统 SHALL 将授权候选对象限定在所选资源范围。Paimon、Iceberg、Lance 使用各自的库、表和列候选。列选择仅用于单表 SELECT 白名单。
 
 #### Scenario: 为主体装配角色并访问多级命名空间
 

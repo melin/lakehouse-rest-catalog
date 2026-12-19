@@ -44,6 +44,22 @@ public class TablePreviewController {
     private final AuthorizationService authorizationService;
 
     private final DataPolicyService dataPolicyService;
+    private final io.github.melin.lakehouse.rest.config.RestServerProperties properties;
+
+    @GetMapping("/api/console/v1/tables/{tableId}/snapshot-files")
+    public ResponseEntity<?> snapshotFiles(@PathVariable String tableId,
+                                          @RequestParam long snapshotId,
+                                          @RequestParam(defaultValue = "1") int page,
+                                          @RequestParam(defaultValue = "50") int pageSize) {
+        PreviewTarget target = previewService.resolve(tableId);
+        requireSelect(target, "list snapshot files");
+        requireNotProtected(target);
+        if (!properties.getFileBrowser().isEnabled()) {
+            throw io.github.melin.lakehouse.rest.support.ApiException.forbidden("File browser disabled");
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(previewService.snapshotFiles(target, snapshotId, page, pageSize));
+    }
 
     /**
      * {@code POST /api/console/v1/tables/{tableId}/preview}：读一页数据。

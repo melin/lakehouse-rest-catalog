@@ -87,8 +87,11 @@
           <el-table-column label="创建时间" width="170">
             <template #default="{ row }"><TimeText :millis="row.createTimestamp" /></template>
           </el-table-column>
-          <el-table-column label="操作" width="150" fixed="right">
+          <el-table-column label="操作" width="215" fixed="right">
             <template #default="{ row }">
+              <el-button link :type="row.disabled ? 'success' : 'danger'" @click="toggleAccess(row)">
+                {{ row.disabled ? '恢复' : '停用' }}
+              </el-button>
               <IconAction icon="Avatar" label="角色" type="primary" @click="openRoles(row)" />
               <!-- 同步只对 IdP 来的主体有意义：本地主体没有 IDP 来源的成员关系可收敛 -->
               <IconAction
@@ -411,6 +414,25 @@ async function saveCreate() {
 }
 
 // ------------------------------------------------------------------ 密钥
+
+async function toggleAccess(row) {
+  const action = row.disabled ? '恢复' : '停用'
+  if (!(await confirmDanger({
+    title: action + '主体',
+    target: action + '「' + row.name + '」？',
+    detail: '保留角色和密钥。停用期间拒绝登录和访问令牌认证，已下发的存储票据仍按原期限生效。',
+    confirmText: action,
+  }))) return
+  try {
+    await managementApi.updatePrincipal(row.name, {
+      currentEntityVersion: row.entityVersion, disabled: !row.disabled,
+    })
+    notifySuccess('已' + action)
+    reload()
+  } catch (error) {
+    notifyError(error)
+  }
+}
 
 async function rotate(row) {
   const ok = await confirmDanger({

@@ -158,7 +158,13 @@ export async function request(name, { params = {}, body, form, ...rest } = {}) {
   let payload = null
   if (text) {
     try {
-      payload = JSON.parse(text)
+      // Iceberg 的长整型快照 ID 经 Number 舍入后会指向另一版本。
+      payload = name === 'icebergLoadTable' ? JSON.parse(text, (key, value, context) => {
+        if (key.endsWith('snapshot-id') && typeof value === 'number' && !Number.isSafeInteger(value)) {
+          return context?.source ?? value
+        }
+        return value
+      }) : JSON.parse(text)
     } catch {
       payload = null
     }

@@ -74,6 +74,7 @@ class IcebergPreviewTableTests {
         assertEquals(Map.of(), table.partitionTransforms());
         assertEquals(List.of(), table.partitions());
         assertEquals(0, table.totalFiles());
+        assertTrue(table.snapshotFiles().isEmpty());
         assertEquals(0, table.countFiles(List.of()));
     }
 

@@ -136,7 +136,7 @@ class PostgresDdlGeneratorTests {
      * 失败会同时落在两个类上——这比让一个类去 import 另一个类的常量更能说明「方言
      * 无关的表数事实被两处都读到了」。两份不一致时先看这里与 MySQL 那份的差值。
      */
-    private static final int EXPECTED_TABLES = 40;
+    private static final int EXPECTED_TABLES = 42;
 
     /** 表级注释：{@code comment on table X is '...'}。 */
     private static final Pattern TABLE_COMMENT = Pattern.compile(

@@ -44,6 +44,10 @@ import org.springframework.transaction.annotation.Transactional;
  */
 public interface SensitivityScanRepository extends JpaRepository<SensitivityScanEntity, String> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from SensitivityScanEntity s where s.id = :id")
+    Optional<SensitivityScanEntity> lockForReport(@Param("id") String id);
+
     /** 全局列表，最近的在最前。 */
     List<SensitivityScanEntity> findAllByOrderByCreatedAtDesc();
 
@@ -203,8 +207,7 @@ public interface SensitivityScanRepository extends JpaRepository<SensitivityScan
      * 「扫了 100 张、计数说 97」）。条件 {@code status = 'RUNNING'} 让「取消之后迟到的回调」
      * 不落进任何计数里——那种计数没有归属。
      *
-     * <p>0 行返回值的处置是**不报错**：迟到的回调在取消之后本来就会发生，把它变成 500
-     * 只会让作业侧把一次正常的取消当成故障。调用方记 WARN 即可。
+     * <p>返回 0 时调用方抛出 409，使回执、发现、标签和计数一起回滚。
      */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Transactional

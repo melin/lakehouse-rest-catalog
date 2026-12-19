@@ -155,7 +155,8 @@
               <el-radio-button value="catalog">Catalog</el-radio-button>
               <el-radio-button value="database">{{ scopeTerm }}</el-radio-button>
               <el-radio-button value="table">Table</el-radio-button>
-              <el-radio-button value="view">View</el-radio-button>
+              <el-radio-button value="column">Column</el-radio-button>
+              <el-radio-button v-if="format !== LANCE" value="view">View</el-radio-button>
             </el-radio-group>
           </el-form-item>
 
@@ -186,6 +187,7 @@
           >
             <el-select
               v-model="form.objects"
+              :multiple-limit="form.scope === 'column' ? 1 : 0"
               multiple
               filterable
               clearable
@@ -198,6 +200,14 @@
             >
               <el-option v-for="name in objectOptions" :key="name" :label="name" :value="name" />
             </el-select>
+          </el-form-item>
+
+          <el-form-item v-if="form.scope === 'column'" label="列白名单" required>
+            <el-select v-model="form.columns" multiple filterable class="pc-full"
+              :disabled="form.objects.length !== 1" :loading="columnsLoading" placeholder="选择单张表的可读列">
+              <el-option v-for="name in columnOptions" :key="name" :label="name" :value="name" />
+            </el-select>
+            <div class="pc-field-hint">同一主体在该表上的列授权将由此次选择整体替换。</div>
           </el-form-item>
 
           <!-- 权限项跟着作用范围走：四级各一组（标签也随范围变），
@@ -216,6 +226,7 @@
                 <el-checkbox v-model="dbPerms.DROP" size="small">Drop</el-checkbox>
                 <el-checkbox v-model="dbPerms.DESCRIBE" size="small">Describe</el-checkbox>
               </template>
+              <span v-else-if="form.scope === 'column'">SELECT</span>
               <template v-else-if="form.scope === 'view'">
                 <el-checkbox v-model="viewPerms.SELECT" size="small">Select</el-checkbox>
                 <el-checkbox v-model="viewPerms.DESCRIBE" size="small">Describe</el-checkbox>
@@ -300,12 +311,13 @@ import PanelCard from '@/components/PanelCard.vue'
 import ResourceState from '@/components/ResourceState.vue'
 import TablePager from '@/components/TablePager.vue'
 import { catalogApi } from '@/api/catalog.js'
-import { icebergApi, listAllNamespaces, namespaceLabel, namespaceLevels } from '@/api/iceberg.js'
+import { icebergApi, collectPages, namespaceLevels } from '@/api/iceberg.js'
 import { managementApi } from '@/api/management.js'
 import { permissionApi } from '@/api/permission.js'
 import { confirmDanger, notifyError, notifySuccess, onConsoleRefresh, useRemotePaging } from '@/composables/index.js'
 import { session } from '@/store/session.js'
-import { isIcebergCatalog } from '@/utils/catalogFormat.js'
+import { columnFields, databaseNames, tableNames } from '@/api/resourceCandidates.js'
+import { isIcebergCatalog, catalogFormatOf, LANCE } from '@/utils/catalogFormat.js'
 import { formatDate, formatTime } from '@/utils/format.js'
 
 /**
@@ -367,6 +379,8 @@ function resetForCatalog() {
 
 /** 清空表单：授权对象、作用范围、有效期、已勾选权限一起复位。 */
 function resetForm() {
+  objectRequest++
+  objectsLoading.value = false
   form.grantees = []
   form.scope = 'table'
   form.database = ''
@@ -441,6 +455,7 @@ async function loadGranteeOptions() {
  * 猜错的后果是拿 Paimon 的 `databases/**` 去打一个 Iceberg catalog（一串 404，
  * 看着像故障而不像「格式不同」）。
  */
+const format = computed(() => catalogFormatOf(session.catalogByName(catalogName.value)))
 const icebergCatalog = computed(() => isIcebergCatalog(session.catalogByName(catalogName.value)))
 
 async function ensureCatalogs() {
@@ -449,7 +464,7 @@ async function ensureCatalogs() {
 }
 
 /** 那一层的叫法：Iceberg 叫 namespace，Paimon 叫 database。 */
-const scopeTerm = computed(() => (icebergCatalog.value ? 'Namespace' : 'Database'))
+const scopeTerm = computed(() => (icebergCatalog.value || format.value === LANCE ? 'Namespace' : 'Database'))
 
 const databases = ref([])
 const databasesLoading = ref(false)
@@ -470,21 +485,17 @@ const maxPageSize = computed(() => session.state.meta?.service?.maxPageSize || 1
  */
 async function loadDatabases() {
   if (!catalogName.value) return
+  const prefix = catalogName.value
+  databases.value = []
   databasesLoading.value = true
   try {
     await ensureCatalogs()
-    if (icebergCatalog.value) {
-      const levels = await listAllNamespaces(catalogName.value, { pageSize: maxPageSize.value })
-      databases.value = levels.map(namespaceLabel)
-    } else {
-      const payload = await catalogApi.listDatabases(catalogName.value, { maxResults: 1000 })
-      databases.value = payload.databases || []
-    }
+    const names = await databaseNames(format.value, prefix)
+    if (prefix === catalogName.value) databases.value = names
   } catch (error) {
-    databases.value = []
-    notifyError(error)
+    if (prefix === catalogName.value) notifyError(error)
   } finally {
-    databasesLoading.value = false
+    if (prefix === catalogName.value) databasesLoading.value = false
   }
 }
 
@@ -501,44 +512,62 @@ async function onScopeChange() {
   await loadObjects()
 }
 
+let objectRequest = 0
 async function loadObjects() {
+  const current = ++objectRequest
   objectOptions.value = []
+  objectsLoading.value = false
   if (!isObjectScope.value || !catalogName.value || !form.database) return
+  const prefix = catalogName.value
+  const db = form.database
   objectsLoading.value = true
   try {
     await ensureCatalogs()
-    if (icebergCatalog.value) {
-      // 层级数组由显示名还原：列表里的层级名可能含点，理论上会切错，但这里的候选
-      // 就来自 loadDatabases 的列表，同一个命名空间不会既在这里又在别处
-      const levels = namespaceLevels(form.database)
-      const isView = form.scope === 'view'
-      const payload = isView
-        ? await icebergApi.listViews(catalogName.value, levels, { pageSize: maxPageSize.value })
-        : await icebergApi.listTables(catalogName.value, levels, { pageSize: maxPageSize.value })
-      // Iceberg 的列表响应是 identifiers（`{namespace, name}`），不是名字数组
-      objectOptions.value = (payload?.identifiers || []).map((item) => item.name)
+    if (current !== objectRequest) return
+    let names
+    if (form.scope !== 'view') {
+      names = await tableNames(format.value, prefix, db)
+    } else if (icebergCatalog.value) {
+      const page = await collectPages(query => icebergApi.listViews(prefix, namespaceLevels(db), query),
+        'identifiers', { pageSize: maxPageSize.value })
+      names = page.items.map(item => item.name)
     } else {
-      // 两个端点的列表字段名不同：表是 tables、视图是 views（与 catalog API 一致）
-      const isView = form.scope === 'view'
-      const payload = isView
-        ? await catalogApi.listViews(catalogName.value, form.database, { maxResults: 1000 })
-        : await catalogApi.listTables(catalogName.value, form.database, { maxResults: 1000 })
-      objectOptions.value = (isView ? payload.views : payload.tables) || []
+      names = (await catalogApi.listViews(prefix, db, { maxResults: 1000 })).views || []
     }
+    if (current === objectRequest) objectOptions.value = names
   } catch (error) {
-    objectOptions.value = []
-    notifyError(error)
+    if (current === objectRequest) notifyError(error)
   } finally {
-    objectsLoading.value = false
+    if (current === objectRequest) objectsLoading.value = false
   }
 }
 
 // ------------------------------------------------------------------ 权限表单
 
-const form = reactive({ grantees: [], scope: 'table', database: '', objects: [], expireMode: 'permanent', expireDate: '' })
+const form = reactive({ grantees: [], scope: 'table', database: '', objects: [], columns: [], expireMode: 'permanent', expireDate: '' })
 
 /** 只有表 / 视图两级要选具体对象；catalog 与 database 两级直接落在整层上。 */
-const isObjectScope = computed(() => form.scope === 'table' || form.scope === 'view')
+const isObjectScope = computed(() => ['table', 'column', 'view'].includes(form.scope))
+const columnOptions = ref([])
+const columnsLoading = ref(false)
+
+watch(() => [catalogName.value, form.scope, form.database, form.objects[0]], async ([prefix, scope, db, table], _, cleanup) => {
+  form.columns = []
+  columnOptions.value = []
+  columnsLoading.value = false
+  if (scope !== 'column' || !table || !db) return
+  let stale = false
+  cleanup(() => { stale = true })
+  columnsLoading.value = true
+  try {
+    const fields = await columnFields(format.value, prefix, db, table)
+    if (!stale) columnOptions.value = (fields || []).map(field => field.name)
+  } catch (error) {
+    if (!stale) notifyError(error)
+  } finally {
+    if (!stale) columnsLoading.value = false
+  }
+}, { flush: 'sync' })
 
 /** 新增授权表单放在弹窗里（页面上只留「添加授权」按钮），避免列表被长表单挤到首屏之外。 */
 const dialogOpen = ref(false)
@@ -562,6 +591,7 @@ const viewPerms = reactive({ SELECT: false, DESCRIBE: false, ALTER: false, DROP:
 const PERM_LABELS = {
   catalog: 'Catalog 权限',
   database: 'Database 权限',
+  column: 'Column 权限',
   table: 'Table 权限',
   view: 'View 权限',
 }
@@ -576,6 +606,7 @@ const permLabel = computed(() => (form.scope === 'database'
  * UPDATE 赋权（服务端词表里写数据是一体的），因此这里用 Set 去重。
  */
 const selectedAccesses = computed(() => {
+  if (form.scope === 'column') return ['SELECT']
   const accesses = new Set()
   if (form.scope === 'catalog') {
     if (catalogPerms.CREATEDATABASE) accesses.add('CREATEDATABASE')
@@ -642,6 +673,7 @@ const previewScope = computed(() => {
 const scopeReady = computed(() => {
   if (form.scope === 'catalog') return true
   if (!form.database) return false
+  if (form.scope === 'column') return form.objects.length === 1 && form.columns.length > 0
   return !isObjectScope.value || form.objects.length > 0
 })
 
@@ -663,7 +695,7 @@ function buildResource(object) {
   if (form.scope === 'catalog') return { type: 'CATALOG' }
   if (form.scope === 'database') return { type: 'DATABASE', database: form.database }
   if (form.scope === 'view') return { type: 'VIEW', database: form.database, view: object }
-  return { type: 'TABLE', database: form.database, table: object }
+  return { type: form.scope === 'column' ? 'COLUMN' : 'TABLE', database: form.database, table: object }
 }
 
 async function submit() {
@@ -677,6 +709,10 @@ async function submit() {
   }
   if (isObjectScope.value && !form.objects.length) {
     notifyError(new Error(`请选择要授权的${form.scope === 'view' ? '视图' : '表'}，或把作用范围改成 Database`))
+    return
+  }
+  if (form.scope === 'column' && !scopeReady.value) {
+    notifyError(new Error('请选择一张表及至少一列'))
     return
   }
   if (!selectedAccesses.value.length) {
@@ -701,6 +737,7 @@ async function submit() {
         for (const access of selectedAccesses.value) {
           await permissionApi.grant(catalogName.value, {
             resource: buildResource(object),
+            columns: form.scope === 'column' ? { columnNames: [...form.columns] } : undefined,
             access,
             principal,
             // 长期有效不带该字段（省略即永不过期）；重复授予同一身份会覆盖过期时间

@@ -21,6 +21,9 @@ export const previewApi = {
    * @param {string} database 库名（多级 namespace 是点号拼接的显示名）
    * @param {string} table 表名
    */
+  snapshotFiles: (tableId, snapshotId, page, pageSize) =>
+    get('snapshotFiles', { params: { tableId, query: { snapshotId, page, pageSize } } }),
+
   lookupTable: (prefix, database, table) =>
     get('lookupPreviewTable', { params: { query: { prefix, database, table } } }),
 

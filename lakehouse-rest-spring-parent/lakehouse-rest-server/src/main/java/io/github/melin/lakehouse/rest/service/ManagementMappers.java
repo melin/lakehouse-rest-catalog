@@ -32,7 +32,7 @@ public final class ManagementMappers {
                 entity.getExternalId(),
                 entity.getDisplayName(),
                 entity.getEmail(),
-                entity.getLastLoginAt());
+                entity.getLastLoginAt(), entity.isDisabled());
     }
 
     /** 实体 → 规格 {@code PrincipalRole}。 */

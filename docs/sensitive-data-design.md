@@ -703,6 +703,8 @@ DQ 的规则可以按标签匹配：「所有 `L3+` 列必须有 completeness �
 | `GET` / `POST` | `/sensitivity-schedules` | **调度项**（本轮拍板自建，§5.6.3）：列表 / 新建。`POST` 校验 cron 合法性、范围递进（`table` 有值则 `database` 必须有值）、`execution=SPARK` 时目标 catalog 可派发（否则 400，与 `POST /sensitivity-scans` 同一条 fail-closed） |
 | `GET` / `PUT` / `DELETE` | `/sensitivity-schedules/{id}` | 详情 / 改（含启停；`PUT` 带 `entityVersion` 走乐观锁）/ 删。**改 cron 会重算 `next_run_at`**（§4.6：人工编辑的乐观锁与调度的抢占令牌是两把，别合并） |
 
+**逐表回执（V12）** 同一扫描 ID、库名、表名只结算一次。扫描行加锁后，回执摘要、发现、自动标签和统计在同一事务提交。相同结果重放返回 204，评分对象键按名称排序，发现列表保留顺序。内容冲突或非运行中扫描的首次回报返回 409。失败计入 tablesFailed，成功计入 tablesScanned，空发现也写回执。旧扫描没有完整的逐表历史，升级前应先结束在途扫描，避免跨版本重放。
+
 执行集群的批次策略（含扫描那两列）与两段 Spark 参数挂在**既有**的 `PUT /catalogs/{c}/execution-cluster` 上（新增 `maxScanTablesPerJob` / `scanJobTimeoutSeconds` / `optimizationSparkConf` / `scanSparkConf`；`maxConcurrentJobs` 是既有字段，现在两类任务共用，§5.6.6、§5.6.7），**不新增端点**——它们与「连哪个集群」是同一份配置的不同段，拆成两个端点会让「保存了连接但没保存策略」变成一个用户看得见、却说不清为什么的状态。
 
 > **端点计数要连量词一起改。** 本仓库的守卫是「运行时端点数 == 登记数」（catalog 端点只加控制器判权不够——`AuthorizationInterceptor` 先执行、`resolve()` 返 null 即 403）。本轮把调度从「外部路线不注册」翻成「自建、正式注册」，因此**这 5 条从「可选」变为「必有」**：`GET`/`POST /sensitivity-schedules` 与 `GET`/`PUT`/`DELETE /sensitivity-schedules/{id}`。**计数口径是按 `(方法, 路径)` 元组，不是按路径数**——写成「+3」会让守卫的差集对不上（`EXTENSION_ENDPOINTS` 里每一条都是一个 `(METHOD, path)`）。登记表与守卫脚本要同步，漏改会让守卫直接红。**这正是 §5.6.3 说「这一条是会影响守卫的硬选择」的落点。**

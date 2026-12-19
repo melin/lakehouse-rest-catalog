@@ -746,6 +746,19 @@ public class TablePreviewService {
 
     // ------------------------------------------------------------------ 打开表
 
+    public Paging.Paged<PreviewTable.SnapshotFile> snapshotFiles(PreviewTarget target, long snapshotId,
+                                                                int page, int pageSize) {
+        if (snapshotId <= 0 || page < 1 || pageSize < 1 || pageSize > 200) {
+            throw ApiException.badRequest("Invalid snapshot or page");
+        }
+        try (PreviewTable table = open(target, snapshotId)) {
+            if (!Long.valueOf(snapshotId).equals(table.snapshotId())) {
+                throw ApiException.snapshotNotExist(snapshotId);
+            }
+            return Paging.paged(table.snapshotFiles(), page, pageSize);
+        }
+    }
+
     private PreviewTable open(PreviewTarget target, Long snapshotId) {
         CatalogFormat format = CatalogFormat.of(target.catalog().getCatalogFormat());
         PreviewTableFactory factory = factories.get(format);

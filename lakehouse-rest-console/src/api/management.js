@@ -108,8 +108,9 @@ export const managementApi = {
   }),
 
   // ------------------------------------------------------------------ 身份接入
-  /** 生效中的身份接入配置（只读，**没有写端点**：那是部署配置）。 */
+  /** 生效中的身份接入配置。仅允许更新登录开关与 scope。 */
   getIdentityProvider: () => get('identityProvider'),
+  updateIdentityProvider: (body) => put('updateIdentityProvider', { body }),
   /**
    * 连通性测试：五步（discovery / endpoints / jwks / mapping / provisioning），
    * 每步一个结论。会真的向 IdP 发请求，因此只在用户点按钮时调。

@@ -574,6 +574,9 @@ class DataPolicyApiTests {
                 get("/api/console/v1/tables/" + protectedTable.getId() + "/partitions")
                         .header("Authorization", BEARER)).andReturn();
         assertEquals(403, partitions.getResponse().getStatus());
+        assertEquals(403, mockMvc.perform(get("/api/console/v1/tables/" + protectedTable.getId()
+                + "/snapshot-files?snapshotId=1").header("Authorization", BEARER))
+                .andReturn().getResponse().getStatus());
 
         // 文件下载：一个 parquet 原文件就是全表明文，优先级最高的绕过面（§7.2）
         ApiException download = org.junit.jupiter.api.Assertions.assertThrows(ApiException.class,

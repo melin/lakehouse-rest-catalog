@@ -65,6 +65,13 @@ public interface PreviewTable extends AutoCloseable {
     /** 整张表的数据文件数。 */
     int totalFiles();
 
+    /** 快照引用的数据文件。只暴露文件名和统计，避免泄露完整存储 URI。 */
+    record SnapshotFile(String name, long bytes, long records) {}
+
+    default List<SnapshotFile> snapshotFiles() {
+        throw new UnsupportedOperationException("Snapshot file listing unavailable");
+    }
+
     /**
      * 给定分区选择下的数据文件数；{@code selection} 为空表示不过滤。
      *

@@ -1,6 +1,9 @@
 package io.github.melin.lakehouse.rest.service;
 
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
+import io.github.melin.lakehouse.rest.domain.entity.OidcSettingsEntity;
+import io.github.melin.lakehouse.rest.domain.repo.OidcSettingsRepository;
+import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.AuthenticatedToken;
 import io.github.melin.lakehouse.rest.support.Jwks;
 import io.github.melin.lakehouse.rest.support.Jwt;
@@ -58,7 +61,15 @@ public class OidcService {
 
     private volatile Cached<Map<String, PublicKey>> jwksCache;
 
+    private final OidcSettingsRepository settings;
+
     public OidcService(RestServerProperties properties, Clock clock) {
+        this(properties, clock, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public OidcService(RestServerProperties properties, Clock clock, OidcSettingsRepository settings) {
+        this.settings = settings;
         this.properties = properties;
         this.clock = clock;
         this.http = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
@@ -101,6 +112,54 @@ public class OidcService {
 
     /** 是否配置齐了 OIDC 登录。缺任何一项都算没配好。 */
     public boolean enabled() {
+        return configured() && state().isEnabled();
+    }
+
+    public OidcSettingsEntity state() {
+        return settings == null ? new OidcSettingsEntity()
+                : settings.findById(1).orElseGet(OidcSettingsEntity::new);
+    }
+
+    public String loginScope() {
+        return scopeOf(state());
+    }
+
+    public String scopeOf(OidcSettingsEntity state) {
+        String scope = state.getLoginScope();
+        return scope != null && allowedScope(scope) ? scope : oidc().getScope();
+    }
+
+    private boolean allowedScope(String scope) {
+        var configured = java.util.Arrays.asList(oidc().getScope().trim().split("\\s+"));
+        var requested = java.util.Arrays.asList(scope.split("\\s+"));
+        return scope.length() <= 512 && requested.contains("openid") && configured.containsAll(requested);
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    public void update(Boolean enabled, String requestedScope, Long expectedRevision) {
+        if (enabled == null || expectedRevision == null || !configured()) {
+            throw ApiException.badRequest("Configured OIDC, enabled and revision are required");
+        }
+        var current = state();
+        long revision = current.getRevision() == null ? -1 : current.getRevision();
+        if (expectedRevision != revision) {
+            throw ApiException.conflict("OIDC settings changed");
+        }
+        String scope = requestedScope == null ? null : requestedScope.trim();
+        if (scope != null && !allowedScope(scope)) {
+            throw ApiException.badRequest("Scope must contain openid and fit the deployment scope");
+        }
+        current.setEnabled(enabled);
+        current.setLoginScope(scope);
+        try {
+            settings.saveAndFlush(current);
+        } catch (org.springframework.dao.OptimisticLockingFailureException
+                | org.springframework.dao.DataIntegrityViolationException conflict) {
+            throw ApiException.conflict("OIDC settings changed");
+        }
+    }
+
+    public boolean configured() {
         RestServerProperties.Auth.Oidc oidc = oidc();
         return oidc.isEnabled() && hasText(oidc.getIssuerUri()) && hasText(oidc.getClientId());
     }

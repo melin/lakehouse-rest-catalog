@@ -19,14 +19,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 /**
- * 身份接入的<b>只读</b>视图：生效配置、连通性、最近登录的 claim 形状。
- *
- * <h2>为什么没有写端点</h2>
- *
- * <p>这一页展示的每一项都来自部署配置（`application.yml` / ConfigMap / 环境变量）。
- * 让浏览器改它们意味着「一个登录进来的人可以改掉自己的准入规则」，而配错的表现是
- * <b>所有人都登不上</b>——那需要重启、回滚与审计流程，不是一个下拉框能承担的操作。
- * 因此这里只回答三个问题：现在是什么、能不能连上、最近登录的人带回来什么 claim。
+ * 身份提供方诊断。签发者、受众与身份映射始终来自部署配置。
  *
  * <h2>三个方法各自回答什么</h2>
  *
@@ -59,14 +52,17 @@ public class IdentityProviderService {
     /** 生效配置。<b>没有密钥字段</b>，见类注释。 */
     public IdentityProvider read() {
         RestServerProperties.Auth.Oidc oidc = oidc();
+        var state = oidcService.state();
         return new IdentityProvider(
-                oidcService.enabled(),
+                oidcService.configured() && state.isEnabled(),
+                oidcService.configured(),
+                state.getRevision() == null ? -1 : state.getRevision(),
                 properties.getAuth().getConsole().isRequired(),
                 text(oidc.getIssuerUri()),
                 text(oidc.getClientId()),
                 text(oidc.getAudience()),
                 text(oidc.getRedirectUri()),
-                text(oidc.getScope()),
+                text(oidcService.scopeOf(state)),
                 text(oidc.getPrincipalClaim()),
                 text(oidc.getGroupClaim()),
                 text(oidc.getDisplayNameClaim()),

@@ -163,7 +163,7 @@ public class ConsoleAuthController {
                 // 登出端点只来自发现文档：IdP 不给就如实下发 null，让前端退回「只清本机令牌」
                 blankToNull(metadata.endSessionEndpoint()),
                 blankToNull(oidcProperties.getPostLogoutRedirectUri()),
-                oidcProperties.getScope());
+                oidc.loginScope());
     }
 
     /** 空串与 null 在这里是同一个意思：没配。前端只看「有没有值」。 */

@@ -72,6 +72,16 @@ done
 | [operations](../../openspec/specs/operations/spec.md) | 0 | 5 | [FRS-0162](#frs-0162)、[FRS-0163](#frs-0163)、[FRS-0164](#frs-0164)、[FRS-0165](#frs-0165)、[FRS-0170](#frs-0170) |
 | [deployment](../../openspec/specs/deployment/spec.md) | 0 | 2 | [FRS-0166](#frs-0166)、[FRS-0167](#frs-0167) |
 
+### P0 修复回归
+
+基于 223692a 的工作区，JDK 17 首轮 180 项通过。追加双向多层血缘与密钥轮换后，重跑 LineageAuthorizationTests 和 ConsoleAuthEndpointTests 共 38 项通过，其中新增 2 项。以下命令为合并复验范围。
+
+~~~bash
+mvn -o -pl :lakehouse-rest-server -am -Dfrontend.skip=true -Dsurefire.failIfNoSpecifiedTests=false -Dtest=SensitivityPushScanTests,ScanCallbackAuthTests,FlywayBaselineTests,ManagementApiTests,IdentityProviderApiTests,IdentityProviderServiceTests,ConsoleAuthOidcConfigTests,ConsoleAuthEndpointTests,OidcServiceTests,TokenExchangeTests,LayerArchitectureTests,GovernanceArchitectureTests,IdentityProviderSettingsTests,LineageAuthorizationTests,LineageApiTests,PaimonPreviewReadTests,IcebergPreviewTableTests,DataPolicyApiTests,PolicyPreviewTests,PermissionManagementTests,ProtocolIsolationTests test
+~~~
+
+控制台 npm test 160 项、npm run build 及 verify-console.py 266 项通过。Flyway 在 H2 的 MySQL、PostgreSQL 兼容模式验证，未连接真实数据库。未执行浏览器端到端、外部 IdP 或真实非空 Iceberg 快照验收。上表保留第二批历史统计，当前状态以 FRS.md 为准。
+
 ## FRS-0001
 
 [authorization · 令牌验证](../../openspec/specs/authorization/spec.md#requirement-令牌验证)
@@ -416,16 +426,18 @@ FRS-0034 通过
 
 ## FRS-0037
 
-**P0 · 实现缺口**　rotate 会替换密钥，主体没有独立停用状态或停用接口。删除主体与暂停登录的生命周期不同。
+**P0 · 已通过**　主体支持独立停用和恢复。保留属性，拒绝停用当前主体，停用期间拒绝密码登录、客户端换票及已有令牌。轮换后已验证新旧密钥换票结果。
 
-补停用与恢复语义。另留存轮换后新旧密钥换票结果。依据见[PrincipalService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/PrincipalService.java)、[PrincipalEntity](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/domain/entity/PrincipalEntity.java)、[ClientCredentialsService](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/ClientCredentialsService.java)。
+依据见[PrincipalService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/PrincipalService.java)、[PrincipalEntity](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/domain/entity/PrincipalEntity.java)、[ClientCredentialsService](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/ClientCredentialsService.java)。
 
 [catalog-admin · 主体管理与密钥轮换](../../openspec/specs/catalog-admin/spec.md#requirement-主体管理与密钥轮换) · [原始范围](../../docs/management-api-overview.md) · 创建、查询、停用主体及轮换客户端凭据，读取详情不回显秘密。
 
 - 实现与配置 · [PrincipalService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/PrincipalService.java)
 - 边界 · 主体服务有轮换、重置和删除接口，尚未确认独立停用语义。
 - 场景验收 FRS-0037 · 管理员创建主体并签发客户端凭据 · 通过 · 详情隐藏凭据，轮换保留 clientId 并更换密钥。[ManagementApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ManagementApiTests.java) `principalLifecycleAndCredentials`
-- 场景验收 FRS-0037 · 轮换后验证旧密钥失效，单独核对主体停用能力 · 待验收 · 原密钥不可继续使用，查询不显示客户端秘密。
+- 场景验收 FRS-0037 · 轮换后验证旧密钥失效，单独核对主体停用能力 · 通过 · 原密钥不可继续使用，查询不显示客户端秘密。 [ConsoleAuthEndpointTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ConsoleAuthEndpointTests.java) `rotationRejectsTheOldSecretAndAcceptsItsReplacement`、`suspensionBlocksExistingTokensAndNewLogins`
+
+FRS-0037 通过
 
 ## FRS-0038
 
@@ -724,9 +736,9 @@ FRS-0065 通过
 
 ## FRS-0068
 
-**P0 · 实现缺口**　控制器只提供读取、诊断和声明样例。外部改配置重启不能证明管理 API 可保存或停用身份提供方。
+**P0 · 待验收**　服务管理员可以持久化已配置 OIDC 的开关和 scope。IdentityProviderSettingsTests 覆盖越权、非法 scope、保存、读回、冲突与恢复。issuer、密钥和声明映射仍由部署管理，未验证外部 IdP 与重启场景。
 
-按原需求补管理写入能力，或先明确仅支持部署配置。保留现有外部配置复验。依据见[IdentityProviderController](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/IdentityProviderController.java)、[IdentityProviderService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/IdentityProviderService.java)。
+依据见[IdentityProviderController](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/IdentityProviderController.java)、[IdentityProviderService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/IdentityProviderService.java)。
 
 [sso · 身份提供方管理](../../openspec/specs/sso/spec.md#requirement-身份提供方管理) · [原始范围](../../docs/sso-catalog-identity-design.md) · 校验发现配置、保存及停用，敏感字段只写。
 
@@ -1010,9 +1022,9 @@ FRS-0091 通过
 
 ## FRS-0093
 
-**P0 · 实现缺口**　授权表单仅区分 Iceberg 与默认目录，资源候选止于表或视图，缺原生 Lance 分支和列候选。角色装配已有入口。
+**P0 · 待验收**　授权页和策略页共用三格式候选查询，新增原生 Lance 及单表列级 SELECT 白名单。仍需逐格式在浏览器核对级联切换、候选与实际提交载荷。
 
-补原生 Lance 命名空间及列级选择，逐格式验收授权载荷。依据见[PermissionsView.vue](../../lakehouse-rest-console/src/views/PermissionsView.vue)、[PrincipalRolesView.vue](../../lakehouse-rest-console/src/views/PrincipalRolesView.vue)。
+依据见[PermissionsView.vue](../../lakehouse-rest-console/src/views/PermissionsView.vue)、[PrincipalRolesView.vue](../../lakehouse-rest-console/src/views/PrincipalRolesView.vue)。
 
 [console · 授权管理与候选对象](../../openspec/specs/console/spec.md#requirement-授权管理与候选对象) · [原始范围](../../docs/console.md) · 分别验证角色分配和各目录的库表列选择。
 
@@ -1070,9 +1082,9 @@ FRS-0091 通过
 
 ## FRS-0098
 
-**P0 · 实现缺口**　表文件列表按表根路径浏览，接口没有快照选择参数。最新快照统计和受保护表下载限制已有依据。
+**P0 · 待验收**　Paimon 和 Iceberg 快照面板按指定 ID 查询数据文件名、大小和物理记录数。要求开启文件浏览、具有 SELECT 且表未受保护。已验证本地 Paimon 两次提交、Iceberg 空表及无效快照、受保护表拒绝。仍需非空 Iceberg 快照及浏览器数据访问配置核验。
 
-补指定快照引用文件的查询与展示，或明确仅验收目录浏览。保留下载限制回归。依据见[ConsoleFileController](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/ConsoleFileController.java)、[CatalogFileService](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/CatalogFileService.java)、[TableView.vue](../../lakehouse-rest-console/src/views/TableView.vue)。
+依据见[ConsoleFileController](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/ConsoleFileController.java)、[CatalogFileService](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/CatalogFileService.java)、[TableView.vue](../../lakehouse-rest-console/src/views/TableView.vue)。
 
 [console-table · 表文件和数据访问](../../openspec/specs/console-table/spec.md#requirement-表文件和数据访问) · [原始范围](../../docs/console-table-detail.md) · 检查快照文件列表、数据访问配置与受保护表下载限制。
 
@@ -1190,15 +1202,17 @@ FRS-0109 通过
 
 ## FRS-0110
 
-**P0 · 实现缺口**　reportItem 按既有发现键去重，但重复回调仍增加 tables_scanned。当前计数是上报次数，与验收要求不一致。
+**P0 · 已通过**　V12 使用扫描、库、表标识回执。相同回报返回 204，冲突返回 409。并发失败回报与成功回报均仅计一次。升级前需结束在途扫描，旧回报没有完整回执可供回填。
 
-明确表级幂等键和冲突回报处理，再核对统计不重复增加。依据见[SensitivityScanService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivityScanService.java)、[ScanCallbackAuthTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ScanCallbackAuthTests.java)。
+依据见[SensitivityScanService](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivityScanService.java)、[ScanCallbackAuthTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ScanCallbackAuthTests.java)。
 
 [sensitive-data · 扫描回调](../../openspec/specs/sensitive-data/spec.md#requirement-扫描回调) · [原始范围](../../docs/sensitive-data-design.md) · 校验运行身份、回调结果与重复上报。
 
 - 实现与配置 · [SensitivityScanService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivityScanService.java)
 - 场景验收 FRS-0110 · 外部任务回报扫描进度和分项结果 · 通过 · 校验扫描回调身份并累计结果，进程内扫描不签发回调令牌。[ScanCallbackAuthTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ScanCallbackAuthTests.java) `scanTokenAloneIsEnoughForTheCallbackEndpoints` [SensitivityPushScanTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SensitivityPushScanTests.java) `submissionEndpointOnlyAcceptsThisScanToken`、`itemReportsAccumulateCountsAndAreIdempotentPerFinding`、`inProcessScanHasNoCallbackToken`
-- 场景验收 FRS-0110 · 重放相同结果及冲突结果并核对计数 · 待验收 · 重放不重复累计，不一致回报不能覆盖已确认结果。
+- 场景验收 FRS-0110 · 重放相同结果及冲突结果并核对计数 · 通过 · 重放不重复累计，不一致回报不能覆盖已确认结果。 [SensitivityPushScanTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SensitivityPushScanTests.java) `itemReportsAccumulateCountsAndAreIdempotentPerFinding`
+
+FRS-0110 通过
 
 ## FRS-0111
 
@@ -1259,15 +1273,17 @@ FRS-0111 通过
 
 ## FRS-0116
 
-**P0 · 实现缺口**　读图会过滤隐藏列，表级权限检查发生在上报环节。读接口未逐个过滤无权查看的资产。
+**P0 · 已通过**　开启授权后，普通用户须有 DESCRIBE。遍历前排除不可见节点，图预算、列边、历史与运行快照按可见对象计算，继续应用隐藏列策略。
 
-补读图可见性检查，覆盖上下游节点、边和计数。保留隐藏列验证。依据见[LineageController](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/LineageController.java)、[LineageService](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/LineageService.java)。
+依据见[LineageController](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/web/LineageController.java)、[LineageService](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/LineageService.java)。
 
 [lineage · 上下游图与列可见性](../../openspec/specs/lineage/spec.md#requirement-上下游图与列可见性) · [原始范围](../../docs/lineage-design.md) · 限制方向、深度和预算，过滤隐藏列及不可见资产。
 
 - 实现与配置 · [LineageService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/LineageService.java)
 - 场景验收 FRS-0116 · 按预算查询列图或上报无权描述的来源 · 通过 · 按目标列分组并报告邻居预算，拒绝未授权的来源上报。[LineageApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/LineageApiTests.java) `columnGraphGroupsByTargetColumn`、`budgetReportsRealNeighbourCountsAndDepthIsCapped` [LineageAuthorizationTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/LineageAuthorizationTests.java) `columnLevelSourceWithoutDescribeIsRejected`、`topLevelSourceWithoutDescribeIsStillRejected`
-- 场景验收 FRS-0116 · 分别查询上下游多层图，确认隐藏列及不可见资产被过滤 · 待验收 · 返回范围受方向、深度和可见权限共同限制。
+- 场景验收 FRS-0116 · 分别查询上下游多层图，确认隐藏列及不可见资产被过滤 · 通过 · 返回范围受方向、深度和可见权限共同限制。 [LineageAuthorizationTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/LineageAuthorizationTests.java) `unreadableTablesNeverEnterGraphsBudgetsOrRunDetails`、`bothDirectionsStopAtUnreadableIntermediateTables` [DataPolicyApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/DataPolicyApiTests.java) `hiddenColumnsValidateResolveAndFlowThrough`
+
+FRS-0116 通过
 
 ## FRS-0117
 

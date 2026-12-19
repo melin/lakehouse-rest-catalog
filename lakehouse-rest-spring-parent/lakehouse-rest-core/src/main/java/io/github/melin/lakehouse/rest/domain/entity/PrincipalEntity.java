@@ -56,6 +56,9 @@ public class PrincipalEntity extends AuditedEntity {
     @Column(name = "credential_rotation_required", nullable = false, comment = "是否要求下次使用时轮换凭据")
     private boolean credentialRotationRequired;
 
+    @Column(name = "disabled", nullable = false, columnDefinition = "boolean default false")
+    private boolean disabled;
+
     @Convert(converter = StringMap.class)
     @Column(name = "properties_json", length = 65535, comment = "主体属性（JSON 对象）")
     private Map<String, String> properties = new LinkedHashMap<>();

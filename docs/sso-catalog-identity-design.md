@@ -12,7 +12,7 @@
 | §6 C 侧收尾 | 未改：`TokenExchangeService` 一行都没动，且**不调用**供给（§5.6） |
 | §7 管理面 | `GroupMappingController`、`PrincipalController#sync`、`PrincipalService#list(source, …)` |
 | §7.3 审计 | `principal.login` / `principal.provisioned` / `principal.roles_synced` / `group_mapping.changed` |
-| §8 控制台 | `lakehouse-rest-console/` 的五个画面（`#login` / `#idp` / `#principals` / `#groups` / `#audit`）；OIDC 配置只读，见 §8.4 |
+| §8 控制台 | `lakehouse-rest-console/` 的五个画面（`#login` / `#idp` / `#principals` / `#groups` / `#audit`）；OIDC 可管理启停与 scope，见 §8.4 |
 | §9 测试 | `SsoIdentityProvisioningTests`（16 例）+ `GroupMappingApiTests`（9 例） |
 
 > 与本文的两处偏差，都在实现时定下的，理由写在各节：
@@ -528,16 +528,19 @@ POST /api/management/v1/group-mappings/preview
 | --- | --- | --- | --- |
 | 登录（SSO 页签 + 失败诊断） | `/login` | `LoginView` + `SsoDiagnosis` | `GET /api/console/v1/auth` |
 | 回调（失败诊断） | `/auth/callback` | `AuthCallbackView` + `SsoDiagnosis` | `POST /api/catalog/v1/oauth/tokens` |
-| OIDC 配置 | `/identity` | `IdentityProviderView` | 三条，只读 |
+| OIDC 配置 | `/identity` | `IdentityProviderView` | 诊断与受控更新 |
 | 主体清单 | `/principals` | `PrincipalsView`（来源列 / 外部标识 / 最后登录 / 按组同步） | 列表带 `?source=`，同步走 `POST …/principals/{name}/sync` |
 | 组映射 | `/group-mappings` | `GroupMappingsView` | CRUD 四条 + `POST …/preview` |
 | 审计 | `/identity-audit` | `IdentityAuditView` | `GET /api/console/v1/events`（`category` / `type` 下推） |
 
-**OIDC 配置页为什么只有读。** 这三条端点（配置、探活、claim 样例）里没有一条能改配置：
+**OIDC 配置边界**
 
-| 端点 | 用途 | 为什么不能写 |
+部署提供 issuer、客户端、回调地址、声明映射与允许申请的 scope。只有部署已启用并配好 OIDC、服务认证与授权均开启时，服务管理员才能在线修改登录开关与申请范围。停用前应验证备用的管理员登录方式。配置行由 V13 初始化，多个副本共享。同一 revision 发生冲突时刷新后再编辑。
+
+| 端点 | 用途 | 边界 |
 | --- | --- | --- |
-| `GET /identity-provider` | 当前生效配置（15 个字段，不含任何密钥） | 字段来自 yml / ConfigMap；在线可改等于「已登录的人改自己的准入规则」 |
+| `GET /identity-provider` | 当前配置、configured 与 revision | 不返回密钥 |
+| `PUT /identity-provider` | 提交 enabled、scope、revision | scope 必须含 openid 且在部署范围内，省略时恢复部署默认值 |
 | `POST /identity-provider/probe` | 五步探活：`discovery` / `endpoints` / `jwks` / `mapping` / `provisioning` | 纯读，且**跳过缓存**——登录页要缓存（否则闪），探活要「现在」 |
 | `GET /identity-provider/claim-samples` | 最近 20 次登录的 claim **形状**（打码） | 只读替身数据，`processLocal=true` 说明多副本各记各的 |
 

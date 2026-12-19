@@ -224,9 +224,7 @@ class SensitivityPushScanTests {
     /**
      * 回调累加计数、去重 finding、并给自动应用的那条落标签。
      *
-     * <p>第二次上报同一个 finding 时 {@code findingsCreated} 不再增加——那是
-     * {@code existingKeys} 的作用；而 {@code tablesScanned} **会**再加 1，因为「又被上报了
-     * 一次」是事实（服务端没有第三列区分「表数」与「上报次数」）。
+     * 同一张表的回调只结算一次。
      */
     @Test
     @Order(3)
@@ -255,8 +253,32 @@ class SensitivityPushScanTests {
         JsonNode second = json(200, "GET", M + "/sensitivity-scans/" + scanId, null);
         assertEquals(1, second.get("findingsCreated").asInt(),
                 "重复回调不该再落一条同列同型的 finding（作业重投、多副本竞争都走这条路）");
-        assertEquals(2, second.get("tablesScanned").asInt(),
-                "「表数」与「上报次数」在库里是同一个字段：如实地再记一次");
+        assertEquals(1, second.get("tablesScanned").asInt());
+        assertEquals(2, second.get("columnsScanned").asInt());
+        jsonWithToken(409, "POST", M + "/sensitivity-scans/" + scanId + "/items",
+                body.replace("0.92", "0.81"), CALLBACK_TOKEN);
+        String failure = """
+                {"database":"push_db","table":"push_b","status":"FAILED","columnsScanned":0,"findings":[]}
+                """;
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var start = new java.util.concurrent.CyclicBarrier(2);
+            java.util.concurrent.Callable<Void> retry = () -> {
+                start.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                jsonWithToken(204, "POST", M + "/sensitivity-scans/" + scanId + "/items", failure, CALLBACK_TOKEN);
+                return null;
+            };
+            var firstAttempt = pool.submit(retry);
+            var replay = pool.submit(retry);
+            firstAttempt.get(15, java.util.concurrent.TimeUnit.SECONDS);
+            replay.get(15, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        JsonNode after = json(200, "GET", M + "/sensitivity-scans/" + scanId, null);
+        assertEquals(1, after.get("tablesScanned").asInt());
+        assertEquals(1, after.get("tablesFailed").asInt());
+        assertEquals(1, after.get("findingsCreated").asInt());
 
         // 自动应用会落**两行**：列级一条（id_card）+ 表级一条（tagKey=sensitivity.level，
         // column 是空串）。表级标签是设计里的既定形状（§4.3），因此这里按 tableLevel 分开数，

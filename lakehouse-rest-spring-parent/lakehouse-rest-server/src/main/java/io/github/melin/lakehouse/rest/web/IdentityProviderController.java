@@ -5,6 +5,12 @@ import io.github.melin.lakehouse.rest.dto.ManagementDtos.IdentityProvider;
 import io.github.melin.lakehouse.rest.dto.ManagementDtos.IdentityProviderProbe;
 import io.github.melin.lakehouse.rest.service.AuthorizationService;
 import io.github.melin.lakehouse.rest.service.IdentityProviderService;
+import io.github.melin.lakehouse.rest.service.OidcService;
+import io.github.melin.lakehouse.rest.dto.ManagementDtos.UpdateIdentityProvider;
+import io.github.melin.lakehouse.rest.support.ApiException;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -12,13 +18,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 身份接入的只读端点：生效配置、连通性测试、最近登录的 claim 形状。
+ * 身份接入配置、受控更新、连通性测试和 claim 样例。
  *
- * <p>三个端点是一个整体，缺哪一个都会让「登录成功但没有权限」只能靠翻日志排查：
- * 配置告诉你「我以为什么」，连通性告诉你「现在连不连得上」，
- * claim 形状告诉你「令牌里<b>实际</b>有什么」——最后这条才是最终判据。
- *
- * <p><b>整组只读，也整组要求服务管理员。</b>读密码一样的东西不加限制是没有意义的：
+ * <p><b>管理入口要求服务管理员。</b>读密码一样的东西不加限制是没有意义的：
  * claim 形状里有打码后的组名与邮箱域名，那足以画出这个组织的权限拓扑。
  */
 @RestController
@@ -29,6 +31,18 @@ public class IdentityProviderController {
     private final IdentityProviderService identityProvider;
 
     private final AuthorizationService authorizationService;
+    private final OidcService oidc;
+    private final RestServerProperties properties;
+
+    @PutMapping
+    public IdentityProvider update(@RequestBody UpdateIdentityProvider change) {
+        if (!properties.getAuth().isEnabled() || !authorizationService.enabled()) {
+            throw ApiException.forbidden("OIDC updates require authorization");
+        }
+        authorizationService.requireServiceAdmin("update OIDC settings");
+        oidc.update(change.enabled(), change.scope(), change.revision());
+        return identityProvider.read();
+    }
 
     /** {@code GET /identity-provider}：生效中的配置（不含任何密钥）。 */
     @GetMapping

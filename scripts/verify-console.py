@@ -85,7 +85,7 @@ spec/rest-catalog-open-api-iceberg.yaml）。路径写错时前端只表现为�
                   （否则第一次刷新才报 invalid_scope）、续期能力分控制面/数据面两列、
                   片段里不得出现真实密钥
  27. SSO 身份    OIDC 配置 / 组映射 / 身份审计三页。钉的是「不该有的能力」与「两个不可逆
-                  动作的确认」：配置页没有保存动作、端点只有读与探活、探活五步与四档对着
+                  动作的确认」：仅支持保存启停与范围、探活五步与四档对着
                   Java 源比对、危险映射与空组同步的确认都来自服务端信号。这些错法全都不
                   报错——多一个保存按钮要等有人真的改坏准入规则那天才知道
  28. Maven 接线    `mvn package` 会自己构建控制台前端这件事必须真的成立：server POM 里
@@ -296,9 +296,8 @@ EXTENSION_ENDPOINTS = {
     # 这一组全部是「控制台需要、但规格里没有」的东西：IdP 的接入参数是部署配置，
     # 组映射是本工程自己的一张表，claim 样例是最近一次登录的替身数据。
     #
-    # `/identity-provider` 只有读与探活，**没有 PUT**：
-    # 可在线修改等于「登录进来的人可以改自己的准入规则」，配错一次是全员登不上。
-    # 这不是还没做，是不做——所以这里也看不到改配置的端点。
+    # 仅开放登录开关与部署范围内的 scope。
+    ("PUT", "/api/management/v1/identity-provider"): "保存 OIDC 登录开关与范围",
     ("GET", "/api/management/v1/identity-provider"): "OIDC 配置：生效配置（只读，无密钥字段）",
     ("POST", "/api/management/v1/identity-provider/probe"): "OIDC 配置：连通性探活（不走缓存，五步分类）",
     ("GET", "/api/management/v1/identity-provider/claim-samples"): "OIDC 配置：最近登录的 claim 形状（打码，进程内）",
@@ -348,6 +347,7 @@ EXTENSION_ENDPOINTS = {
     ("POST", "/api/console/v1/tables/{tableId}/preview"): "表详情页数据预览（读一页行数据，TABLE 级 SELECT）",
     # 分区选择器的数据源。只读清单、不读数据文件；分区值与文件数本身是数据分布信息，
     # 因此与预览同一道门（TABLE 级 SELECT）。
+    ("GET", "/api/console/v1/tables/{tableId}/snapshot-files"): "指定快照的数据文件",
     ("GET", "/api/console/v1/tables/{tableId}/partitions"): "表分区枚举（分区选择器，只读清单）",
     # 名字 → 内部 id。只为 Iceberg 表详情页存在：那一页按名字加载表
     # （LoadTableResult 里没有本服务端的 id），而预览的两个端点按 id 寻址。
@@ -1425,17 +1425,21 @@ check("详情页的 Lance 台账与 verify-lance-endpoints.py 一致（端点 / 
 # 这类错编译、类型检查都不会报：`catalogApi.listDatabases` 与 `icebergApi.listNamespaces`
 # 在类型上都是「返回一个列表」。
 permission_view = read(PERMISSIONS_VIEW)
+candidates_source = read(os.path.join(CONSOLE_DIR, "src/api/resourceCandidates.js"))
 permission_wiring = {
+    "三种格式共用候选查询并支持列选择":
+        all(token in permission_view for token in ("databaseNames(", "tableNames(", "columnFields(", "columnNames:"))
+        and all(token in candidates_source for token in ("collectLancePages(", "lanceApi.listNamespaces(", "lanceApi.listTables(", "lanceApi.describeTable(")),
     "格式判断走统一的归属函数":
         "isIcebergCatalog(session.catalogByName(catalogName.value))" in permission_view,
     "Iceberg：namespace 候选按层递归取（listAllNamespaces）":
-        "listAllNamespaces(" in permission_view,
+        "listAllNamespaces(" in candidates_source,
     "Iceberg：表 / 视图候选走 icebergApi，并按 identifiers 取":
-        "icebergApi.listTables(" in permission_view
+        "icebergApi.listTables(" in candidates_source
         and "icebergApi.listViews(" in permission_view
         and "identifiers" in permission_view,
     "Paimon：仍走 databases 与 tables / views":
-        "catalogApi.listDatabases(" in permission_view,
+        "catalogApi.listDatabases(" in candidates_source,
     "文案随格式切换（Namespace / Database）":
         "'Namespace'" in permission_view and "scopeTerm" in permission_view,
     "先确认格式再取候选（深链接进来时不猜）":
@@ -3121,15 +3125,9 @@ check("CatalogFormView 把 renewable 传给了片段生成器，且开关只为 
 # ------------------------------------------------------------------ 27. SSO 身份页
 
 print()
-print("27. SSO 身份接入与主体供给（配置只读、探活五步、危险的两次确认）")
+print("27. SSO 身份接入与主体供给（受控更新、探活五步、危险的两次确认）")
 
-# 这一组的起因：身份相关的东西**全都不会报错**。配置页多了一个保存按钮，只有
-# 「有人真的用它改坏了准入规则」那天才知道；探活少了一步「端点与回调地址」，
-# 表现是四个绿勾之下仍然登不上；组映射映射到 service-admins 少了二次确认，
-# 表现是一个组名填错的提交把自己和所有人一起提权。
-#
-# 所以这里的断言分成三类：
-#   1. **不该有的能力**（OIDC 配置页的保存、可改配置的端点）——断言它不存在；
+#   1. 只允许在线修改 OIDC 开关和登录范围，并要求提交版本。
 #   2. **必须与服务端同一份的清单**（探活步骤名、判定四档、诊断分类）——对着
 #      Java 源与 JS 源各解析一遍再比，而不是写死字面量；
 #   3. **两个不可逆动作的确认**（危险映射、空组同步）——断言那个判据来自
@@ -3177,26 +3175,26 @@ unlisted = [path for path in sso_route_views if "nav: true" not in route_block(p
 check("三条身份路由都进侧边菜单（meta.nav 为真）", not unlisted,
       f"这些路由没有 nav: true，侧边栏里看不到：{unlisted}")
 
-# --- 27.2 OIDC 配置页没有保存入口 -------------------------------------------
-# 这不是「还没做」：这些字段来自 yml / ConfigMap，能在线改就等于「已经登录进来
-# 的人可以改自己的准入规则」，配错一次是全员登不上。所以页面只给读与探活。
-check("OIDC 配置页没有保存入口（配置只在部署文件里改）",
-      "OIDC 配置" in identity_view and not re.search(r'@click="save', identity_view)
-      and "updateIdentityProvider" not in identity_view,
-      "页面出现了保存动作；配置可在线修改等于让人改自己的准入规则")
+# --- 27.2 在线设置只提交启停、登录范围和并发版本 ---
+check("OIDC 设置包含版本和登录范围，不开放信任配置编辑",
+      "updateIdentityProvider(body)" in identity_view
+      and "revision: config.value.revision" in identity_view
+      and not re.search(r'v-model="[^"]*(issuer|clientId|principalClaim|groupClaim)', identity_view),
+      "检查 OIDC 设置提交内容和信任配置的只读约束")
 
 # --- 27.3 同一条约束在端点层也成立 -----------------------------------------
-# 页面不给按钮但端点存在，等于只是把入口藏起来——下一个人照着规格调一次就能改。
+# 只有登录开关和范围允许在线写入。
 identity_endpoint_prefix = "/api/management/v1/identity-provider"
 ALLOWED_IDENTITY_ENDPOINTS = {
     ("GET", identity_endpoint_prefix),
+    ("PUT", identity_endpoint_prefix),
     ("GET", identity_endpoint_prefix + "/claim-samples"),
     ("POST", identity_endpoint_prefix + "/probe"),
 }
 identity_writes = sorted(f"{method} {path}" for (method, path) in endpoints.values()
                          if path.startswith(identity_endpoint_prefix)
                          and (method, path) not in ALLOWED_IDENTITY_ENDPOINTS)
-check("OIDC 配置端点只有读与探活（没有能改配置的端点）", not identity_writes,
+check("OIDC 限定配置写入口与诊断端点", ("PUT", identity_endpoint_prefix) in endpoints.values() and not identity_writes,
       f"多出了这些端点：{identity_writes}")
 
 # --- 27.4 探活五步与服务端逐字对应 -----------------------------------------

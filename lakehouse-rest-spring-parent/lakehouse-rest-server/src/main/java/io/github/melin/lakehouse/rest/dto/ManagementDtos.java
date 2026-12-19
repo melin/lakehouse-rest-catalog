@@ -137,7 +137,7 @@ public final class ManagementDtos {
                             // 邮箱：OIDC 主体由服务端从令牌 email claim 写入；本地主体由创建请求携带。
                             // 与上面四项不同，它**可写**——本地主体创建时能从请求体带进来。
                             String email,
-                            Long lastLoginAt) {
+                            Long lastLoginAt, Boolean disabled) {
     }
 
     /** {@code PrincipalWithCredentials}：创建、轮换、重置主体时返回，明文密钥仅此一次。 */
@@ -149,7 +149,7 @@ public final class ManagementDtos {
     }
 
     /** {@code UpdatePrincipalRequest}。 */
-    public record UpdatePrincipalRequest(Integer currentEntityVersion, Map<String, String> properties) {
+    public record UpdatePrincipalRequest(Integer currentEntityVersion, Map<String, String> properties, Boolean disabled) {
     }
 
     /** {@code ResetPrincipalRequest}：两个字段都为空时由服务端生成新凭据。 */
@@ -359,7 +359,12 @@ public final class ManagementDtos {
      * 把它们做成可在线修改意味着「一个登录页的开关可以被另一个登录进来的人改掉」，
      * 而配置错误的表现是所有人都登不上——那需要重启与回滚能力，不是浏览器能承担的操作。
      */
+    public record UpdateIdentityProvider(Boolean enabled, String scope, Long revision) {
+    }
+
     public record IdentityProvider(boolean enabled,
+                                   boolean configured,
+                                   long revision,
                                    boolean consoleRequired,
                                    String issuer,
                                    String clientId,

@@ -187,6 +187,14 @@ class ManagementApiTests {
                 "{\"currentEntityVersion\":9999,\"properties\":{}}");
         json(400, "PUT", M + "/principals/mgmt-alice", "{\"properties\":{}}");
 
+        var disabled = json(200, "PUT", M + "/principals/mgmt-alice",
+                "{\"currentEntityVersion\":" + (version + 1) + ",\"disabled\":true}");
+        assertTrue(disabled.get("disabled").asBoolean());
+        assertEquals("science", disabled.get("properties").get("dept").asString());
+        var restored = json(200, "PUT", M + "/principals/mgmt-alice",
+                "{\"currentEntityVersion\":" + (version + 2) + ",\"disabled\":false}");
+        assertFalse(restored.get("disabled").asBoolean());
+
         // 11 POST /principals/{principalName}/rotate：clientId 保留，密钥更换
         JsonNode rotated = json(200, "POST", M + "/principals/mgmt-alice/rotate", null);
         assertEquals(clientId, rotated.get("credentials").get("clientId").asString());

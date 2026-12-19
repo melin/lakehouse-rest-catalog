@@ -181,6 +181,21 @@ public class PaimonPreviewTable implements PreviewTable {
     }
 
     @Override
+    public List<SnapshotFile> snapshotFiles() {
+        Map<String, SnapshotFile> files = new java.util.TreeMap<>();
+        for (Split split : table.newReadBuilder().newScan().plan().splits()) {
+            if (!(split instanceof DataSplit data)) {
+                throw ApiException.badRequest("Unsupported split in snapshot file listing");
+            }
+            for (var file : data.dataFiles()) {
+                files.putIfAbsent(data.bucketPath() + "/" + file.fileName(),
+                        new SnapshotFile(file.fileName(), file.fileSize(), file.rowCount()));
+            }
+        }
+        return List.copyOf(files.values());
+    }
+
+    @Override
     public int totalFiles() {
         if (!partitionKeys.isEmpty()) {
             return (int) partitions().stream().mapToLong(PartitionSlice::files).sum();

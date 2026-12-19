@@ -27,6 +27,10 @@ import io.github.melin.lakehouse.rest.service.submit.ScanJobSubmitter;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.scan.ColumnRefs;
 import io.github.melin.lakehouse.rest.support.Json;
+import io.github.melin.lakehouse.rest.support.Digests;
+import io.github.melin.lakehouse.rest.domain.entity.ScanReceiptEntity;
+import io.github.melin.lakehouse.rest.domain.repo.ScanReceiptRepository;
+import org.springframework.transaction.annotation.Transactional;
 import io.github.melin.lakehouse.rest.support.Paging;
 import io.github.melin.lakehouse.rest.support.ResourceType;
 import io.github.melin.lakehouse.rest.support.ScanTokens;
@@ -126,6 +130,7 @@ public class SensitivityScanService {
     private final DatabaseRepository databaseRepository;
     private final TableRepository tableRepository;
     private final SensitivityScanRepository scanRepository;
+    private final ScanReceiptRepository receipts;
     private final SensitivityFindingRepository findingRepository;
     private final SensitivitySuppressionRepository suppressionRepository;
     private final SensitivitySampler sampler;
@@ -405,15 +410,13 @@ public class SensitivityScanService {
      * 而覆盖率正是靠这个区分才成立（§5.6.5 第 2 条）。因此这里**不因为空清单而早退**：
      * 计数照加，只是没有 finding 要落。
      *
-     * <p><b>重复回调是安全的。</b>{@link #existingKeys} 挡住同一次扫描里同列同型已经落过的
-     * 组合（作业重试、多副本竞争），抑制项则挡住人审否决过的结论。计数不满足这条：
-     * 一次重复回调会把 {@code tables_scanned} 多加 1——那是**如实的**，它确实又被上报了一次，
-     * 而「上报次数」与「扫过的表数」在库里是同一个字段。要区分就得加一列，值不值得由
-     * 「作业会不会重复上报」决定，而作业侧已由 {@code backoffLimit=0} 与逐表 try/catch
-     * 保证「一张表只回一次」。
+     * <p>在扫描行锁下读写回执，确保空结果、失败和有发现的回调都只结算一次。
+     * 回执与发现、自动标签、统计同事务提交，业务异常时重试仍能重新结算。
      */
+    @Transactional
     public void reportItem(String scanId, ScanItemReport report) {
-        SensitivityScanEntity scan = require(scanId);
+        SensitivityScanEntity scan = scanRepository.lockForReport(scanId)
+                .orElseThrow(() -> ApiException.managementNotExist(ResourceType.SENSITIVITY_SCAN, scanId));
         if (!ScanExecution.SPARK.name().equals(scan.getExecution())) {
             throw ApiException.badRequest("scan " + scanId + " is execution=" + scan.getExecution()
                     + "; item reports only exist for execution=SPARK");
@@ -428,10 +431,31 @@ public class SensitivityScanService {
         }
         String catalogName = scan.getCatalogName();
         List<ScanFinding> findings = report.findings() == null ? List.of() : report.findings();
-        // 成功判据用协议里的常量，不写字面量：这一处与作业侧的
-        // ScanItemReport.STATUS_SCANNED 是同一个值，拼错不会报错，只会把「扫过」记成「失败」
-        boolean failed = report.status() == null
-                || !ScanItemReport.STATUS_SCANNED.equalsIgnoreCase(report.status().trim());
+        String status = report.status() == null ? "" : report.status().trim().toUpperCase(java.util.Locale.ROOT);
+        boolean failed = ScanItemReport.STATUS_FAILED.equals(status);
+        if ((!failed && !ScanItemReport.STATUS_SCANNED.equals(status)) || report.columnsScanned() < 0
+                || findings.stream().anyMatch(java.util.Objects::isNull)) {
+            throw ApiException.badRequest("Invalid scan item report");
+        }
+        String keyHash = Digests.sha256Hex(Json.write(List.of(scanId, database, table)));
+        // JSON 对象键的排列不属于协议内容；列表顺序保留，避免重复列的生效顺序改变。
+        List<ScanFinding> normalized = findings.stream().map(f -> new ScanFinding(
+                f.column(), f.typeCode(), f.confidence(), f.state(),
+                f.scores() == null ? null : new java.util.TreeMap<>(f.scores()),
+                f.maskedSamples(), f.samplingMode())).toList();
+        String digest = Digests.sha256Hex(Json.write(new ScanItemReport(database, table, status,
+                report.columnsScanned(), report.errorMessage(), normalized)));
+        var previous = receipts.findById(keyHash);
+        if (previous.isPresent()) {
+            if (!previous.get().getDigest().equals(digest)) {
+                throw ApiException.conflict("Conflicting scan item report");
+            }
+            return;
+        }
+        if (!ScanStatus.RUNNING.name().equals(scan.getStatus())) {
+            throw ApiException.conflict("Scan is not running");
+        }
+        receipts.save(new ScanReceiptEntity(keyHash, scanId, digest));
 
         long now = clock.millis();
         // 回调没有主体身份（端点在 RBAC 之外，见 controller 类注释）。不设它的话，
@@ -439,6 +463,7 @@ public class SensitivityScanService {
         RequestContext.setPrincipal(SCANNER_PRINCIPAL);
         try {
             int saved = 0;
+            int columnsScanned = report.columnsScanned();
             if (!findings.isEmpty()) {
                 Set<String> suppressed = suppressedKeys(catalogName);
                 Set<String> written = existingKeys(scanId);
@@ -463,11 +488,10 @@ public class SensitivityScanService {
                 }
                 // 列数取「上报值」与「实际见到的列数」的较大者：作业可能只报了命中列，
                 // 而 columns_scanned 的语义是「扫过多少列」——它得是个可信的分母
-                int columnsScanned = Math.max(report.columnsScanned(), columns.size());
-                scanRepository.addItemCounts(scanId, 1, columnsScanned, saved, failed ? 1 : 0, now);
-            } else {
-                scanRepository.addItemCounts(scanId, 1, Math.max(0, report.columnsScanned()), 0,
-                        failed ? 1 : 0, now);
+                columnsScanned = Math.max(columnsScanned, columns.size());
+            }
+            if (scanRepository.addItemCounts(scanId, failed ? 0 : 1, columnsScanned, saved, failed ? 1 : 0, now) != 1) {
+                throw ApiException.conflict("Scan is no longer running");
             }
         } finally {
             // 必须清：Tomcat 的请求线程是复用的，留着会让下一个请求继承「扫描作业」这个身份

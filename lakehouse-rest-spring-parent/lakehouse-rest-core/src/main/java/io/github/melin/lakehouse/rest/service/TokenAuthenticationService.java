@@ -1,6 +1,7 @@
 package io.github.melin.lakehouse.rest.service;
 
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
+import io.github.melin.lakehouse.rest.domain.repo.PrincipalRepository;
 import io.github.melin.lakehouse.rest.support.AuthenticatedToken;
 import io.github.melin.lakehouse.rest.support.Digests;
 import io.github.melin.lakehouse.rest.support.Jwt;
@@ -45,6 +46,7 @@ public class TokenAuthenticationService {
     public static final String SOURCE_OIDC = "oidc";
 
     private final RestServerProperties properties;
+    private final PrincipalRepository principals;
 
     private final AccessTokenService accessTokens;
 
@@ -120,6 +122,11 @@ public class TokenAuthenticationService {
      * @return 认证通过时的来源与身份；否则为空
      */
     public Optional<Authenticated> authenticateDetailed(String token) {
+        // 已签发的访问令牌与静态映射也服从当前主体状态，不能只在登录时检查。
+        return resolve(token).filter(auth -> !principals.existsByNameAndDisabledTrue(auth.token().principal()));
+    }
+
+    private Optional<Authenticated> resolve(String token) {
         if (token == null || token.isBlank()) {
             return Optional.empty();
         }

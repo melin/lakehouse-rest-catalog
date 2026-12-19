@@ -145,7 +145,7 @@ public class ClientCredentialsService {
                 found.map(PrincipalEntity::getSecretSalt).orElse(""),
                 clientSecret);
 
-        if (found.isEmpty() || !matches) {
+        if (found.isEmpty() || !matches || found.get().isDisabled()) {
             limiter.recordFailure(rateLimit(), clientAddress, clientId);
             log.warn("client credentials login rejected from {}: clientId={}",
                     clientAddress, clientId);

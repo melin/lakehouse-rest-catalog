@@ -49,6 +49,74 @@ class LineageAuthorizationTests {
         return mockMvc.perform(request).andReturn();
     }
 
+    private String read(int status, String path) throws Exception {
+        var response = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get(M + path).header(HttpHeaders.AUTHORIZATION, "Bearer " + BOB)).andReturn().getResponse();
+        assertEquals(status, response.getStatus(), response.getContentAsString());
+        return response.getContentAsString();
+    }
+
+    @Test
+    void unreadableTablesNeverEnterGraphsBudgetsOrRunDetails() throws Exception {
+        grant("""
+                {"type":"TABLE","database":"dw","table":"visible"}
+                """, "DESCRIBE", BOB);
+        var result = call(ROOT, M + "/runs", """
+                {"runs":[{"runId":"private-edge","engine":"SPARK","engineVersion":"3.5",
+                "statementType":"INSERT","writeMode":"APPEND","mode":"BATCH",
+                "targets":[{"table":"paimon.dw.visible","columns":[{"targetColumn":"id","kind":"DIRECT",
+                "sources":[{"table":"paimon.dw.private_table","column":"x"}]}]},
+                {"table":"paimon.dw.private_target"}],
+                "sources":[{"table":"paimon.dw.private_table","kind":"TABLE"}]}]}
+                """);
+        assertEquals(200, result.getResponse().getStatus(), result.getResponse().getContentAsString());
+        read(403, "/tables?ref=paimon.dw.private_table");
+        for (String path : java.util.List.of("/tables?ref=paimon.dw.visible&direction=both&maxNodes=1&columnCount=1",
+                "/tables?ref=paimon.dw.visible&direction=both&compact=1", "/columns?ref=paimon.dw.visible&direction=both",
+                "/runs?ref=paimon.dw.visible", "/runs/private-edge")) {
+            String json = read(200, path);
+            org.junit.jupiter.api.Assertions.assertFalse(json.contains("private_"), json);
+            if (path.startsWith("/tables")) {
+                var budget = io.github.melin.lakehouse.rest.support.Json.readTree(json).get("budget");
+                assertEquals(0, budget.get("upstream").asInt());
+                org.junit.jupiter.api.Assertions.assertFalse(budget.get("truncated").asBoolean());
+            }
+        }
+    }
+
+    @Test
+    void bothDirectionsStopAtUnreadableIntermediateTables() throws Exception {
+        for (String table : java.util.List.of("center", "before1", "before2", "after1", "after2", "beyond")) {
+            grant("""
+                    {"type":"TABLE","database":"dw","table":"%s"}
+                    """.formatted(table), "DESCRIBE", BOB);
+        }
+        for (String pair : java.util.List.of("before2 before1", "before1 center", "center after1",
+                "after1 after2", "center secret_out", "secret_out beyond", "beyond secret_in", "secret_in center")) {
+            String[] names = pair.split(" ");
+            var result = call(ROOT, M + "/runs", """
+                    {"runs":[{"runId":"graph-%s-%s","engine":"SPARK","engineVersion":"3.5",
+                     "statementType":"INSERT","writeMode":"APPEND","mode":"BATCH",
+                     "targets":[{"table":"paimon.dw.%s"}],
+                     "sources":[{"table":"paimon.dw.%s","kind":"TABLE"}]}]}
+                    """.formatted(names[0], names[1], names[1], names[0]));
+            assertEquals(200, result.getResponse().getStatus(), result.getResponse().getContentAsString());
+        }
+        for (String direction : java.util.List.of("upstream", "downstream")) {
+            String query = "/tables?ref=paimon.dw.center&direction=" + direction;
+            String prefix = direction.equals("upstream") ? "before" : "after";
+            String shallow = read(200, query + "&depth=1");
+            assertEquals(true, shallow.contains(prefix + "1"), shallow);
+            assertEquals(false, shallow.contains(prefix + "2"), shallow);
+            String graph = read(200, query + "&depth=2");
+            assertEquals(true, graph.contains(prefix + "2"), graph);
+            assertEquals(false, graph.contains(prefix.equals("before") ? "after1" : "before1"), graph);
+            assertEquals(false, graph.contains("secret_") || graph.contains("beyond"), graph);
+            var budget = io.github.melin.lakehouse.rest.support.Json.readTree(graph).get("budget");
+            assertEquals(1, budget.get(direction).asInt(), graph);
+        }
+    }
+
     private void grant(String resourceJson, String access, String principal) throws Exception {
         String body = "{\"resource\":" + resourceJson + ",\"access\":\"" + access
                 + "\",\"principal\":\"" + principal + "\"}";
