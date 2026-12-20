@@ -1,6 +1,6 @@
 # Lakehouse Catalog 业务本体与知识治理设计
 
-2026-12-17 · 设计建议，尚未实现。覆盖 Paimon、Iceberg、Lance。开源实现对照固定在 Unity Catalog ontology 分支的 [b71d00c](https://github.com/unitycatalog/unitycatalog/tree/b71d00c6a4ce56a24d05c8c3d056de25d1f749cf)。
+2026-12-17 · 目标设计。已交付的业务域及评审范围见[业务语义工作台](frs/p3-business.md)。覆盖 Paimon、Iceberg、Lance。开源实现对照固定在 Unity Catalog ontology 分支的 [b71d00c](https://github.com/unitycatalog/unitycatalog/tree/b71d00c6a4ce56a24d05c8c3d056de25d1f749cf)。
 
 ## 1. 决策与价值
 

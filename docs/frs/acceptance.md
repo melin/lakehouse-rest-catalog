@@ -1600,6 +1600,78 @@ FRS-0142 通过
 
 FRS-0143 通过
 
+## FRS-0144
+
+[模型和指标定义](../../openspec/specs/semantic-layer/spec.md#requirement-模型和指标定义) · [业务语义复验](p3-business.md)
+
+- 场景验收 FRS-0144 · 订单模型与安全基数 · 通过 · 允许多对一，拒绝一对多及对字符串求和。 [BusinessSemanticTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) `model`
+- 场景验收 FRS-0144 · 循环依赖与重名 · 通过 · 拒绝环和名称冲突，已有标识的修订必须指定下一版本。 [BusinessSemanticTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) `modelDependenciesAndChanges、reviewHistoryAndRollback、managementContract`
+
+FRS-0144 通过
+
+## FRS-0145
+
+[引用完整性与版本](../../openspec/specs/semantic-layer/spec.md#requirement-引用完整性与版本) · [业务语义复验](p3-business.md)
+
+- 场景验收 FRS-0145 · 并发写入 · 通过 · 恰好一个成功，另一个收到 409。 [BusinessSemanticTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) `concurrentRevision`
+- 场景验收 FRS-0145 · 影响传播 · 通过 · 描述变更不影响下游，口径变更后下游退出当前结果并显示断链。 [BusinessSemanticTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) `modelDependenciesAndChanges`
+
+FRS-0145 通过
+
+## FRS-0146
+
+[发现与上下文包](../../openspec/specs/semantic-layer/spec.md#requirement-发现与上下文包) · [业务语义复验](p3-business.md)
+
+- 场景验收 FRS-0146 · 按时点和别名检索 · 通过 · 只返回当时的版本，当前版本保持唯一。 [BusinessSemanticTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) `reviewHistoryAndRollback`
+- 场景验收 FRS-0146 · 当前权限裁剪 · 通过 · 搜索结果不再包含原定义及其别名，普通读者不能查看评审历史。 [BusinessAccessTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessAccessTests.java) `physicalVisibilityAndRevocation`
+
+FRS-0146 通过
+
+## FRS-0147
+
+[业务域及委派](../../openspec/specs/ontology/spec.md#requirement-业务域及委派) · [业务语义复验](p3-business.md)
+
+- 场景验收 FRS-0147 · 委派与回收 · 通过 · 下次访问历史即拒绝。 [BusinessSemanticTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) `scheduleAndRevoke`
+- 场景验收 FRS-0147 · 多域和未归类 · 通过 · 保留另一个域，全部解除后服务管理员可见未归类状态。 [BusinessAccessTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessAccessTests.java) `multiDomainAndRebinding`
+
+FRS-0147 通过
+
+## FRS-0148
+
+[业务定义和审批](../../openspec/specs/ontology/spec.md#requirement-业务定义和审批) · [业务语义复验](p3-business.md)
+
+- 场景验收 FRS-0148 · 退回重提与回滚 · 通过 · 拒绝自审，保留评审者及原因，恢复旧内容时新增版本。 [BusinessSemanticTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) `reviewHistoryAndRollback`
+- 场景验收 FRS-0148 · 生效区间 · 通过 · 起点包含终点排除，拒绝与有截止时间的版本重叠。 [BusinessSemanticTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) `scheduleAndRevoke`
+
+FRS-0148 通过
+
+## FRS-0149
+
+[三格式资产绑定](../../openspec/specs/ontology/spec.md#requirement-三格式资产绑定) · [业务语义复验](p3-business.md)
+
+- 场景验收 FRS-0149 · 三格式改名与同名重建 · 通过 · 改名后仍定位原表，新表不继承旧绑定。 [MultiFormatGovernanceTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/MultiFormatGovernanceTests.java) `icebergRequiredColumnsAndCrossNamespaceRename、lanceLatestSchemaAndProtectedRename` [DataPolicyApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/DataPolicyApiTests.java) `qualityRulePublicationUsesImmutableVersions`
+- 场景验收 FRS-0149 · 字段身份与类型 · 通过 · 同 ID 改名保持，类型不兼容和 ID 消失后标记断链。 [BusinessAccessTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessAccessTests.java) `multiDomainAndRebinding`
+
+FRS-0149 通过
+
+## FRS-0155
+
+[域工作台与关系浏览](../../openspec/specs/ontology-manager/spec.md#requirement-域工作台与关系浏览) · [业务语义复验](p3-business.md)
+
+- 场景验收 FRS-0155 · 清单与去重 · 通过 · 表数按稳定 ID 去重，待办和断链数量与筛选一致，空列表计数为零。 [businessBoard.test.mjs](../../lakehouse-rest-console/tools/governance-tests/businessBoard.test.mjs) `summarize、selectItems`
+- 场景验收 FRS-0155 · 关系下钻 · 通过 · 域内历史可查关联及指标的下游标识和绑定来源。 [BusinessSemanticTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) `model`
+
+FRS-0155 通过
+
+## FRS-0156
+
+[版本评审与影响分析](../../openspec/specs/ontology-manager/spec.md#requirement-版本评审与影响分析) · [业务语义复验](p3-business.md)
+
+- 场景验收 FRS-0156 · 过滤条件差异 · 通过 · 差异仅包含 filter，评审比较限于可见的同一标识前一版。 [BusinessSemanticTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) `model` [businessBoard.test.mjs](../../lakehouse-rest-console/tools/governance-tests/businessBoard.test.mjs) `reviewDiff`
+- 场景验收 FRS-0156 · 过期审批 · 通过 · 拒绝过期决定，退回原因及重新提交的版本保留。 [BusinessSemanticTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) `managementContract、reviewHistoryAndRollback`
+
+FRS-0156 通过
+
 ## FRS-0160
 
 **P1 · 通过**　[第二批验收记录](p1-coordination-acceptance.md#frs-0160)。
