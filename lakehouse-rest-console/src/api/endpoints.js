@@ -340,6 +340,11 @@ export const ENDPOINTS = {
   //
   // 有意**不**包含的三条：`POST /lineage/runs` 是引擎侧上报入口（控制台手工上报等于
   // 让人写一条假依赖），`GET /lineage/runs` 与 `/runs/{runId}` 目前没有界面在用它们。
+  businessDomains: { method: 'GET', path: '/api/management/v1/business-domains' },
+  businessCreate: { method: 'POST', path: '/api/management/v1/business-domains' },
+  businessBoard: { method: 'GET', path: '/api/management/v1/business-domains/{id}' },
+  businessAssets: { method: 'GET', path: '/api/management/v1/business-domains/{id}/assets' },
+  businessChange: { method: 'POST', path: '/api/management/v1/business-domains/{id}' },
   lineageTables: { method: 'GET', path: '/api/management/v1/lineage/tables' },
   lineageColumns: { method: 'GET', path: '/api/management/v1/lineage/columns' },
   lineageColumnEdges: { method: 'GET', path: '/api/management/v1/lineage/column-edges' },

@@ -36,6 +36,12 @@ const routes = [
     meta: { title: '控制台概览', icon: 'Odometer', group: '概览', nav: true },
   },
   {
+    path: '/business',
+    name: 'business',
+    component: () => import('@/views/BusinessView.vue'),
+    meta: { title: '业务语义', icon: 'Share', group: '治理（Management API）', nav: true },
+  },
+  {
     path: '/browse',
     name: 'browse',
     component: () => import('@/views/BrowseView.vue'),
