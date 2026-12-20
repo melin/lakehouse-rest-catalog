@@ -33,6 +33,7 @@ import tools.jackson.databind.JsonNode;
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
 class MultiFormatGovernanceTests {
+    @Autowired io.github.melin.lakehouse.rest.service.BusinessSemanticService semantics;
     @Autowired AttributePolicies attributes;
     private static final String M = "/api/management/v1";
     private static final String LANCE = "/lance/v1/table/gov-lance$";
@@ -71,6 +72,7 @@ class MultiFormatGovernanceTests {
 
     private void verifyPublication(String catalog) throws Exception {
         var idOfTable = tableId(catalog);
+        BusinessSemanticTests.bind(semantics, catalog, catalogs.findByPrefix(catalog).orElseThrow().getId(), idOfTable, 1);
         var restriction = new Rule(idOfTable, Mode.ENFORCE, "team", "ops", "email", List.of("email"));
         var principal = io.github.melin.lakehouse.rest.config.RequestContext.principal();
         attributes.setRules(List.of(restriction));
@@ -133,6 +135,7 @@ class MultiFormatGovernanceTests {
     }
 
     private void verifyMoved(String catalog) throws Exception {
+        BusinessSemanticTests.verify(semantics, catalog, "dst.moved");
         call(200, get(POLICY + catalog + "/dst/moved"), null);
         assertEquals(1, history(catalog).size());
         var page = call(200, get(M + "/column-tags?catalog=" + catalog), null);
@@ -150,6 +153,7 @@ class MultiFormatGovernanceTests {
     }
 
     private void verifyReplacement(String catalog, String oldId) throws Exception {
+        BusinessSemanticTests.verify(semantics, catalog, null);
         assertNotEquals(oldId, tableId(catalog));
         assertEquals(0, history(catalog).size());
         call(204, get(POLICY + catalog + "/dst/moved"), null);
