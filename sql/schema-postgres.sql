@@ -122,6 +122,29 @@
     comment on column lakehouse_branch.updated_by is
         '最后更新者主体名（写入前已按列宽归一化）';
 
+    create table lakehouse_business_domain (
+        revision bigint not null,
+        id varchar(64) not null,
+        document text not null,
+        owner varchar(255) not null,
+        primary key (id)
+    );
+
+    comment on table lakehouse_business_domain is
+        '业务域和定义版本';
+
+    comment on column lakehouse_business_domain.revision is
+        '并发修订号';
+
+    comment on column lakehouse_business_domain.id is
+        '稳定域标识';
+
+    comment on column lakehouse_business_domain.document is
+        '授权与定义版本快照';
+
+    comment on column lakehouse_business_domain.owner is
+        '负责人';
+
     create table lakehouse_catalog (
         entity_version integer not null,
         static_credentials_disabled boolean default false not null,

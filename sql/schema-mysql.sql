@@ -57,6 +57,14 @@ USE `lakehouse_catalog`;
         primary key (id)
     ) comment='表分支：指向某个快照的命名历史线' engine=InnoDB;
 
+    create table lakehouse_business_domain (
+        revision bigint not null comment '并发修订号',
+        id varchar(64) not null comment '稳定域标识',
+        document text not null comment '授权与定义版本快照',
+        owner varchar(255) not null comment '负责人',
+        primary key (id)
+    ) comment='业务域和定义版本' engine=InnoDB;
+
     create table lakehouse_catalog (
         entity_version integer not null comment '乐观并发版本号，对应管理 API 的 entityVersion',
         static_credentials_disabled bit default false not null comment '停用目录静态凭据，保留密文',
