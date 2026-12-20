@@ -102,7 +102,11 @@ public final class PolicyExpressions {
             return new SchemaView(Set.of(), Map.of(), Set.of());
         }
 
-        public record Column(String name, Object type, Boolean required) {}
+        public record Column(String name, Object type, Boolean required, Integer id) {
+            public Column(String name, Object type, Boolean required) {
+                this(name, type, required, null);
+            }
+        }
 
         public static SchemaView of(TypeDtos.Schema schema) {
             if (schema == null || schema.getFields() == null) return empty();

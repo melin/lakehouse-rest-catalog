@@ -28,6 +28,11 @@ public class GovernanceSchemaService {
 
     private record Document(List<SchemaView.Column> fields) {}
 
+    public List<SchemaView.Column> identifiedColumns(TableEntity table) {
+        if (table.getSchemaDoc() == null || table.getSchemaDoc().isBlank()) return externalColumns(table);
+        return Json.read(table.getSchemaDoc(), Document.class).fields();
+    }
+
     public SchemaView resolve(TableEntity table) {
         if (table.getSchemaDoc() != null && !table.getSchemaDoc().isBlank()) {
             Document doc = Json.read(table.getSchemaDoc(), Document.class);
