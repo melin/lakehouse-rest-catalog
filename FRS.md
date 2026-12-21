@@ -189,6 +189,7 @@
 | FRS-0180 | sensitive-data | [敏感列绑定与传播隔离](openspec/specs/sensitive-data/spec.md#requirement-敏感列绑定与传播隔离) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0180) |
 | FRS-0181 | data-quality | [质量规则字段身份校验](openspec/specs/data-quality/spec.md#requirement-质量规则字段身份校验) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0181) |
 | FRS-0182 | lineage | [血缘资产身份隔离](openspec/specs/lineage/spec.md#requirement-血缘资产身份隔离) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0182) |
+| FRS-0183 | sensitive-data | [Spark 远程敏感数据扫描](openspec/specs/sensitive-data/spec.md#requirement-spark-远程敏感数据扫描) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0183) |
 
 ## 文档补录
 
