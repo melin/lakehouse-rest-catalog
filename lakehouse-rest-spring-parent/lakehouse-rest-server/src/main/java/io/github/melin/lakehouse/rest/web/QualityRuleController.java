@@ -98,17 +98,20 @@ public class QualityRuleController {
         }
         Definition old = view(rule).definition();
         return append(id, rule.getTableId(), rule.getRuleName(), baseVersion + 1,
-                new Definition(old.dimension(), old.action(), old.severity(), old.column(), old.predicate(), false,
-                        old.maxAgeSeconds(), old.minPassRate()));
+                new PublicationBinding(new Definition(old.dimension(), old.action(), old.severity(), old.column(), old.predicate(), false,
+                        old.maxAgeSeconds(), old.minPassRate()), rule.getFieldBinding()));
     }
 
-    private Rule append(String id, String tableId, String name, int version, Definition definition) {
+    private record PublicationBinding(Definition definition, String fields) {}
+
+    private Rule append(String id, String tableId, String name, int version, PublicationBinding bound) {
         var row = new QualityRuleVersionEntity();
         row.setRuleId(id);
         row.setTableId(tableId);
         row.setRuleName(name);
         row.setRuleVersion(version);
-        row.setDefinitionJson(Json.write(definition));
+        row.setDefinitionJson(Json.write(bound.definition()));
+        row.setFieldBinding(bound.fields());
         row.setPrincipal(RequestContext.auditPrincipal());
         row.setPublishedAt(clock.millis());
         try {
@@ -118,7 +121,7 @@ public class QualityRuleController {
         }
     }
 
-    private Definition definition(TableEntity table, Publication request) {
+    private PublicationBinding definition(TableEntity table, Publication request) {
         if (request.action() == null || request.severity() == null
                 || !List.of("ERROR", "WARN", "INFO").contains(request.severity())) {
             throw ApiException.badRequest("Quality rule action and severity are required");
@@ -137,10 +140,12 @@ public class QualityRuleController {
                 || rate.compareTo(BigDecimal.ONE) > 0 || rate.scale() > 9 || rate.scale() < -9)) {
             throw ApiException.badRequest("Only FAIL accepts minPassRate in [0,1] with up to nine decimal places");
         }
-        var schema = schemas.resolve(table);
-        return new Definition(request.dimension(), request.action(), request.severity(), request.column(),
-                QualityRuleContract.predicate(request.dimension(), request.column(), request.expression(), schema),
+        var current = schemas.snapshot(table);
+        var definition = new Definition(request.dimension(), request.action(), request.severity(), request.column(),
+                QualityRuleContract.predicate(request.dimension(), request.column(), request.expression(), current.view()),
                 !Boolean.FALSE.equals(request.enabled()), age, rate);
+        return new PublicationBinding(definition, current.bind(
+                request.column() == null ? List.of() : List.of(request.column()), definition.predicate()));
     }
 
     private QualityRuleVersionEntity current(String id) {

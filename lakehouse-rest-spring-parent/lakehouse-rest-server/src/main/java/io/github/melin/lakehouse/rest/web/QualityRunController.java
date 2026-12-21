@@ -10,6 +10,7 @@ import io.github.melin.lakehouse.rest.domain.repo.QualityRuleVersionRepository;
 import io.github.melin.lakehouse.rest.domain.repo.QualityRunRepository;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos.Access;
 import io.github.melin.lakehouse.rest.service.AuthorizationService;
+import io.github.melin.lakehouse.rest.service.GovernanceSchemaService;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.Digests;
 import io.github.melin.lakehouse.rest.support.Json;
@@ -41,6 +42,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/management/v1/catalogs/{catalog}/quality/runs")
 public class QualityRunController {
     private final QualityRuleController rules;
+    private final GovernanceSchemaService schemas;
     private final ObjectProvider<CatalogMetrics> metrics;
     private final QualityWebhook webhook;
     private final SideEffectOutbox outbox;
@@ -207,9 +209,17 @@ public class QualityRunController {
             }
             return view(existing);
         }
-        var snapshot = versions.findCurrentByTableId(table.getId()).stream()
-                .map(QualityRuleController::view).filter(rule -> rule.definition().enabled())
-                .sorted(Comparator.comparing(QualityRuleController.Rule::ruleId)).toList();
+        var current = versions.findCurrentByTableId(table.getId());
+        var snapshot = new java.util.ArrayList<QualityRuleController.Rule>();
+        GovernanceSchemaService.Snapshot schema = null;
+        for (var row : current) {
+            var rule = QualityRuleController.view(row);
+            if (!rule.definition().enabled()) continue;
+            if (schema == null) schema = schemas.snapshot(table);
+            schema.verify(row.getFieldBinding());
+            snapshot.add(rule);
+        }
+        snapshot.sort(Comparator.comparing(QualityRuleController.Rule::ruleId));
         var run = new QualityRunEntity();
         run.setId(request.runId());
         run.setCatalogId(table.getCatalogId());
