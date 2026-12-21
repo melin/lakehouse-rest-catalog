@@ -86,6 +86,7 @@ public class WebConfig implements WebMvcConfigurer {
                         // （见 docs/lance-rest-catalog-design.md §4.5 风险 8）。
                         "/lance/v1/**",
                         "/api/catalog/v1/**",
+                        "/api/mcp/ontology",
                         "/api/management/v1/**",
                         "/api/console/v1/**")
                 .excludePathPatterns(
