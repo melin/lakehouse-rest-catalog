@@ -1,7 +1,6 @@
 package io.github.melin.lakehouse.rest;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
 
 import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.domain.entity.*;
@@ -23,11 +22,16 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.aopalliance.intercept.MethodInterceptor;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 
 @SpringBootTest(properties = {"lakehouse.rest.authorization.enabled=true",
         "spring.jpa.hibernate.ddl-auto=validate", "spring.flyway.enabled=true",
-        "spring.datasource.hikari.maximum-pool-size=12"})
+        "spring.datasource.hikari.maximum-pool-size=12",
+        "logging.level.org.apache.paimon.utils.HadoopUtils=ERROR"})
 @ActiveProfiles("test")
 @EnabledIfSystemProperty(named = "search.live", matches = "true")
 class AssetSearchLoadTests {
@@ -51,17 +55,33 @@ class AssetSearchLoadTests {
     @Autowired com.zaxxer.hikari.HikariDataSource source;
     @Autowired PermissionAssignmentRepository grants;
     @Autowired AssetSearchService search;
-    @MockitoSpyBean LanceCatalogSupport lance;
     @TempDir Path root;
-    private final ThreadLocal<AtomicInteger> reads = ThreadLocal.withInitial(AtomicInteger::new);
+    private static final ThreadLocal<AtomicInteger> reads = ThreadLocal.withInitial(AtomicInteger::new);
+
+    // 长时间压测不保留调用历史，只统计当前线程在本次搜索中读取了几份真实清单。
+    @TestConfiguration(proxyBeanMethods = false)
+    static class ManifestCounter {
+        @Bean
+        static BeanPostProcessor countManifestReads() {
+            return new BeanPostProcessor() {
+                @Override
+                public Object postProcessAfterInitialization(Object bean, String name) {
+                    if (!(bean instanceof LanceCatalogSupport)) return bean;
+                    var proxy = new ProxyFactory(bean);
+                    proxy.setProxyTargetClass(true);
+                    proxy.addAdvice((MethodInterceptor) call -> {
+                        if (call.getMethod().getName().equals("manifest")) reads.get().incrementAndGet();
+                        return call.proceed();
+                    });
+                    return proxy.getProxy();
+                }
+            };
+        }
+    }
 
     @AfterEach void clear() { RequestContext.clear(); }
 
     @Test void largeCatalog() throws Exception {
-        doAnswer(invocation -> {
-            reads.get().incrementAndGet();
-            return invocation.callRealMethod();
-        }).when(lance).manifest(any(), any());
         var names = new ArrayList<String>();
         for (String format : List.of("PAIMON", "ICEBERG", "LANCE")) {
             String id = "bench_" + format.toLowerCase(Locale.ROOT);
@@ -116,6 +136,11 @@ class AssetSearchLoadTests {
         jdbc.execute(MYSQL ? "analyze table lakehouse_table" : "analyze lakehouse_table");
         System.out.println("LOAD version=" + jdbc.queryForObject("select version()", String.class));
         names.sort(Comparator.naturalOrder());
+        var duration = System.getenv("SEARCH_SOAK_SECONDS");
+        if (duration != null) {
+            AssetSearchSoak.run(this, Integer.parseInt(duration));
+            return;
+        }
         var queries = List.of(
                 new Case("front", "root", Kind.TABLE, 0, 10100, 0, names.subList(0, 20)),
                 new Case("deep", "root", Kind.TABLE, 8000, 10100, 0, names.subList(8000, 8020)),
@@ -133,10 +158,10 @@ class AssetSearchLoadTests {
                 List.of("orders_0/bench_iceberg", "orders_0/bench_paimon")));
     }
 
-    private record Case(String label, String user, Kind kind, int offset, int total, int manifests,
+    record Case(String label, String user, Kind kind, int offset, int total, int manifests,
                         List<String> expected) {}
 
-    private long execute(Case q) {
+    long execute(Case q) {
         RequestContext.setPrincipal(q.user);
         var query = new Query(q.kind == Kind.TABLE ? "orders" : "amount", q.kind, null, null, null, null, q.offset, 20);
         try {
@@ -154,7 +179,7 @@ class AssetSearchLoadTests {
     }
 
     // 仅统计物理表投影 SELECT。MySQL 的扫描行数与 PostgreSQL 的共享块访问不能横向比较。
-    private long[] counters() {
+    long[] counters() {
         return jdbc.queryForObject(MYSQL ? """
                 select coalesce(sum(count_star),0), coalesce(sum(sum_timer_wait)/1e9,0),
                        coalesce(sum(sum_rows_sent),0), coalesce(sum(sum_rows_examined),0)
