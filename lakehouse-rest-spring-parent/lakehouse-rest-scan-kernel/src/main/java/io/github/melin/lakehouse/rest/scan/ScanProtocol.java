@@ -91,7 +91,12 @@ public final class ScanProtocol {
      * 作业侧不需要认识三种 schema 写法，也就不需要 JSON 库。代价是清单大一点，换来的是
      * 「格式变了一种，作业不用重新打镜像」。
      */
-    public record ScanTableSpec(String database, String table, List<ScanColumn> columns) {
+    public record ScanTableSpec(String database, String table, List<ScanColumn> columns,
+                                Long version, boolean completed) {
+        public ScanTableSpec(String database, String table, List<ScanColumn> columns) {
+            this(database, table, columns, null, false);
+        }
+
 
         /** {@code database.table} —— 与执行清单、item 上报、控制台展示同一写法。 */
         public String qualifiedName() {
@@ -124,7 +129,13 @@ public final class ScanProtocol {
                                  String status,
                                  int columnsScanned,
                                  String errorMessage,
-                                 List<ScanFinding> findings) {
+                                 List<ScanFinding> findings,
+                                 Long version) {
+        public ScanItemReport(String database, String table, String status, int columnsScanned,
+                              String errorMessage, List<ScanFinding> findings) {
+            this(database, table, status, columnsScanned, errorMessage, findings, null);
+        }
+
 
         /** 扫过（无论有没有命中）。服务端据此把这一张表计入 {@code tables_scanned}。 */
         public static final String STATUS_SCANNED = "SCANNED";

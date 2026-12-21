@@ -150,39 +150,46 @@ public final class SensitivityScannerJob {
             int scanned = 0;
             int failed = 0;
             int offset = 0;
-            while (true) {
-                ScanJobSpec page = offset == 0 ? first : client.page(options.scanId(), offset, PAGE_SIZE);
-                if (page.tables().isEmpty()) {
-                    // 空页却 hasMore=true 只可能来自「翻页期间范围变小了」（表被删）。
-                    // 不 break 的话这里会一直空转
-                    break;
-                }
-                for (ScanTableSpec table : page.tables()) {
-                    try {
-                        if (session == null) {
-                            session = SparkSessions.open("lakehouse-rest-scan-" + page.scanId(),
-                                    page.catalog(), format, options.catalogUrl(), options.catalogToken());
+            try {
+                while (true) {
+                    ScanJobSpec page = offset == 0 ? first : client.page(options.scanId(), offset, PAGE_SIZE);
+                    if (page.tables().isEmpty()) {
+                        if (page.hasMore()) throw new IllegalStateException("Invalid scan page");
+                        break;
+                    }
+                    for (ScanTableSpec table : page.tables()) {
+                        if (table.completed()) continue;
+                        ScanItemReport report;
+                        try {
+                            if (session == null) {
+                                session = SparkSessions.open("lakehouse-rest-scan-" + page.scanId(),
+                                        page.catalog(), format, options.catalogUrl(), options.catalogToken());
+                            }
+                            report = scanTable(session, page, table, types, sample);
+                        } catch (Exception exception) {
+                            if (exception instanceof InterruptedException || Thread.currentThread().isInterrupted()) {
+                                Thread.currentThread().interrupt();
+                                return 1;
+                            }
+                            failed++;
+                            // Spark 异常可能包含原始值，回调和日志只保留固定错误码与异常类型。
+                            log.error("scan failed for {}: {}", table.qualifiedName(), exception.getClass().getName());
+                            report = new ScanItemReport(table.database(), table.table(), ScanItemReport.STATUS_FAILED,
+                                    0, "SCAN_FAILED", List.of(), table.version());
                         }
-                        ScanItemReport report = scanTable(session, page, table, types, sample);
+                        // 回写超时可能已提交，不能再发送相反的结果。重启时依据服务端回执跳过已提交表。
                         client.report(page.scanId(), report);
                         scanned++;
-                    } catch (RuntimeException exception) {
-                        failed++;
-                        log.error("table {}.{} failed", table.database(), table.table(), exception);
-                        reportFailure(client, page, table, exception);
                     }
+                    log.info("scan {}: {} of {} table(s) done", page.scanId(),
+                            offset + page.tables().size(), page.totalTables());
+                    if (!page.hasMore()) {
+                        break;
+                    }
+                    offset += page.tables().size();
                 }
-                log.info("scan {}: {} of {} table(s) done", page.scanId(),
-                        offset + page.tables().size(), page.totalTables());
-                if (!page.hasMore()) {
-                    break;
-                }
-                // 按**实际拿到的张数**前进而不是按 PAGE_SIZE：清单是每次请求现算的
-                // （表可能在翻页期间被删），短页时按 PAGE_SIZE 前进会静默跳过几张表
-                offset += page.tables().size();
-            }
-            if (session != null) {
-                session.stop();
+            } finally {
+                if (session != null) session.stop();
             }
             log.info("scan {} finished: {} table(s) scanned, {} failed",
                     first.scanId(), scanned, failed);
@@ -228,24 +235,11 @@ public final class SensitivityScannerJob {
         log.info("scanned {}: {} column(s), {} of them sampled, {} finding(s)",
                 table.qualifiedName(), columns.size(), sampledColumns, findings.size());
         return new ScanItemReport(table.database(), table.table(), ScanItemReport.STATUS_SCANNED,
-                columns.size(), null, findings);
+                columns.size(), null, findings, table.version());
     }
 
     /**
-     * 读一张表的样本，按列转置。
-     *
-     * <p><b>一次 {@code SELECT} 而不是每列一次</b>：列数是几十到几百，每列一次查询等于把
-     * 同一份文件读几十遍，而扫描的主要成本就是这次读。取回的行再按列切开交给探测器，
-     * 与 {@code SensitivitySampler} 的「读回行、按列转置」是同一件事。
-     *
-     * <p><b>结构化列不参与</b>（见 {@link #COMPLEX_TYPES}）：它们的值层判定没有意义，
-     * 而带进语句的代价是整张表读失败。
-     *
-     * <p>{@code null} 值保留在列里：值层的分母是「非空行」，在入口滤掉会让一列
-     * 「90% 是 NULL、非空部分全是身份证」算出虚高的命中率。
-     */
-    /**
-     * 采样语句：{@code SELECT `c`... FROM `catalog`.`db`.`tbl` LIMIT n}。
+     * 采样语句：{@code SELECT `c`... FROM `catalog`.`db`.`tbl` VERSION AS OF v LIMIT n}。
      *
      * <p><b>单独抽出来是为了能测。</b>这条语句的正确性只在**解析期**才暴露（有没有引号、
      * 引号包了几段、{@code LIMIT} 在不在），而它一旦写错，表现出来是「每张表都失败」，
@@ -270,8 +264,14 @@ public final class SensitivityScannerJob {
             select.append(identifier(columns.get(index).name(), "column"));
         }
         select.append(" FROM ").append(qualified(catalog, table));
+        select.append(" VERSION AS OF ").append(requiredVersion(table));
         select.append(" LIMIT ").append(Math.max(1, sampleSize));
         return select.toString();
+    }
+
+    private static long requiredVersion(ScanTableSpec table) {
+        if (table.version() == null || table.version() <= 0) throw new IllegalStateException("Missing scan version");
+        return table.version();
     }
 
     private static Map<String, ColumnValues> readSamples(SparkSession session, ScanJobSpec spec,
@@ -285,7 +285,14 @@ public final class SensitivityScannerJob {
         if (targets.isEmpty()) {
             return Map.of();
         }
-        Dataset<Row> rows = session.sql(selectStatement(spec.catalog(), table, targets, spec.sampleSize()));
+        Dataset<Row> rows;
+        if (Format.parse(spec.format()) == Format.PAIMON) {
+            String[] projection = targets.stream().map(c -> identifier(c.name(), "column")).toArray(String[]::new);
+            rows = session.read().option("scan.snapshot-id", Long.toString(requiredVersion(table)))
+                    .table(qualified(spec.catalog(), table)).selectExpr(projection).limit(Math.max(1, spec.sampleSize()));
+        } else {
+            rows = session.sql(selectStatement(spec.catalog(), table, targets, spec.sampleSize()));
+        }
         int width = targets.size();
         List<List<String>> perColumn = new ArrayList<>(width);
         for (int index = 0; index < width; index++) {
@@ -326,29 +333,6 @@ public final class SensitivityScannerJob {
             type = type.substring(0, angle);
         }
         return !COMPLEX_TYPES.contains(type.trim().toLowerCase(Locale.ROOT));
-    }
-
-    /**
-     * 回报一张失败的表。
-     *
-     * <p><b>回报本身失败不再往外抛</b>：一张表读不出来已经是既定事实，而「上报也失败」
-     * 只会让同一轮扫描里剩下的表全都跑不到。这里记一条 error 就继续——那些没上报的表
-     * 在服务端会按超时失败处理（§5.6.5 的收尾）。
-     *
-     * <p>失败原因截断到 1000 字：列宽就是 1000（{@code lakehouse_sensitivity_scan.error_message}
-     * 由 SQL 异常链拼出来时常常上千字，超长会让整条 insert 失败——比丢一段栈还糟）。
-     */
-    private static void reportFailure(ScanApiClient client, ScanJobSpec spec, ScanTableSpec table,
-                                      RuntimeException cause) {
-        String message = cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
-        String clipped = message.length() > 1000 ? message.substring(0, 1000) : message;
-        try {
-            client.report(spec.scanId(), new ScanItemReport(table.database(), table.table(),
-                    ScanItemReport.STATUS_FAILED, 0, clipped, List.of()));
-        } catch (RuntimeException exception) {
-            log.error("cannot report the failure of {}.{}: {}",
-                    table.database(), table.table(), exception.getMessage());
-        }
     }
 
     // ------------------------------------------------------------------ 协议细节

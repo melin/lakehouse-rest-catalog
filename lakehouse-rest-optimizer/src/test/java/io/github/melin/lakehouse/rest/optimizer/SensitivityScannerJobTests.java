@@ -29,7 +29,7 @@ class SensitivityScannerJobTests {
     private final SparkSqlParser parser = new SparkSqlParser();
 
     private static ScanTableSpec table(String database, String name, ScanColumn... columns) {
-        return new ScanTableSpec(database, name, List.of(columns));
+        return new ScanTableSpec(database, name, List.of(columns), 17L, false);
     }
 
     /**
@@ -47,9 +47,16 @@ class SensitivityScannerJobTests {
                 List.of(new ScanColumn("select", "varchar(18)", null),
                         new ScanColumn("from", "bigint", null)),
                 500);
-        assertEquals("SELECT `select`, `from` FROM `demo`.`sales`.`order` LIMIT 500", sql);
+        assertEquals("SELECT `select`, `from` FROM `demo`.`sales`.`order` VERSION AS OF 17 LIMIT 500", sql);
         // 真正要断言的是这一句：解析器接受它
         parser.parsePlan(sql);
+    }
+
+    @Test
+    void missingVersionNeverReadsLatest() {
+        var columns = List.of(new ScanColumn("phone", "string", null));
+        assertThrows(IllegalStateException.class, () -> SensitivityScannerJob.selectStatement(
+                "demo", new ScanTableSpec("src", "contacts", columns), columns, 100));
     }
 
     /** 采样行数传 0 时按 1 处理：{@code LIMIT 0} 会得到「一趟都不跑」的假采样。 */

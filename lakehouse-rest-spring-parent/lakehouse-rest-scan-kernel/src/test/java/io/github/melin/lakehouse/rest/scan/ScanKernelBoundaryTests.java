@@ -124,7 +124,7 @@ class ScanKernelBoundaryTests {
             report.add(component.getName());
         }
         assertEquals(List.of("database", "table", "status", "columnsScanned", "errorMessage",
-                        "findings"), report);
+                        "findings", "version"), report);
 
         // 状态字符串同样是契约：服务端只认 SCANNED 为成功，拼成 SUCCEEDED 不会报错，
         // 只会让每一张「扫过」的表都记成失败
