@@ -1681,6 +1681,17 @@ FRS-0151 通过
 
 FRS-0152 通过
 
+## FRS-0153
+
+[受治理的指标执行](../../openspec/specs/ontology/spec.md#requirement-受治理的指标执行) · [真实表、巡检和执行边界](p3-metric.md) · [Chrome 计算及降级验收](../../scripts/test-business-metric.cjs)
+
+- 场景验收 FRS-0153 · 支付客户去重与时间窗口 · 通过 · 起点计入终点排除，关联前后均为两位支付客户，工单不进入计算。 [BusinessMetricTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/BusinessMetricTests.java) `realPayments`
+- 场景验收 FRS-0153 · 行过滤与撤权 · 通过 · 首次结果为 1，撤权后返回 403 且不泄露定义。 [BusinessMetricTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/BusinessMetricTests.java) `realPayments`
+- 场景验收 FRS-0153 · 质量与策略降级 · 通过 · 返回可见定义及原因，不返回指标值。 [BusinessMetricTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/BusinessMetricTests.java) `realPayments`
+- 场景验收 FRS-0153 · 完整读取与字段身份 · 通过 · 拒绝部分聚合及错误绑定，长键按原值去重。 [MetricInputTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/service/MetricInputTests.java) `partialReadsNeverBecomeCounts` [PaimonPreviewReadTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/paimon/preview/PaimonPreviewReadTests.java) `metricKeysKeepFullTextAndRequireStableIds` [IcebergPreviewTableTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/iceberg/preview/IcebergPreviewTableTests.java) `realParquetProjectionNullAndContinuation`
+
+FRS-0153 通过
+
 ## FRS-0155
 
 [域工作台与关系浏览](../../openspec/specs/ontology-manager/spec.md#requirement-域工作台与关系浏览) · [业务语义复验](p3-business.md)
