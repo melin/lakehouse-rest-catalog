@@ -100,9 +100,9 @@ Flink 需通过 `FlinkLineage` 提交并确认成功或流式提交。Spark 视�
 
 [统一搜索](asset-search.md)按权限过滤，统计限当前实例。[第五批大目录复验](asset-search.md#第五批大目录性能对比)覆盖 4,100 张表。分批读取表元数据，按请求复用授权，只保留到页末的候选。Lance 表名与空标签查询跳过清单，物理列搜索每张可见候选表读一次。[双库并发复验](asset-search-load.md)覆盖 MySQL 8.0、PostgreSQL 16 上的 10,100 张表和 24、48 并发。[双实例持续压测](asset-search-soak.md)覆盖每库 15 分钟并发、独立连接池、跨实例撤权与恢复、深页和尾页、Lance 清单更新。云端延迟和跨主机网络仍未验证。[Spark 扫描作业](../../lakehouse-rest-optimizer/src/main/java/io/github/melin/lakehouse/rest/optimizer/SensitivityScannerJob.java)已用独立 JVM 和本地文件仓库验证。容器调度、对象存储及跨节点恢复未纳入本轮。
 
-## 数据质量与业务语义
+## 数据质量
 
-对照[批次验收](p1-quality-acceptance.md)、[微批和画像](p2-governance.md)、[业务定义](p3-business.md)、[治理](p3-governance.md)和[支付客户数](p3-metric.md)。
+对照[批次验收](p1-quality-acceptance.md)和[微批和画像](p2-governance.md)。
 
 | 能力 | Paimon | Iceberg | Lance | FRS |
 | --- | --- | --- | --- | --- |
@@ -114,13 +114,8 @@ Flink 需通过 `FlinkLineage` 提交并确认成功或流式提交。Spark 视�
 | 微批幂等与对账 | 限可核验回执 | 限可核验回执 | 限可核验回执 | [0128](acceptance.md#frs-0128) |
 | 画像与采样巡检 | 实测历史快照 | 实测历史快照 | 实测历史版本 | [0171](acceptance.md#frs-0171) |
 | 质量告警 | 共享 | 共享 | 共享 | [0129](acceptance.md#frs-0129) |
-| 业务术语、模型、指标、引用、域委派、版本审批 | 共享 | 共享 | 共享 | [0144](acceptance.md#frs-0144) [0145](acceptance.md#frs-0145) [0146](acceptance.md#frs-0146) [0147](acceptance.md#frs-0147) [0148](acceptance.md#frs-0148) |
-| 资产绑定 | 支持 | 支持 | 支持 | [0149](acceptance.md#frs-0149) |
-| 知识、证据、检索与 MCP | 共享 | 共享 | 共享 | [0150](acceptance.md#frs-0150) [0151](acceptance.md#frs-0151) [0152](acceptance.md#frs-0152) |
-| 支付客户数模板 | 实测客户表 | 实测订单表 | 仅工单上下文，不参与计数 | [0153](acceptance.md#frs-0153) |
-| 工作台、关系、影响、健康度、反馈与来源运维 | 共享 | 共享 | 共享 | [0155](acceptance.md#frs-0155) [0156](acceptance.md#frs-0156) [0157](acceptance.md#frs-0157) [0158](acceptance.md#frs-0158) [0159](acceptance.md#frs-0159) |
 
-质量写入需接入受管执行链路。微批依赖共享持久账本和可验证的写入键，主表与隔离表没有跨表原子保证。业务指标只验收上述固定模板，其他聚合定义不能直接执行。
+质量写入需接入受管执行链路。微批依赖共享持久账本和可验证的写入键，主表与隔离表没有跨表原子保证。
 
 ## 维护、运行与交付
 

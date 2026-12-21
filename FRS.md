@@ -152,21 +152,6 @@
 | FRS-0141 | audit | [增量读取和分页](openspec/specs/audit/spec.md#requirement-增量读取和分页) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0141) |
 | FRS-0142 | metrics | [指标采集与暴露](openspec/specs/metrics/spec.md#requirement-指标采集与暴露) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0142) |
 | FRS-0143 | metrics | [标签基数与运维告警](openspec/specs/metrics/spec.md#requirement-标签基数与运维告警) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0143) |
-| FRS-0144 | semantic-layer | [模型和指标定义](openspec/specs/semantic-layer/spec.md#requirement-模型和指标定义) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0144) |
-| FRS-0145 | semantic-layer | [引用完整性与版本](openspec/specs/semantic-layer/spec.md#requirement-引用完整性与版本) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0145) |
-| FRS-0146 | semantic-layer | [发现与上下文包](openspec/specs/semantic-layer/spec.md#requirement-发现与上下文包) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0146) |
-| FRS-0147 | ontology | [业务域及委派](openspec/specs/ontology/spec.md#requirement-业务域及委派) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0147) |
-| FRS-0148 | ontology | [业务定义和审批](openspec/specs/ontology/spec.md#requirement-业务定义和审批) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0148) |
-| FRS-0149 | ontology | [三格式资产绑定](openspec/specs/ontology/spec.md#requirement-三格式资产绑定) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0149) |
-| FRS-0150 | ontology | [知识片段与来源](openspec/specs/ontology/spec.md#requirement-知识片段与来源) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0150) |
-| FRS-0151 | ontology | [知识提升与证据](openspec/specs/ontology/spec.md#requirement-知识提升与证据) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0151) |
-| FRS-0152 | ontology | [检索与 MCP](openspec/specs/ontology/spec.md#requirement-检索与-mcp) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0152) |
-| FRS-0153 | ontology | [受治理的指标执行](openspec/specs/ontology/spec.md#requirement-受治理的指标执行) | 已完成 | 4/4 | [核对](docs/frs/acceptance.md#frs-0153) |
-| FRS-0155 | ontology-manager | [域工作台与关系浏览](openspec/specs/ontology-manager/spec.md#requirement-域工作台与关系浏览) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0155) |
-| FRS-0156 | ontology-manager | [版本评审与影响分析](openspec/specs/ontology-manager/spec.md#requirement-版本评审与影响分析) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0156) |
-| FRS-0157 | ontology-manager | [健康度分析](openspec/specs/ontology-manager/spec.md#requirement-健康度分析) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0157) |
-| FRS-0158 | ontology-manager | [反馈与建议工单](openspec/specs/ontology-manager/spec.md#requirement-反馈与建议工单) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0158) |
-| FRS-0159 | ontology-manager | [来源运维与受限分析](openspec/specs/ontology-manager/spec.md#requirement-来源运维与受限分析) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0159) |
 | FRS-0160 | persistence | [实体映射与唯一性](openspec/specs/persistence/spec.md#requirement-实体映射与唯一性) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0160) |
 | FRS-0161 | engineering | [模块与架构约束](openspec/specs/engineering/spec.md#requirement-模块与架构约束) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0161) |
 | FRS-0162 | operations | [JDK 17 与分发包](openspec/specs/operations/spec.md#requirement-jdk-17-与分发包) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0162) |
@@ -200,7 +185,22 @@
 | FRS-0059 | lance | [批量创建表版本](docs/lance-rest-catalog-design.md) · 按协议实现整批原子创建，补齐逐表授权、冲突与重试后再启用 · [P4 启动条件](docs/frs/backlog-review-plan.md#frs-0059) | 待规划 | 0/0 | — |
 | FRS-0060 | generic-table | [通用表注册与格式识别](docs/frs/backlog-review-plan.md#frs-0060) | 已取消 | 0/0 | — |
 | FRS-0061 | generic-table | [通用表引擎与控制台](docs/frs/backlog-review-plan.md#frs-0061) | 已取消 | 0/0 | — |
-| FRS-0154 | ontology | [原需求取消，拆分为 FRS-0173 至 FRS-0176](docs/frs/backlog-review-plan.md#frs-0154) | 已取消 | 0/0 | — |
+| FRS-0144 | 已下线 | [模型和指标定义](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
+| FRS-0145 | 已下线 | [引用完整性与版本](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
+| FRS-0146 | 已下线 | [发现与上下文包](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
+| FRS-0147 | 已下线 | [业务域及委派](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
+| FRS-0148 | 已下线 | [业务定义和审批](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
+| FRS-0149 | 已下线 | [三格式资产绑定](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
+| FRS-0150 | 已下线 | [知识片段与来源](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
+| FRS-0151 | 已下线 | [知识提升与证据](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
+| FRS-0152 | 已下线 | [检索与 MCP](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
+| FRS-0153 | 已下线 | [受治理的指标执行](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
+| FRS-0154 | asset-search | [原需求取消，拆分为 FRS-0173 至 FRS-0176](docs/frs/backlog-review-plan.md#frs-0154) | 已取消 | 0/0 | — |
+| FRS-0155 | 已下线 | [域工作台与关系浏览](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
+| FRS-0156 | 已下线 | [版本评审与影响分析](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
+| FRS-0157 | 已下线 | [健康度分析](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
+| FRS-0158 | 已下线 | [反馈与建议工单](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
+| FRS-0159 | 已下线 | [来源运维与受限分析](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
 | FRS-0172 | job-recovery | [Spark 作业故障诊断](docs/frs/backlog-review-plan.md#frs-0172) | 已取消 | 0/0 | — |
 
 ## 待验收复核

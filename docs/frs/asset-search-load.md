@@ -13,7 +13,7 @@ bash scripts/test-asset-search-load.sh
 
 也可单独传入 `mysql` 或 `postgresql`。对照版本为 `7a95736`，只需将脚本和[负载测试](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AssetSearchLoadTests.java)复制到该版本独立工作树。对照和修复版均运行 1、24 客户端，修复版另加 48 客户端及混合请求分位数。基线和实测均按同一顺序预热、串行和并发。
 
-- MySQL 8.0.46 和 PostgreSQL 16.16。每库有 Paimon、Iceberg 元数据各 5,000 张表，Lance 100 张表，各自使用本地 FILE 清单。每表一列 amount，固定输入，未创建业务定义或标签。
+- MySQL 8.0.46 和 PostgreSQL 16.16。每库有 Paimon、Iceberg 元数据各 5,000 张表，Lance 100 张表，各自使用本地 FILE 清单。每表一列 amount，固定输入，未创建标签。
 - 每次混合轮次依次提交六种请求。每类预热 1 次，串行每类 3 次，24 客户端每类 24 次，48 客户端每类 80 次。固定线程池，按调用开始至返回计时，包含服务内排队，不含线程池任务启动前的等待和 HTTP 开销。QPS 按整组完成时间计算，分位数取最近秩。
 - 每次断言可见总数及有序的表名、目录坐标。独立构造期望序列，核对首屏及偏移 8,000 的 20 条结果。受限用户只可见三个目录各自的 orders_0。无授权用户总数为 0。线程结束清空身份。撤销 Lance 表授权后，下一次受限搜索只能返回另两张表。
 - 每个请求独立统计 Lance 清单解析调用。管理员全类型 amount 查询 100 次，受限列查询 1 次，表名首屏、深页、无授权、空标签和撤权后的列查询均为 0 次。调用次数不等于对象存储网络请求数。
@@ -66,4 +66,4 @@ bash scripts/test-asset-search-load.sh
 
 本次验证本地单 JVM、固定目录数据集和合成清单。[后续双实例持续验收](asset-search-soak.md)另行记录两库的长时间负载。尚未覆盖真实对象存储网络、宽表及大量标签或并发 DDL。全类型查询为保持精确总数仍需读取每张可见 Lance 表的清单。当前结果不作为生产 SLA。
 
-服务端定向回归 138 项通过，包含 H2 性能用例、权限、搜索、策略、业务语义、三格式治理和架构测试。MySQL 与 PostgreSQL 负载测试另各通过 1 项。
+服务端定向回归 138 项通过，包含 H2 性能用例、权限、搜索、策略、三格式治理和架构测试。MySQL 与 PostgreSQL 负载测试另各通过 1 项。
