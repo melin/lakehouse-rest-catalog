@@ -44,6 +44,11 @@
 
 		镜像里有什么，看这一个 POM 就够了——这正是把可执行物单独成一个模块的价值。
 	-->
+	<!-- 候选版可独立标识运行包和镜像，不改变多模块之间的 Maven 依赖坐标。 -->
+	<properties>
+		<distribution.version>${project.version}</distribution.version>
+	</properties>
+
 	<dependencies>
         <dependency>
             <groupId>io.micrometer</groupId>
@@ -381,6 +386,7 @@
 						<!-- java -jar 与分发包、容器统一使用 Arrow 所需的直接缓冲区访问。 -->
 						<manifestEntries>
 							<Add-Opens>java.base/java.nio</Add-Opens>
+							<Implementation-Version>${distribution.version}</Implementation-Version>
 						</manifestEntries>
 					</archive>
 				</configuration>
@@ -483,7 +489,7 @@
 						<artifactId>maven-assembly-plugin</artifactId>
 						<version>3.8.0</version>
 						<configuration>
-							<finalName>lakehouse-rest-catalog-${project.version}</finalName>
+							<finalName>lakehouse-rest-catalog-${distribution.version}</finalName>
 							<appendAssemblyId>false</appendAssemblyId>
 							<descriptors>
 								<descriptor>${project.basedir}/assembly/release.xml</descriptor>
