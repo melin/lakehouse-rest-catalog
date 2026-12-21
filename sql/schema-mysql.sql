@@ -65,6 +65,12 @@ USE `lakehouse_catalog`;
         primary key (id)
     ) comment='业务域和定义版本' engine=InnoDB;
 
+    create table lakehouse_business_source (
+        id varchar(129) not null comment '域与来源标识',
+        document text not null comment '当前代次、授权和提升证据',
+        primary key (id)
+    ) comment='业务知识来源' engine=InnoDB;
+
     create table lakehouse_business_version (
         version_no integer not null comment '定义版本',
         domain_revision bigint not null comment '提交时业务域修订号',

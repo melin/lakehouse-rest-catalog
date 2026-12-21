@@ -145,6 +145,21 @@
     comment on column lakehouse_business_domain.owner is
         '负责人';
 
+    create table lakehouse_business_source (
+        id varchar(129) not null,
+        document text not null,
+        primary key (id)
+    );
+
+    comment on table lakehouse_business_source is
+        '业务知识来源';
+
+    comment on column lakehouse_business_source.id is
+        '域与来源标识';
+
+    comment on column lakehouse_business_source.document is
+        '当前代次、授权和提升证据';
+
     create table lakehouse_business_version (
         version_no integer not null,
         domain_revision bigint not null,
