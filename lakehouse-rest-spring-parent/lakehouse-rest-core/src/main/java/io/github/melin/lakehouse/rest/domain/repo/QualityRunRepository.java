@@ -11,9 +11,6 @@ public interface QualityRunRepository extends JpaRepository<QualityRunEntity, St
     org.springframework.data.domain.Slice<QualityRunEntity> findByCatalogIdAndTableIdOrderByEvaluatedAtDescIdDesc(
             String catalogId, String tableId, org.springframework.data.domain.Pageable page);
 
-    Optional<QualityRunEntity> findFirstByCatalogIdAndTableIdAndInputRefOrderByEvaluatedAtDescIdDesc(
-            String catalogId, String tableId, String inputRef);
-
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select run from QualityRunEntity run where run.id = :id")
     Optional<QualityRunEntity> lockById(String id);

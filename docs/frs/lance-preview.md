@@ -12,7 +12,7 @@ JDK 17，H2，临时 FILE 数据集。独立的 `lakehouse-rest-native-preview` 
 (cd lakehouse-rest-console && npm test && npm run build)
 LANCE_PREVIEW_BROWSER=true mvn -pl :lakehouse-rest-server -am -Dfrontend.skip=true \
   -Dsurefire.failIfNoSpecifiedTests=false \
-  '-Dtest=*Preview*Tests,*Sensitivity*Tests,MultiFormatGovernanceTests,*ArchitectureTests,Lance*Tests,BusinessMetricTests,AssetSearchTests' package
+  '-Dtest=*Preview*Tests,*Sensitivity*Tests,MultiFormatGovernanceTests,*ArchitectureTests,Lance*Tests,AssetSearchTests' package
 PORT=35527 bash scripts/e2e-lance-spark.sh
 python3 scripts/verify-console.py
 python3 scripts/verify-lance-endpoints.py

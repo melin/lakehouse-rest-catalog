@@ -798,43 +798,6 @@ public class TablePreviewService {
         }
     }
 
-    record MetricRows(long snapshot, long scanned, List<List<Object>> rows) {}
-
-    // 不走预览的默认分区、分页或文本裁剪。任一预算耗尽都不能返回部分聚合。
-    MetricRows metricRows(PreviewTarget target, List<String> columns, Map<String,Integer> ids,
-                          DataPolicyService.PreviewPolicy policy) {
-        String key = requireSlot();
-        long deadline = System.nanoTime() + limits.timeoutMs() * 1_000_000L;
-        try (var table = open(target, null)) {
-            if (table.snapshotId() == null) throw ApiException.conflict("Missing snapshot");
-            var names = policy == null ? columns : extendForPolicy(policy, columns, List.of(), table.columns());
-            int[] indices = names.stream().mapToInt(n -> indexOf(table.columns(), n)).toArray();
-            for (int index : indices) {
-                var kind = table.columns().get(index).kind();
-                if (kind == PreviewColumn.Kind.COMPLEX || kind == PreviewColumn.Kind.BINARY)
-                    throw ApiException.conflict("Unsupported policy column");
-            }
-            var spec = new PreviewTable.ReadSpec(indices,indices.length,List.of(),List.of(),0,0,
-                    100_000,limits.maxFiles(),limits.maxBytes(),deadline);
-            var chunk = table.readMetric(spec,names.stream().map(ids::get).toList());
-            if (!chunk.exhausted() || chunk.timedOut() || chunk.bytesRead() > limits.maxBytes()
-                    || chunk.rowsRead() != chunk.rows().size() || System.nanoTime() > deadline)
-                throw ApiException.conflict("Incomplete metric input");
-            var visible = new ArrayList<List<Object>>();
-            for (var row : chunk.rows()) {
-                if (policy != null && policy.rowFilter() != null) {
-                    var values = new LinkedHashMap<String,Object>();
-                    for (int i = 0; i < names.size(); i++) values.put(names.get(i),row.get(i));
-                    if (!PolicyExpressionEvaluator.evalRowFilter(policy.rowFilter(),values)) continue;
-                }
-                visible.add(row.subList(0,columns.size()));
-            }
-            return new MetricRows(table.snapshotId(),chunk.rowsRead(),visible);
-        } finally {
-            releaseSlot(key);
-        }
-    }
-
     private PreviewTable open(PreviewTarget target, Long snapshotId) {
         CatalogFormat format = CatalogFormat.of(target.catalog().getCatalogFormat());
         PreviewTableFactory factory = factories.get(format);

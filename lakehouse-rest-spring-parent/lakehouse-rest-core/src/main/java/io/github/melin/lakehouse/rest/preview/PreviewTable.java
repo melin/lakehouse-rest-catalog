@@ -92,11 +92,6 @@ public interface PreviewTable extends AutoCloseable {
      */
     PreviewChunk read(ReadSpec spec);
 
-    /** 指标只能使用可核对字段身份且不截断原值的读取器。 */
-    default PreviewChunk readMetric(ReadSpec spec, List<Integer> fieldIds) {
-        throw new UnsupportedOperationException("Exact read unavailable");
-    }
-
     @Override
     default void close() {
         // 大多数实现不需要释放资源；需要的那几个自己覆盖
