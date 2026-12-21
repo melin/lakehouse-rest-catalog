@@ -159,7 +159,7 @@ SPI 长这样：`IcebergMetricsReporter.reportMetric(MetricsReportEnvelope)`，
 2. **标签值必须来自有限集合。** 允许：`format`、`result`、`operation`、`resource_type`、`access`、  
    事件 `category`/`type`、有上限的 `catalog`。禁止：表名、namespace、路径、请求 id、SQL。
 3. **框架已经给的不要重造。** HTTP 用 Boot 的 `http.server.requests`，连接池用 Hikari 的，  
-   JVM 用 Micrometer 的 binder。我们只加**业务语义**那一层。
+   JVM 用 Micrometer 的 binder。应用侧仅补充业务监控指标。
 4. **开关默认取「安全侧」。** 高基数标签默认关，SLO 桶默认关（有成本），  
    指标本身默认开（不采集就没法排障）。
 5. **指标名是契约。** 名字集中在一个常量类里，文档从它生成/校验；改名字等于改契约，要走评审。

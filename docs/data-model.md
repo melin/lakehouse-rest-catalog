@@ -218,9 +218,7 @@
 - **为什么用 hash 而不是三段名联合唯一键。** `varchar(1024)` 在 utf8mb4 下按 4 字节/字符算，
   单列索引就超过 InnoDB 的 3072 字节上限（与 §3 里 `lakehouse_lineage_table_edge` 同一个坑）；
   hash 列只有 64 字符，真名照旧成列供等值查询与人读。
-- **策略层 fail-closed、语义层 fail-open 是刻意的。** 这里两张表读不到就让查询失败，
-  而语义层（`lakehouse_semantic_view`）读不到只标记 stale 不拦查询——理由见
-  [`semantic-layer-design.md`](semantic-layer-design.md) §3。
+- 行过滤与列脱敏策略读取失败时拒绝查询，避免暴露未受保护的数据。
 
 ## 2.5 执行集群（1 张）
 
