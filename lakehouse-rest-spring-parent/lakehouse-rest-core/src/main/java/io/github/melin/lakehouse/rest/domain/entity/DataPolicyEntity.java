@@ -44,6 +44,9 @@ import lombok.Setter;
 @Getter
 @Setter
 public class DataPolicyEntity extends AuditedEntity {
+    @Column(name = "field_binding", columnDefinition = "text", comment = "发布时绑定的表与字段身份")
+    private String fieldBinding;
+
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

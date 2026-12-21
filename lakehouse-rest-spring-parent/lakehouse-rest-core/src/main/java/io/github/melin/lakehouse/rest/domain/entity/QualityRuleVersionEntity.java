@@ -12,6 +12,9 @@ import lombok.Setter;
         @UniqueConstraint(name = "uk_dq_rule_name_version", columnNames = {"table_id", "rule_name", "rule_version"})
 })
 public class QualityRuleVersionEntity {
+    @Column(name = "field_binding", columnDefinition = "text", comment = "发布时绑定的表与字段身份")
+    private String fieldBinding;
+
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(comment = "版本行主键")
     private Long id;

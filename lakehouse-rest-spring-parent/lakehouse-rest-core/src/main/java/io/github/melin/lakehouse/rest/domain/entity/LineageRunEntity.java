@@ -103,6 +103,12 @@ public class LineageRunEntity {
     @Column(name = "column_snapshot_json", length = Length.LONG32, comment = "本次运行的列血缘快照")
     private String columnSnapshotJson;
 
+    @Column(name = "asset_ids", length = Length.LONG32, comment = "上报时各表身份，历史列表仅投影此项")
+    private String assetIds;
+
+    @Column(name = "column_identities", length = Length.LONG32, comment = "运行列身份摘要")
+    private String columnIdentities;
+
     /** 列级是否因超过上限被丢弃（降级为表级）。放在属性里而不是新列：它是上报侧的事实。 */
     @Column(name = "columns_truncated", nullable = false, comment = "列级边是否因超上限被丢弃")
     private boolean columnsTruncated;

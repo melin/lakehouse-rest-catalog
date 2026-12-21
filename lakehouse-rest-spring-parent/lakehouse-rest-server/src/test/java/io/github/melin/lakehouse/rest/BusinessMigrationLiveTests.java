@@ -43,6 +43,17 @@ class BusinessMigrationLiveTests {
                 assertEquals(1,migrationStep.migrate().migrationsExecuted);
                 assertEquals(0,migrationStep.migrate().migrationsExecuted);
             }
+            sql.executeUpdate("insert into lakehouse_data_policy (enabled_flag,entity_version,enforced_scope,"
+                    + "catalog_name,full_name_hash,table_name,database_name) values "
+                    + "(true,1,'engine','legacy','test','orders','sales')");
+            var binding = store.migration(db, 20);
+            assertEquals(1, binding.migrate().migrationsExecuted);
+            assertEquals(0, binding.migrate().migrationsExecuted);
+            try (var rows = sql.executeQuery("select field_binding from lakehouse_data_policy where full_name_hash='test'")) {
+                assertTrue(rows.next());
+                assertNull(rows.getString(1));
+            }
+            assertEquals(1, sql.executeUpdate("update lakehouse_data_policy set field_binding='{}' where full_name_hash='test'"));
             sql.executeUpdate("insert into lakehouse_business_source_event (source_id,actor,action,checked_at) "
                     + "values ('orders/guide','alice','SYNC',1)");
             sql.executeUpdate("insert into lakehouse_business_usage (id,domain_id,request_id,document,revision) "

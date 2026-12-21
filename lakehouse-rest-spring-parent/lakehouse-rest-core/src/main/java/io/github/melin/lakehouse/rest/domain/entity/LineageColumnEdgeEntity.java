@@ -45,6 +45,9 @@ public class LineageColumnEdgeEntity {
     @Column(name = "id", nullable = false, comment = "自增主键（列边按 ref 摘要 + 列名查，不用它）")
     private Long id;
 
+    @Column(name = "field_digest", length = 64, comment = "最近一次上报的两端字段身份摘要")
+    private String fieldDigest;
+
     @Column(name = "source_ref", length = 1024, nullable = false,
             comment = "上游表全名；常量列（无源）为空串")
     private String sourceRef;

@@ -202,6 +202,7 @@ USE `lakehouse_catalog`;
         column_name varchar(255) not null comment '列名；空串 = 表级标签',
         created_by varchar(255) comment '创建者主体名（写入前已按列宽归一化）',
         database_name varchar(255) not null comment '库名',
+        field_binding text comment '发布时绑定的表与字段身份',
         owner varchar(255) comment '记录归属主体（展示与过滤用，不参与授权判定）',
         tag_value varchar(255) comment '标签值；敏感标签存分级 L1-L4（CORE / IMPORTANT 仅人工）',
         updated_by varchar(255) comment '最后更新者主体名（写入前已按列宽归一化）',
@@ -230,6 +231,7 @@ USE `lakehouse_catalog`;
         row_filter_sql varchar(2048) comment '行过滤的 SQL 渲染（展示用；语义以 row_filter_json 为准）',
         created_by varchar(255) comment '创建者主体名（写入前已按列宽归一化）',
         database_name varchar(255) not null comment '绑定的库名（Iceberg 多级 namespace 按点号拼成一段）',
+        field_binding text comment '发布时绑定的表与字段身份',
         owner varchar(255) comment '记录归属主体（展示与过滤用，不参与授权判定）',
         updated_by varchar(255) comment '最后更新者主体名（写入前已按列宽归一化）',
         exempt_json text comment '豁免主体名单（JSON 字符串数组；名单内的人不走策略）',
@@ -309,6 +311,7 @@ USE `lakehouse_catalog`;
         id bigint not null auto_increment comment '自增主键（列边按 ref 摘要 + 列名查，不用它）',
         last_seen bigint not null comment '最近一次观测时刻（epoch 毫秒）',
         transform_kind varchar(16) not null comment 'DIRECT / DERIVED / AGGREGATE / CONSTANT / UNRESOLVED',
+        field_digest varchar(64) comment '最近一次上报的两端字段身份摘要',
         last_run_id varchar(64) comment '最近一次写它的 run，供下钻',
         source_ref_hash varchar(64) not null comment 'source_ref 的 SHA-256',
         target_ref_hash varchar(64) not null comment 'target_ref 的 SHA-256',
@@ -337,6 +340,8 @@ USE `lakehouse_catalog`;
         principal varchar(255) not null comment '上报者，由服务端从令牌解析（不采信报文）',
         sql_text text comment 'SQL 文本，截断 8KB',
         target_refs text comment '目标表列表（竖线包夹，供 ?ref= 过滤）',
+        asset_ids longtext comment '上报时各表身份，历史列表仅投影此项',
+        column_identities longtext comment '运行列身份摘要',
         column_snapshot_json longtext comment '本次运行的列血缘快照',
         primary key (id)
     ) comment='血缘执行记录：一行一次执行，只增不改（边表才是状态）' engine=InnoDB;
@@ -513,6 +518,7 @@ USE `lakehouse_catalog`;
         table_id varchar(64) not null comment '受检表稳定标识',
         rule_name varchar(128) not null comment '规则名称',
         definition_json text not null comment '不可变规则定义',
+        field_binding text comment '发布时绑定的表与字段身份',
         principal varchar(255) not null comment '发布主体',
         primary key (id)
     ) comment='数据质量规则发布历史' engine=InnoDB;
