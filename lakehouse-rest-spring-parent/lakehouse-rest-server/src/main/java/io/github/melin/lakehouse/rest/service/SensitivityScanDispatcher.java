@@ -166,6 +166,8 @@ public class SensitivityScanDispatcher {
             // 越没有理由存在
             String token = ScanTokens.newToken();
             try {
+                // 领取可能阻塞到租约失效，交给新持有者按过期机制回收。
+                if (scope != null && scope.lost()) return;
                 Submitted submitted = submitter.submit(new Submission(scan.getId(), catalogId, token));
                 // 用**提交器交回来的**令牌算哈希：命中已存在的同名 Job 时它才是作业真正带着的那个
                 String hash = ScanTokens.hash(submitted.callbackToken());

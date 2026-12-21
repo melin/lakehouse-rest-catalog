@@ -9,13 +9,14 @@ import java.net.InetAddress;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -121,20 +122,20 @@ public class SchedulerLease {
     private final SchedulerLeaseRepository repository;
     private final RestServerProperties properties;
     private final DatabaseClock dbClock;
+    private final Optional<CatalogMetrics> metrics;
 
-    /** 本实例标识：{@code hostname/pid}。同一个 Pod 内重启也会不同（pid 变了）。 */
+    /** 本实例标识：{@code hostname/pid}。同一个 Pod 内重启时可能复用。 */
     private final String instanceId = resolveInstanceId();
 
-    /** 正在持有的租约：{@code 通道 → owner}。停机时只让出这些——不碰别人的租约。 */
-    private final Map<String, String> held = new ConcurrentHashMap<>();
+    /** 正在持有的租约：{@code 通道 → 当前执行}。停机时只让出这些——不碰别人的租约。 */
+    private final Map<String, Lease> held = new ConcurrentHashMap<>();
+    private boolean stopping;
 
     /** 通道行是否已经补齐。没补齐时每个节拍都会再试一次（建表脚本可能还没来得及执行）。 */
     private volatile boolean rowsEnsured;
 
     /** 心跳线程池：只跑续租，**绝不碰业务状态**（心跳里出现第二个仓储就是错的）。 */
     private ScheduledExecutorService heartbeatPool;
-
-    private final AtomicInteger runSequence = new AtomicInteger();
 
     /**
      * 启动时补齐全部通道行，并打印通道清单。
@@ -195,6 +196,8 @@ public class SchedulerLease {
             ensureRowsQuietly("first tick");
         }
         Duration ttl = ttl(channel);
+        // 只用单调时间限制本地执行，数据库仍是跨实例租约的唯一时间源。
+        long started = System.nanoTime();
         long now;
         try {
             now = dbClock.nowMillis();
@@ -204,7 +207,8 @@ public class SchedulerLease {
         }
         // 每次执行一个 run：这是 I2 的全部内容。同机两个执行体拿到两个不同的 owner，
         // 于是「owner = :me 且未过期」对其中只有一个成立
-        String owner = instanceId + "#" + ShortRun.next(runSequence);
+        // 容器重启后 Pod 名与 PID 都可能复用，owner 的随机段不能依赖进程序号。
+        String owner = instanceId + "#" + UUID.randomUUID();
         long expires = now + ttl.toMillis();
         int rows;
         try {
@@ -216,9 +220,20 @@ public class SchedulerLease {
         if (rows != 1) {
             return new Lease(channel, null, ttl);
         }
-        held.put(channel, owner);
         Lease lease = new Lease(channel, owner, ttl);
-        lease.startHeartbeat();
+        lease.lastConfirmed = started;
+        if (lease.lost()) {
+            lease.close();
+            return new Lease(channel, null, ttl);
+        }
+        synchronized (this) {
+            if (stopping) {
+                lease.close();
+                return new Lease(channel, null, ttl);
+            }
+            held.put(channel, lease);
+            lease.startHeartbeat();
+        }
         log.debug("acquired scheduler lease {} for {} (until {})", channel, owner, expires);
         return lease;
     }
@@ -274,17 +289,9 @@ public class SchedulerLease {
      * 那是时延，不是重复执行——到期之后接管拿到的是 fence + 1 的新一代。
      */
     @PreDestroy
-    void releaseAll() {
-        for (Map.Entry<String, String> entry : Map.copyOf(held).entrySet()) {
-            try {
-                repository.release(entry.getKey(), entry.getValue(), dbClock.nowMillisOrLocal());
-                held.remove(entry.getKey());
-            } catch (RuntimeException exception) {
-                // 停机路径里抛异常会被 Spring 记成「bean 销毁失败」，但它不该影响退出
-                log.warn("cannot release scheduler lease {} on shutdown: {}",
-                        entry.getKey(), exception.getMessage());
-            }
-        }
+    synchronized void releaseAll() {
+        stopping = true;
+        Map.copyOf(held).values().forEach(Lease::close);
         if (heartbeatPool != null) {
             heartbeatPool.shutdownNow();
         }
@@ -334,7 +341,7 @@ public class SchedulerLease {
      *
      * <p>优先读 {@code HOSTNAME} 环境变量：k8s 会注入 Pod 名，而在容器里
      * {@code InetAddress.getLocalHost()} 有时要等 DNS 超时、有时拿到的是一串随机名。
-     * 拼上 pid 是为了区分「同一个 Pod 内的重启」——重启后的实例不该继承前任的租约。
+     * 同一主机的进程以 pid 区分。每次获取另加随机标识，避免重启后复用 owner。
      */
     private static String resolveInstanceId() {
         String host = System.getenv("HOSTNAME");
@@ -346,7 +353,9 @@ public class SchedulerLease {
                 host = "unknown-host";
             }
         }
-        return host + "/" + ProcessHandle.current().pid();
+        String suffix = "/" + ProcessHandle.current().pid();
+        int maxHost = 128 - 37 - suffix.length();
+        return host.substring(0, Math.min(host.length(), maxHost)) + suffix;
     }
 
     /**
@@ -378,7 +387,8 @@ public class SchedulerLease {
         private final String owner;
         private final Duration ttl;
         private final AtomicBoolean lost = new AtomicBoolean();
-        private ScheduledFuture<?> heartbeat;
+        private volatile long lastConfirmed;
+        private volatile ScheduledFuture<?> heartbeat;
 
         private Lease(String channel, String owner, Duration ttl) {
             this.channel = channel;
@@ -397,21 +407,32 @@ public class SchedulerLease {
 
         /** 是否拿到了租约。{@code false} 时调用方应整拍早退，并把它当成常态。 */
         public boolean held() {
-            return owner != null;
+            return owner != null && !lost();
         }
 
         /**
          * 是否已经失去租约。
          *
-         * <p>只有「心跳续租返回 0 行」会把它置真——网络抖动/数据库短暂不可用**不会**，
-         * 那种情况下的正确处置是「再试一次」，而不是把一个还在跑的批次判成失败。
+         * <p>续租失败、执行暂停超过确认窗口或关闭后永久失效，恢复必须重新抢占。
          *
          * <p>业务循环要逐项检查它：`lost` 之后再写结果就是「旧代覆盖新代」，
          * 而那正是 fencing 存在的理由。它挡不住<b>已经发生</b>的外部副作用，
          * 那由第三层（outbox / 确定性命名）兜。
          */
         public boolean lost() {
+            if (owner != null && !lost.get()
+                    && System.nanoTime() - lastConfirmed >= ttl.toNanos()) {
+                invalidate("timeout");
+            }
             return lost.get();
+        }
+
+        private void invalidate(String reason) {
+            if (lost.compareAndSet(false, true)) {
+                cancelHeartbeat();
+                metrics.ifPresent(m -> m.leaseLost(channel, reason));
+                log.warn("scheduler lease lost channel={} reason={} owner={}", channel, reason, owner);
+            }
         }
 
         /** 心跳间隔：{@code TTL / 3}，且不低于 2 秒（{@code MIN_HEARTBEAT_MILLIS}）。 */
@@ -431,22 +452,21 @@ public class SchedulerLease {
          * <p><b>不重试</b>：重试只是在确认自己已经出局；真正的恢复路径是下一次执行重新 acquire。
          */
         private void beat() {
-            if (lost.get() || owner == null) {
-                return;
-            }
+            if (!held()) return;
+            long started = System.nanoTime();
             try {
                 long now = dbClock.nowMillis();
+                if (lost()) return;
                 int rows = repository.renew(channel, owner, now, now + ttl.toMillis());
                 if (rows != 1) {
-                    lost.set(true);
-                    cancelHeartbeat();
-                    log.warn("scheduler lease {} was taken over (my owner {}), this round stops writing",
-                            channel, owner);
+                    invalidate("owner_changed_or_expired");
+                } else if (!lost()) {
+                    lastConfirmed = started;
                 }
             } catch (RuntimeException exception) {
-                // 数据库抖动不置 lost：真正的判据是「下一次成功的续租返回 0 行」。
-                // 这里若直接放弃，一次网络瞬断就会让一整拍白跑
-                log.warn("cannot renew scheduler lease {} for {}: {}", channel, owner, exception.getMessage());
+                invalidate("renewal_error");
+                log.warn("scheduler lease renewal failed channel={} error={}",
+                        channel, exception.getClass().getSimpleName());
             }
         }
 
@@ -465,11 +485,12 @@ public class SchedulerLease {
          */
         @Override
         public void close() {
+            lost.set(true);
             cancelHeartbeat();
             if (owner == null) {
                 return;
             }
-            held.remove(channel, owner);
+            held.remove(channel, this);
             try {
                 repository.release(channel, owner, dbClock.nowMillisOrLocal());
             } catch (RuntimeException exception) {
@@ -477,18 +498,6 @@ public class SchedulerLease {
                 // 否则「为什么这个通道每拍都换人」只能靠猜
                 log.warn("cannot release scheduler lease {} ({}): {}", channel, owner, exception.getMessage());
             }
-        }
-    }
-
-    /** 每次执行的短 run id：8 位足够（只在同机同进程内区分并发执行体），且撑得住 128 的长度上限。 */
-    private static final class ShortRun {
-
-        private ShortRun() {
-        }
-
-        static String next(AtomicInteger sequence) {
-            return Integer.toHexString(sequence.incrementAndGet() & 0xFFFF)
-                    + Long.toHexString(System.nanoTime() & 0xFFF);
         }
     }
 }

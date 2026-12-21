@@ -453,6 +453,43 @@ class CoordinationLiveTests {
             }
         }
         recover(store, dir);
+        verifyClockDisconnect(store, dir);
+    }
+
+    private static void verifyClockDisconnect(Store store, Path dir) throws Exception {
+        try (var app = boot(store, dir, false);
+             var connection = store.connect("frs_upgrade")) {
+            var leases = app.getBean(SchedulerLeaseRepository.class);
+            var source = new org.springframework.jdbc.datasource.SingleConnectionDataSource(connection, true);
+            var isolated = new SchedulerLease(leases, app.getBean(RestServerProperties.class),
+                    new DatabaseClock(source), java.util.Optional.empty());
+            var channel = SchedulerLease.CHANNEL_DISPATCH;
+            try (var old = isolated.acquire(channel)) {
+                assertTrue(old.held());
+                connection.close();
+                await(old::lost, 25);
+                assertFalse(old.held());
+                assertFalse(isolated.acquire(channel).held());
+                // 宿主休眠时数据库时间可能已跨过 TTL，严格按库内时间判断能否接管。
+                var previous = leases.findById(channel).orElseThrow();
+                try (var next = app.getBean(SchedulerLease.class).acquire(channel)) {
+                    if (next.held()) {
+                        var taken = leases.findById(channel).orElseThrow();
+                        assertTrue(taken.getAcquiredAt() >= previous.getExpiresAt());
+                        assertTrue(taken.getFencingToken() > previous.getFencingToken());
+                        assertFalse(old.held());
+                    } else {
+                        assertEquals(old.owner(), leases.findById(channel).orElseThrow().getLeaseOwner());
+                    }
+                }
+            } finally {
+                app.getBeanFactory().destroyBean(isolated);
+            }
+            try (var recovered = app.getBean(SchedulerLease.class).acquire(channel)) {
+                assertTrue(recovered.held());
+                System.out.println("CLOCK_RECOVERY_OK " + store.vendor);
+            }
+        }
     }
 
     private static void recover(Store store, Path dir) throws Exception {

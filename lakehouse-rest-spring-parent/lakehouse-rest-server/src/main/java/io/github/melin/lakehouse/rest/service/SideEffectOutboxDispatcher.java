@@ -95,6 +95,8 @@ public class SideEffectOutboxDispatcher {
                 continue;
             }
             try {
+                // 领取可能阻塞到租约失效，交给新持有者按过期机制回收。
+                if (scope != null && scope.lost()) return;
                 outbox.deliverAndConfirm(row, row.getAttempt() + 1, now);
             } catch (RuntimeException exception) {
                 reschedule(row, now, exception);

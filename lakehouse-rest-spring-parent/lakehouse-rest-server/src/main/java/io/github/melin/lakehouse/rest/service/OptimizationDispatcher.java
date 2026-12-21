@@ -170,6 +170,8 @@ public class OptimizationDispatcher {
             }
             try {
                 // attempt 就是本批次的 fence：随 Job 注解落到执行侧，再随每次上报回来
+                // 领取可能阻塞到租约失效，交给新持有者按过期机制回收。
+                if (scope != null && scope.lost()) return;
                 Submitted submitted = submitter.submit(
                         new SubmissionRequest(job.getId(), catalogId, job.getCallbackToken(), attempt));
                 if (!jobService.markSubmitted(job.getId(), submitted, attempt)) {

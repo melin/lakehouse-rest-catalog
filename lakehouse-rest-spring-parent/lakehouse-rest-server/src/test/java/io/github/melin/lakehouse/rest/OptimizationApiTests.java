@@ -1043,6 +1043,21 @@ class OptimizationApiTests {
         }
     }
 
+    @Test
+    @Order(19)
+    void pausedLeaseCannotResumeAfterItsConfirmationWindow() {
+        try (var scope = lease.acquire(SchedulerLease.CHANNEL_SCAN)) {
+            assertTrue(scope.held());
+            org.springframework.test.util.ReflectionTestUtils.setField(scope, "lastConfirmed",
+                    System.nanoTime() - java.time.Duration.ofDays(1).toNanos());
+            assertTrue(scope.lost());
+            assertFalse(scope.held());
+        }
+        try (var replacement = lease.acquire(SchedulerLease.CHANNEL_SCAN)) {
+            assertTrue(replacement.held());
+        }
+    }
+
     /** 当前 {@code optimization.scan} 那一行的代数。 */
     private long fencingToken() {
         return leaseRepository.findById(SchedulerLease.CHANNEL_SCAN)
