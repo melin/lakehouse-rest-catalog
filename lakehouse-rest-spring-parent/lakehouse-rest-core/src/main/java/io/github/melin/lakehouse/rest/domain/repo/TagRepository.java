@@ -7,6 +7,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface TagRepository extends JpaRepository<TagEntity, String> {
 
+    boolean existsByTableId(String tableId);
+
     Optional<TagEntity> findByTableIdAndTagName(String tableId, String tagName);
 
     List<TagEntity> findAllByTableIdOrderByTagNameAsc(String tableId);

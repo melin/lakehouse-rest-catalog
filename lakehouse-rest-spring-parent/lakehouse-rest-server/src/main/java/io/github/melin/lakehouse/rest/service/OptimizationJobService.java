@@ -6,6 +6,9 @@ import io.github.melin.lakehouse.rest.domain.entity.OptimizationJobEntity;
 import io.github.melin.lakehouse.rest.domain.entity.OptimizationJobItemEntity;
 import io.github.melin.lakehouse.rest.domain.entity.TableOptimizationEntity;
 import io.github.melin.lakehouse.rest.domain.repo.CatalogRepository;
+import io.github.melin.lakehouse.rest.domain.repo.TableRepository;
+import io.github.melin.lakehouse.rest.domain.repo.TagRepository;
+import io.github.melin.lakehouse.rest.domain.repo.BranchRepository;
 import io.github.melin.lakehouse.rest.domain.repo.OptimizationJobItemRepository;
 import io.github.melin.lakehouse.rest.domain.repo.OptimizationJobRepository;
 import io.github.melin.lakehouse.rest.domain.repo.TableOptimizationRepository;
@@ -105,6 +108,9 @@ public class OptimizationJobService {
     private final OptimizationJobItemRepository itemRepository;
     private final TableOptimizationRepository policyRepository;
     private final CatalogRepository catalogRepository;
+    private final TableRepository tablesById;
+    private final TagRepository tags;
+    private final BranchRepository branches;
     private final OptimizationConfigResolver configResolver;
     private final OptimizationJobSubmitter submitter;
     private final ExecutionClusterService clusters;
@@ -636,7 +642,19 @@ public class OptimizationJobService {
         OptimizationJobEntity job = require(jobId);
         CatalogFormat format = catalogFormat(job.getCatalogId());
         List<SubmissionTable> tables = new ArrayList<>();
+        var batch = OptimizationOptions.fromWire(job.getActions());
+        boolean cleanup = batch.contains(Action.EXPIRE) || batch.contains(Action.ORPHAN);
         for (OptimizationJobItemEntity item : itemRepository.findAllByJobIdOrderByCreatedAtAsc(jobId)) {
+            // 旧执行器按整批动作运行。发现失效坐标或引擎不可见的引用时，拒绝整份破坏性清单。
+            if (cleanup && Item.parse(item.getStatus()).active()) {
+                String id = item.getTableId();
+                if (tablesById.maintenanceName(job.getCatalogId(), id).filter(item.getTableFullName()::equals).isEmpty()) {
+                    throw ApiException.conflict("Maintenance target changed, create a new job");
+                }
+                if (format == CatalogFormat.PAIMON && (tags.existsByTableId(id) || branches.existsByTableId(id))) {
+                    throw ApiException.conflict("Paimon cleanup blocked by catalog tag or branch");
+                }
+            }
             Map<String, Map<String, String>> all = configResolver
                     .resolveByTable(format, job.getCatalogId(), item.getTableId());
             Map<String, Map<String, String>> wanted = new LinkedHashMap<>();

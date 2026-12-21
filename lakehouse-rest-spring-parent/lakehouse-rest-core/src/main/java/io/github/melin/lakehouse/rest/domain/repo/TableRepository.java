@@ -12,6 +12,12 @@ import org.springframework.data.repository.query.Param;
 
 public interface TableRepository extends JpaRepository<TableEntity, String> {
 
+    /** 返回当前坐标供维护任务按 Java 精确比较，避免数据库排序规则忽略大小写。 */
+    @Query("select concat(c.prefix, '.', d.name, '.', t.name) from TableEntity t "
+            + "join DatabaseEntity d on d.id = t.databaseId and d.catalogId = t.catalogId "
+            + "join CatalogEntity c on c.id = t.catalogId where t.id = :id and t.catalogId = :catalog")
+    Optional<String> maintenanceName(@Param("catalog") String catalog, @Param("id") String id);
+
     /** 搜索按主键游标分批投影，不加载 Iceberg 历史元数据，也不在一级缓存中保留整库实体。 */
     record SearchRow(String id, String catalogId, String databaseId, String name, String owner,
                      String path, String schemaDoc, java.util.Map<String, String> properties) {

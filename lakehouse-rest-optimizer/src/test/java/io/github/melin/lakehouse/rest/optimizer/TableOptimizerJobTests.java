@@ -32,6 +32,17 @@ class TableOptimizerJobTests {
     private final SparkSqlParser parser = new SparkSqlParser();
 
     @Test
+    void maintenanceUsesOnlyActionsEnabledForThisTable() {
+        var all = java.util.List.of("compact", "expire", "orphan");
+        assertEquals(java.util.List.of("compact"), TableOptimizerJob.tableActions(
+                all, java.util.Map.of("compact", java.util.Map.of())));
+        assertTrue(TableOptimizerJob.tableActions(all, java.util.Map.of()).isEmpty());
+        assertTrue(TableOptimizerJob.tableActions(java.util.List.of("compact"),
+                java.util.Map.of("expire", java.util.Map.of())).isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> TableOptimizerJob.tableActions(all, null));
+    }
+
+    @Test
     void staleFenceIsNotRetried() throws Exception {
         var attempts = new java.util.concurrent.atomic.AtomicInteger();
         var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);

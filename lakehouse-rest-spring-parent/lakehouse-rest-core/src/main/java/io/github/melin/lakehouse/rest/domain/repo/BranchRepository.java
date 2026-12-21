@@ -7,6 +7,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface BranchRepository extends JpaRepository<BranchEntity, String> {
 
+    boolean existsByTableId(String tableId);
+
     Optional<BranchEntity> findByTableIdAndName(String tableId, String name);
 
     boolean existsByTableIdAndName(String tableId, String name);

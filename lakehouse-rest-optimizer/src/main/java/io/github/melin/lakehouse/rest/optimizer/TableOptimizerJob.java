@@ -144,12 +144,19 @@ public final class TableOptimizerJob {
         }
     }
 
+    // 批次动作是并集。每张表只执行服务端下发了参数的动作，空参数映射仍是显式启用。
+    static List<String> tableActions(List<String> batch, Map<String, Map<String, String>> options) {
+        if (options == null) throw new IllegalArgumentException("missing table action options");
+        return PaimonProcedures.normalizeActions(batch).stream()
+                .filter(action -> options.get(action) != null).toList();
+    }
+
     private record Outcome(String status, Map<String, String> metrics, String message) {}
 
     private static Outcome execute(SparkSession session, Plan plan,
                                 Table table, Format format) {
         String within = PaimonProcedures.withinCatalog(plan.catalog(), table.table());
-        List<String> actions = PaimonProcedures.normalizeActions(plan.actions());
+        List<String> actions = tableActions(plan.actions(), table.options());
         // 窗口基准只取一次：三步共用同一个「现在」，否则跨步骤的几分钟会让
         // expire 与 orphan 的窗口起点相差一截（批内可复现，批间不可比）。
         Instant now = Instant.now();

@@ -127,6 +127,10 @@ class OptimizationApiTests {
     @Autowired
     private TableRepository tableRepository;
     @Autowired
+    private io.github.melin.lakehouse.rest.domain.repo.TagRepository snapshotTags;
+    @Autowired
+    private io.github.melin.lakehouse.rest.domain.repo.BranchRepository snapshotBranches;
+    @Autowired
     private TableOptimizationRepository policyRepository;
     @Autowired
     private OptimizationJobRepository jobRepository;
@@ -476,7 +480,31 @@ class OptimizationApiTests {
         json(403, "GET", M + "/jobs/" + jobId + "/submission", null);
         json(403, "GET", M + "/jobs/" + jobId + "/submission", null, "wrong-token");
 
-        JsonNode submission = json(200, "GET", M + "/jobs/" + jobId + "/submission", null, token);
+        var target = itemRepository.findById(itemId).orElseThrow().getTableId();
+        String path = M + "/jobs/" + jobId + "/submission";
+        var pin = new io.github.melin.lakehouse.rest.domain.entity.TagEntity();
+        pin.setId("cleanup-tag");
+        pin.setTableId(target);
+        pin.setTagName("pinned");
+        pin.setSnapshotId(1);
+        snapshotTags.save(pin);
+        json(409, "GET", path, null, token);
+        snapshotTags.delete(pin);
+        var branch = new io.github.melin.lakehouse.rest.domain.entity.BranchEntity();
+        branch.setId("cleanup-branch");
+        branch.setTableId(target);
+        branch.setName("review");
+        branch.markCreated("root", 1L);
+        snapshotBranches.save(branch);
+        json(409, "GET", path, null, token);
+        snapshotBranches.delete(branch);
+        var changed = tableRepository.findById(target).orElseThrow();
+        changed.setName("moved");
+        changed = tableRepository.save(changed);
+        json(409, "GET", path, null, token);
+        changed.setName(TABLE);
+        tableRepository.save(changed);
+        JsonNode submission = json(200, "GET", path, null, token);
         assertEquals(PREFIX, submission.get("catalog").asString());
         assertEquals(1, submission.get("tables").size());
         JsonNode submitted = submission.get("tables").get(0);
