@@ -12,6 +12,7 @@ import io.github.melin.lakehouse.rest.dto.PermissionDtos.PermissionAssignment;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos.PermissionResource;
 import io.github.melin.lakehouse.rest.service.PermissionManagementService;
 import io.github.melin.lakehouse.rest.service.TablePreviewService;
+import io.github.melin.lakehouse.rest.service.AssetSearchService;
 import io.github.melin.lakehouse.rest.service.BusinessMetricService;
 import io.github.melin.lakehouse.rest.service.BusinessSemanticService;
 import io.github.melin.lakehouse.rest.service.DataPolicyService;
@@ -114,6 +115,7 @@ class BusinessMetricTests {
         c.setPrefix(catalog);
         c.setCatalogFormat(format);
         c.setWarehouse(location);
+        c.setAllowedLocations(List.of(location));
         c.markCreated("alice",1);
         catalogs.saveAndFlush(c);
         var db = new DatabaseEntity();
@@ -230,6 +232,7 @@ class BusinessMetricTests {
         assertEquals(Long.toString(snapshot),result.inputs().get(0).snapshot());
         assertEquals(run,result.inputs().get(0).profile());
         addTickets(dir);
+        verifyAssetSearch();
         assertEquals(2,execute().value());
         policies.upsert("pcm","sales","customers",Json.read("""
             {"rowFilter":{"op":"eq","left":{"col":"customer"},"right":{"principal":true}},"subjects":["A"]}
@@ -253,6 +256,9 @@ class BusinessMetricTests {
         RequestContext.setPrincipal("alice");
         permissions.revoke("ice",new PermissionAssignment(ordersSelect,"SELECT","A",null,null));
         RequestContext.setPrincipal("A");
+        assertEquals(0,find("支付客户数","METRIC").total());
+        assertEquals(0,find("orders","TABLE").total());
+        assertEquals(1,find("customer","COLUMN").total());
         assertEquals(403,assertThrows(io.github.melin.lakehouse.rest.support.ApiException.class,this::execute).getStatus());
         var denied = mvc.perform(post("/api/management/v1/business-domains/sales/metrics/paid/versions/1/execute")
                 .header("Authorization","Bearer A")).andReturn().getResponse();
@@ -267,6 +273,29 @@ class BusinessMetricTests {
         append(customers,"B");
         assertEquals("DUPLICATE_CUSTOMER",execute().reason());
         assertNull(execute().value());
+    }
+
+    private AssetSearchService.Result find(String word, String kind) {
+        return assets.search(new AssetSearchService.Query(word,
+                AssetSearchService.Kind.valueOf(kind),
+                null,null,null,null,0,20));
+    }
+
+    @Autowired AssetSearchService assets;
+
+    private void verifyAssetSearch() {
+        assertEquals(1,find("tickets","TABLE").total());
+        var columns = find("customer","COLUMN").hits();
+        var formats = columns.stream().map(h -> h.format()).collect(java.util.stream.Collectors.toSet());
+        assertTrue(formats.containsAll(List.of("PAIMON","ICEBERG")),columns.toString());
+        if (System.getenv("METRIC_LANCE_PYTHON") != null) assertTrue(formats.contains("LANCE"),columns.toString());
+        RequestContext.setPrincipal("A");
+        assertEquals(0,find("tickets","TABLE").total());
+        assertEquals(Set.of("PAIMON","ICEBERG"),find("customer","COLUMN").hits().stream()
+                .map(h -> h.format()).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(2,find("customer","COLUMN").total());
+        assertEquals(1,find("支付客户数","METRIC").total());
+        RequestContext.setPrincipal("alice");
     }
 
     private void addTickets(Path dir) throws Exception {

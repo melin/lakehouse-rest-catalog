@@ -3,6 +3,7 @@ package io.github.melin.lakehouse.rest.service;
 import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.domain.entity.BusinessDomainEntity;
 import io.github.melin.lakehouse.rest.domain.entity.BusinessVersionEntity;
+import io.github.melin.lakehouse.rest.domain.entity.TableEntity;
 import io.github.melin.lakehouse.rest.domain.repo.*;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos.Access;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos.ResourceType;
@@ -134,6 +135,10 @@ public class BusinessSemanticService {
         authorization.require(prefix, ResourceType.TABLE, List.of(db.split("\\.")), table.getName(),
                 Access.SELECT, "read knowledge source");
         policies.previewPolicyOf(prefix, db, table.getName());
+        return commentOf(table);
+    }
+
+    static String commentOf(TableEntity table) {
         String comment = table.getPropertiesJson().get("comment");
         if (comment == null && table.getSchemaDoc() != null && !table.getSchemaDoc().isBlank()) {
             var value = Json.readTree(table.getSchemaDoc()).get("comment");
@@ -363,10 +368,11 @@ public class BusinessSemanticService {
                 // 不把无权访问的对象、别名或依赖计入数量。
             }
         }
+        var rank = new KeywordRank(query);
         var items = new ArrayList<Item>();
         for (var v : visible.keySet()) {
             var d = v.definition();
-            if (filled(query) && !v.key().equals(norm(query)) && names(d).stream().noneMatch(n -> n.contains(norm(query)))) continue;
+            if (rank.definition(v) == 0) continue;
             if (filled(table) && (d.binding() == null || !table.equals(d.binding().tableId()))) continue;
             var impact = new TreeSet<String>();
             Version previous = null;
@@ -377,6 +383,10 @@ public class BusinessSemanticService {
             }
             items.add(new Item(v, resolve(d), visible.get(v), impact,
                     history ? changes(previous == null ? null : previous.definition(), d) : List.of()));
+        }
+        if (filled(query)) {
+            items.sort(Comparator.comparingInt((Item item) -> rank.definition(item.version())).reversed()
+                    .thenComparing(item -> item.version().key()));
         }
         return new Board(domain, items, domain.rights().contains(Right.MANAGE) ? b.grants() : Map.of());
     }

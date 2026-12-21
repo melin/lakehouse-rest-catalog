@@ -1,0 +1,162 @@
+package io.github.melin.lakehouse.rest.service;
+
+import static io.github.melin.lakehouse.rest.service.BusinessSemanticService.check;
+import static io.github.melin.lakehouse.rest.service.BusinessSemanticService.user;
+
+import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
+import io.github.melin.lakehouse.rest.domain.entity.TableEntity;
+import io.github.melin.lakehouse.rest.domain.repo.CatalogRepository;
+import io.github.melin.lakehouse.rest.domain.repo.ColumnTagRepository;
+import io.github.melin.lakehouse.rest.domain.repo.DatabaseRepository;
+import io.github.melin.lakehouse.rest.domain.repo.TableRepository;
+import io.github.melin.lakehouse.rest.dto.PermissionDtos.Access;
+import io.github.melin.lakehouse.rest.dto.PermissionDtos.ResourceType;
+import io.github.melin.lakehouse.rest.scan.ColumnRefs;
+import io.github.melin.lakehouse.rest.support.ApiException;
+import io.github.melin.lakehouse.rest.support.LanceErrors.LanceException;
+import java.time.Clock;
+import java.util.*;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+public class AssetSearchService {
+    private final BusinessSemanticService business;
+    private final CatalogRepository catalogs;
+    private final DatabaseRepository databases;
+    private final TableRepository tables;
+    private final ColumnTagRepository tags;
+    private final AuthorizationService authorization;
+    private final GovernanceSchemaService schemas;
+    private final DataPolicyService policies;
+    private final Clock clock;
+
+    public enum Kind { TABLE, COLUMN, TAG, TERM, ENTITY, DIMENSION, METRIC, RELATION }
+    public record Query(String query, Kind kind, String catalog, String format, String domain,
+                        String owner, Integer offset, Integer limit) {
+        public Query {
+            if (offset == null) offset = 0;
+            if (limit == null) limit = 20;
+        }
+
+        boolean accepts(Kind type) { return kind == null || kind == type; }
+        boolean matches(String filter, String value) {
+            return filter == null || filter.isBlank() || filter.strip().equalsIgnoreCase(value);
+        }
+    }
+    public record Hit(Kind kind, String name, String description, String owner, String catalog,
+                      String format, String database, String table, String column,
+                      String domain, String key, Integer version) {}
+    public record Result(List<Hit> hits, int total) {}
+
+    private record Ranked(int score, Hit hit) {}
+    private static final Comparator<Ranked> ORDER = Comparator.comparingInt(Ranked::score).reversed()
+            .thenComparing(r -> r.hit().kind())
+            .thenComparing(r -> r.hit().name())
+            .thenComparing(r -> Objects.toString(r.hit().catalog(), ""))
+            .thenComparing(r -> Objects.toString(r.hit().database(), ""))
+            .thenComparing(r -> Objects.toString(r.hit().table(), ""))
+            .thenComparing(r -> Objects.toString(r.hit().column(), ""))
+            .thenComparing(r -> Objects.toString(r.hit().domain(), ""))
+            .thenComparing(r -> Objects.toString(r.hit().key(), ""));
+
+    @Transactional(readOnly = true)
+    public Result search(Query q) {
+        user();
+        check(q != null && q.query() != null && !q.query().isBlank() && q.query().length() <= 128
+                && q.limit() > 0 && q.limit() <= 100 && q.offset() >= 0, "Invalid query or page");
+        for (String filter : new String[]{q.catalog(), q.format(), q.domain(), q.owner()}) {
+            check(filter == null || filter.length() <= 512, "Filter is too long");
+        }
+        var rank = new KeywordRank(q.query());
+        check(!rank.empty(), "Keyword required");
+        var matches = new ArrayList<Ranked>();
+        boolean physical = q.accepts(Kind.TABLE) || q.accepts(Kind.COLUMN) || q.accepts(Kind.TAG);
+        if (physical && (q.domain() == null || q.domain().isBlank())) {
+            for (var catalog : catalogs.findAll()) {
+                if (q.matches(q.catalog(), catalog.getPrefix()) && q.matches(q.format(), catalog.getCatalogFormat())) {
+                    collect(q, catalog, rank, matches);
+                }
+            }
+        }
+        if (q.kind() == null || !physical) {
+            long now = clock.millis();
+            for (var domain : business.list()) {
+                if (!q.matches(q.domain(), domain.id()) || !q.matches(q.owner(), domain.owner())) continue;
+                // board 已核验当前有效版本、域权限、依赖、绑定和列策略。
+                for (var item : business.board(domain.id(), false, now, q.query(), null).items()) {
+                    var version = item.version();
+                    var d = version.definition();
+                    Kind kind = Kind.valueOf(d.kind().name());
+                    if (!q.accepts(kind)) continue;
+                    var c = d.binding() == null ? null : catalogs.findById(d.binding().catalogId()).orElse(null);
+                    String prefix = c == null ? null : c.getPrefix();
+                    String format = c == null ? null : c.getCatalogFormat();
+                    if (!q.matches(q.catalog(), prefix) || !q.matches(q.format(), format)) continue;
+                    matches.add(new Ranked(rank.definition(version), new Hit(kind, d.name(), d.description(),
+                            domain.owner(), prefix, format, null, null, null, domain.id(), version.key(), version.number())));
+                }
+            }
+        }
+        return new Result(matches.stream().sorted(ORDER).skip(q.offset()).limit(q.limit())
+                .map(Ranked::hit).toList(), matches.size());
+    }
+
+    private void collect(Query q, CatalogEntity catalog, KeywordRank rank, List<Ranked> matches) {
+        String prefix = catalog.getPrefix();
+        var namespaces = new HashMap<String, String>();
+        for (var db : databases.findAllByCatalogIdOrderByNameAsc(catalog.getId())) {
+            namespaces.put(db.getId(), db.getName());
+        }
+        boolean showTags = q.accepts(Kind.TAG)
+                && authorization.allows(prefix, ResourceType.CATALOG, List.of(), null, Access.DESCRIBE);
+        if (!showTags && q.kind() == Kind.TAG) return;
+        for (var table : tables.findAllByCatalogIdOrderByDatabaseIdAscNameAsc(catalog.getId())) {
+            String db = namespaces.get(table.getDatabaseId());
+            if (db == null || !q.matches(q.owner(), table.getOwner())
+                    || !authorization.allows(prefix, ResourceType.TABLE, List.of(db.split("\\.")),
+                            table.getName(), Access.SELECT)) continue;
+            var asset = new Asset(catalog, db, table);
+            if (q.accepts(Kind.TABLE)) {
+                asset.add(matches, rank, Kind.TABLE, table.getName(), null, BusinessSemanticService.commentOf(table));
+            }
+            if (!showTags && !q.accepts(Kind.COLUMN)) continue;
+            var visible = new HashSet<String>();
+            try {
+                var policy = policies.previewPolicyOf(prefix, db, table.getName());
+                for (var col : schemas.scanColumns(table)) {
+                    if (policy != null && (policy.hiddenColumns().contains(col.name())
+                            || policy.masks().containsKey(col.name()))) continue;
+                    visible.add(col.name());
+                    if (q.accepts(Kind.COLUMN)) {
+                        asset.add(matches, rank, Kind.COLUMN, col.name(), col.name(), col.comment());
+                    }
+                }
+            } catch (ApiException | LanceException unavailable) {
+                // 无法解析列或策略时，不回退到原始 schema 或未校验的标签。
+                continue;
+            }
+            if (!showTags) continue;
+            for (var tag : tags.findByCatalogNameAndDatabaseNameAndTableName(prefix, db, table.getName())) {
+                String column = tag.getColumnName();
+                if (!tag.isEnabled() || !ColumnRefs.isTableLevel(column) && !visible.contains(column)) continue;
+                if (!ColumnRefs.hash(prefix, db, table.getName(), column).equals(tag.getColumnRefHash())) continue;
+                asset.add(matches, rank, Kind.TAG, tag.getTagKey(), column, tag.getTagValue());
+            }
+        }
+    }
+
+    private record Asset(CatalogEntity catalog, String database, TableEntity table) {
+        void add(List<Ranked> matches, KeywordRank rank, Kind kind, String name, String column, String text) {
+            String path = catalog.getPrefix() + "." + database + "." + table.getName();
+            if (!ColumnRefs.isTableLevel(column)) path += "." + column;
+            int score = rank.score(name, kind != Kind.TAG && rank.qualified() ? path : null, List.of(), text);
+            if (score > 0) {
+                matches.add(new Ranked(score, new Hit(kind, name, text, table.getOwner(), catalog.getPrefix(),
+                        catalog.getCatalogFormat(), database, table.getName(), column, null, null, null)));
+            }
+        }
+    }
+}

@@ -50,26 +50,28 @@ public class BusinessSearchService {
                 .sorted(Comparator.comparing(Domain::id)).map(d -> new Scope(d.id(),d.revision())).toList();
     }
 
-    private List<Hit> visible(String domain, String query, String application) {
+    private record Ranked(Hit hit, int score) {}
+
+    private List<Ranked> visible(String domain, String query, String application) {
         long now = clock.millis();
         var rows = business.board(domain,false,now,query,null).items();
         var shared = application == null ? rows : app(application,
                 () -> business.board(domain,false,now,query,null).items());
         var keys = new HashSet<Ref>();
         shared.forEach(i -> keys.add(new Ref(i.version().key(),i.version().number())));
-        var result = new ArrayList<Hit>();
+        var result = new ArrayList<Ranked>();
+        var rank = new KeywordRank(query);
         for (var row : rows) {
             var v = row.version();
             var ref = new Ref(v.key(),v.number());
-            if (keys.contains(ref)) result.add(new Hit(domain,ref,v.definition().name(),v.definition().description(),
-                    row.source(),"/console/business?domain=" + domain + "&key=" + v.key()));
+            if (keys.contains(ref)) result.add(new Ranked(new Hit(domain,ref,v.definition().name(),v.definition().description(),
+                    row.source(),"/console/business?domain=" + domain + "&key=" + v.key()),rank.definition(v)));
         }
-        result.sort(Comparator.comparing(hit -> hit.ref().key()));
         return result;
     }
 
     public Hit asset(String domain, String key, String application) {
-        return visible(domain,null,application).stream().filter(h -> h.ref().key().equals(key)).findFirst()
+        return visible(domain,null,application).stream().map(Ranked::hit).filter(h -> h.ref().key().equals(key)).findFirst()
                 .orElseThrow(() -> ApiException.forbidden("Unavailable"));
     }
 
@@ -84,9 +86,11 @@ public class BusinessSearchService {
                 && s.offset() >= 0 && s.limit() > 0 && s.limit() <= 100, "Invalid page");
         check(s.eventId()==null || !s.eventId().isBlank() && s.eventId().length()<=128,"Invalid event");
         var domains = new TreeSet<>(s.domains());
-        var results = new ArrayList<Hit>();
+        var results = new ArrayList<Ranked>();
         for (var d : domains) results.addAll(visible(d,s.query(),application));
-        var hits = results.stream().skip(s.offset()).limit(s.limit()).toList();
+        var hits = results.stream().sorted(Comparator.comparingInt(Ranked::score).reversed()
+                .thenComparing(r -> r.hit().domain()).thenComparing(r -> r.hit().ref().key()))
+                .skip(s.offset()).limit(s.limit()).map(Ranked::hit).toList();
         String signature = identifier(s);
         String request = s.eventId() == null ? UUID.randomUUID().toString()
                 : identifier(Arrays.asList(user(),application,s.eventId()));
@@ -117,7 +121,7 @@ public class BusinessSearchService {
         var data = Json.read(row.getDocument(),Receipt.class);
         if (!data.actor().equals(user()) || !Objects.equals(application,data.application())
                 || !data.refs().containsAll(refs) || data.refs().isEmpty()) throw ApiException.forbidden("Unavailable");
-        var allowed = visible(domain,null,application).stream().map(Hit::ref).toList();
+        var allowed = visible(domain,null,application).stream().map(r -> r.hit().ref()).toList();
         if (!allowed.containsAll(refs) || Collections.disjoint(allowed,data.refs()))
             throw ApiException.forbidden("Unavailable");
         return row;

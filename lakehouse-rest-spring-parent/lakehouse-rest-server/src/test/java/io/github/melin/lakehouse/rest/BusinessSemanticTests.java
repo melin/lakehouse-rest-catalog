@@ -8,6 +8,7 @@ import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.Json;
 import io.github.melin.lakehouse.rest.service.BusinessKnowledgeService;
 import io.github.melin.lakehouse.rest.service.BusinessKnowledgeService.*;
+import io.github.melin.lakehouse.rest.service.AssetSearchService;
 import io.github.melin.lakehouse.rest.service.BusinessSearchService;
 import io.github.melin.lakehouse.rest.service.BusinessSearchService.*;
 import io.github.melin.lakehouse.rest.service.BusinessIssueService;
@@ -30,6 +31,7 @@ class BusinessSemanticTests {
     @Autowired BusinessKnowledgeService knowledge;
     String id;
     @Autowired BusinessSearchService search;
+    @Autowired AssetSearchService assets;
     @Autowired BusinessIssueService issues;
 
     @Test void ticketProofAndLifecycle() {
@@ -277,6 +279,21 @@ class BusinessSemanticTests {
     }
 
     @Autowired org.springframework.test.web.servlet.MockMvc mvc;
+
+    @Test void unifiedSearchAndBusinessSearchRankBeforePaging() throws Exception {
+        change(Action.SAVE,"aaa",1,TERM.replace("订单","发货").replace("交易","出库").replace("只作文本展示","交易记录"));
+        publish("aaa",1);
+        change(Action.SAVE,"zzz",1,TERM);
+        publish("zzz",1);
+        change(Action.SAVE,"draft",1,TERM.replace("订单","草稿").replace("交易","未发布"));
+        assertEquals("zzz",search.search(new Search(List.of(id),"交易",0,1,null),null).hits().get(0).ref().key());
+        assertEquals("aaa",search.search(new Search(List.of(id),"交易",1,1,null),null).hits().get(0).ref().key());
+        assertEquals("aaa",service.board(id,false,System.currentTimeMillis(),"发货 记录",null).items().get(0).version().key());
+        assertEquals(0,assets.search(new AssetSearchService.Query("未发布",null,null,null,id,null,0,10)).total());
+        actor("outsider");
+        assertFalse(service.list().stream().anyMatch(d -> d.id().equals(id)));
+        assertEquals(0, assets.search(new AssetSearchService.Query("交易",null,null,null,id,null,0,10)).total());
+    }
 
     @Test void knowledgeApiContract() throws Exception {
         String path = "/api/management/v1/business-domains/" + id + "/sources/guide";

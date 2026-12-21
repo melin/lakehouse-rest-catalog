@@ -1880,3 +1880,21 @@ FRS-0170 通过
 - 场景验收 FRS-0171 · 明细单独授权与失效 · 通过 · 核对五分钟过期、未知总体、服务管理员、SELECT、表保护及运行详情。 [QualityScheduleTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/QualityScheduleTests.java) `sampleExpiryAndCoverage、sampleAccessRechecked`
 
 FRS-0171 通过
+
+## FRS-0174
+
+[关键词与相关性排序](../../openspec/specs/asset-search/spec.md#requirement-关键词与相关性排序) · [业务检索](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) · [搜索回归](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AssetSearchTests.java)
+
+- 场景验收 FRS-0174 · 多字段与归一化 · 通过 · 全角、双词、注释与字面量匹配通过。
+- 场景验收 FRS-0174 · 相关性优先与稳定分页 · 通过 · 比较名称和别名优先级，分两页核对稳定顺序。
+
+FRS-0174 通过
+
+## FRS-0175
+
+[搜索可见性](../../openspec/specs/asset-search/spec.md#requirement-搜索可见性) · [MCP 授权](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessMcpTests.java) · [搜索回归](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AssetSearchTests.java)
+
+- 场景验收 FRS-0175 · 撤权与业务域隔离 · 通过 · 真实表撤权后移除相关指标，另核对无权业务域与 MCP 双主体。
+- 场景验收 FRS-0175 · 字段策略和标签权限 · 通过 · 验证隐藏列、脱敏列、失效标签、停用标签和目录权限。
+
+FRS-0175 通过
