@@ -27,6 +27,7 @@ class MultiFormatPolicyLiveTests {
       .timeout(Duration.ofSeconds(30))
       .header("Authorization", "Bearer " + LiveSparkSession.token)
       .header("Content-Type", "application/json")
+    if (path.endsWith("/quality/runs")) builder.header("X-Quality-Run-Token", UUID.randomUUID().toString)
     if (method == "GET") builder.header("X-Iceberg-Access-Delegation", "vended-credentials")
     val response = http.send(builder.method(method, HttpRequest.BodyPublishers.ofString(body)).build(),
       HttpResponse.BodyHandlers.ofString())
@@ -144,5 +145,96 @@ class MultiFormatPolicyLiveTests {
     admin.sql(s"REVOKE SELECT ON TABLE $db.orders IN CATALOG $catalog FROM USER e2e_limited").collect()
     refused(s"SELECT id FROM $table", "cannot resolve data policies")
     refused(s"SELECT id FROM $alias", "cannot resolve data policies")
+    evolution(catalog, usingClause, refused)
+  }
+
+  /** 先发布再改列，验证当前策略和新质量运行均不能套用旧字段。 */
+  private def evolution(catalog: String, usingClause: String, refused: (String, String) => Unit): Unit = {
+    val spark = LiveSparkSession.instance
+    val target = s"$catalog.$db.evolving"
+    spark.sql(s"CREATE TABLE $target (id BIGINT, phone STRING)$usingClause").collect()
+    spark.sql(s"INSERT INTO $target VALUES (1,'13800000001')").collect()
+    spark.sql(s"GRANT SELECT ON TABLE $db.evolving IN CATALOG $catalog TO USER e2e_limited").collect()
+    spark.sql(s"GRANT DESCRIBE ON TABLE $db.evolving IN CATALOG $catalog TO USER e2e_limited").collect()
+    val lookup = if (catalog == LiveSparkSession.catalog) s"/v1/$catalog/databases/$db/tables/evolving"
+      else s"/api/console/v1/tables/lookup?prefix=$catalog&database=$db&table=evolving"
+    val id = json.readTree(request(lookup, "GET", 200)).get("id").asText()
+    val api = "/api/management/v1"
+    val resolve = s"$api/policies/resolve?catalog=$catalog&tables=$db.evolving"
+    val policy = s"$api/policies/tables/$catalog/$db/evolving"
+    val quality = s"$api/catalogs/$catalog/quality"
+    val preview = s"/api/console/v1/tables/$id/preview"
+    val lineage = s"$api/lineage/runs"
+    val runId = UUID.randomUUID().toString
+    // 明确上报一条常量列映射，与 Spark 自动采集的其他运行分开断言。
+    request(lineage, "POST", 200, s"""{"runs":[{"runId":"$runId","engine":"SPARK","engineVersion":"${spark.version}","statementType":"INSERT",
+      |"writeMode":"APPEND","mode":"BATCH","sqlHash":"$runId","sources":[],
+      |"targets":[{"table":"$target","columns":[{"targetColumn":"phone","kind":"DIRECT","sources":[]}]}]}]}""".stripMargin)
+    def columnCount(): Int = json.readTree(request(s"$lineage/$runId", "GET", 200))
+      .at("/targets/0/columns").size()
+    assertEquals(1, columnCount())
+    def definition(column: String, version: String = ""): String =
+      s"""{${version}"tableId":"$id","name":"phone-required","dimension":"COMPLETENESS",
+        |"column":"$column","severity":"WARN","action":"FLAG"}""".stripMargin
+    val ruleId = json.readTree(request(quality + "/rules", "POST", 201, definition("phone"))).get("ruleId").asText()
+    def start(status: Int): Unit = {
+      val run = s"""{"runId":"${UUID.randomUUID()}","tableId":"$id","inputRef":"batch:$db"}"""
+      val response = request(quality + "/runs", "POST", status, run)
+      if (status == 409) assertTrue(response.contains("field identity"), response)
+    }
+    request(policy, "PUT", 200, """{"hiddenColumns":["phone"]}""")
+    val original = json.readTree(request(preview, "POST", 200, "{}")).get("snapshotId").asLong()
+    assertTrue(original > 0)
+    // 两个 Spark 版本共用一个服务，目录级绑定不能影响下一次演进的前置断言。
+    val tagKey = "evolution." + db
+    val tag = s"""{"catalog":"$catalog","database":"$db","table":"evolving","column":"phone",
+                 |"tagKey":"$tagKey","tagValue":"private"}""".stripMargin
+    request(api + "/column-tags", "PUT", 200, tag)
+    assertTrue(request(resolve, "GET", 200).contains("phone"))
+    start(202)
+    if (catalog == LiveSparkSession.lanceCatalog) {
+      // Spark 连接器没有 ALTER COLUMN，由原生客户端写入下一版清单。
+      val location = json.readTree(request(s"/lance/v1/table/$catalog$$$db$$evolving/describe",
+        "POST", 200, "{}")).get("location").asText()
+      val dataset = org.lance.Dataset.open(location)
+      try dataset.alterColumns(java.util.Collections.singletonList(
+        new org.lance.schema.ColumnAlteration.Builder("phone").rename("mobile").build()))
+      finally dataset.close()
+      val next = org.lance.Dataset.open(location)
+      try next.addColumns(java.util.Collections.singletonList(
+        org.apache.arrow.vector.types.pojo.Field.nullable("phone",
+          org.apache.arrow.vector.types.pojo.ArrowType.Utf8.INSTANCE)))
+      finally next.close()
+    } else {
+      spark.sql(s"ALTER TABLE $target ADD COLUMNS (note STRING)").collect()
+      request(resolve, "GET", 200)
+      start(202)
+      spark.sql(s"ALTER TABLE $target RENAME COLUMN phone TO mobile").collect()
+      spark.sql(s"ALTER TABLE $target ADD COLUMNS (phone STRING)").collect()
+    }
+    assertEquals(id, json.readTree(request(lookup, "GET", 200)).get("id").asText())
+    assertTrue(request(resolve, "GET", 409).contains("field identity"))
+    refused(s"SELECT * FROM $target", "cannot resolve data policies")
+    request(preview, "POST", 409, "{}")
+    start(409)
+    request(policy, "PUT", 200, """{"baseVersion":1,"hiddenColumns":["mobile"]}""")
+    request(quality + "/rules/" + ruleId, "PUT", 200,
+      definition("mobile", """"baseVersion":1,"""))
+    start(202)
+    // 新 phone 已经不在隐藏列中，旧运行仍不可指向它。
+    assertEquals(0, columnCount())
+    val rows = request(preview, "POST", 200, "{}")
+    assertEquals(1, json.readTree(rows).get("rows").size(), rows)
+    assertTrue(rows.contains("phone"), rows)
+    assertFalse(rows.contains("13800000001"), rows)
+    assertTrue(request(resolve, "GET", 200).contains("mobile"))
+    val historical = request(preview, "POST", 409, s"""{"snapshotId":$original}""")
+    assertTrue(historical.contains("Historical schema"), historical)
+    // 显式隐藏策略已重新发布，单独验证旧标签不会套用到同名新列。
+    request(api + "/tag-mask-bindings", "PUT", 200,
+      s"""{"catalog":"$catalog","tagKey":"$tagKey","mask":{"fn":"hash","args":["MD5"]}}""")
+    assertTrue(request(resolve, "GET", 409).contains("field identity"))
+    request(api + "/column-tags", "PUT", 200, tag.replace("{", """{"entityVersion":0,"""))
+    assertTrue(request(resolve, "GET", 200).contains("phone"))
   }
 }
