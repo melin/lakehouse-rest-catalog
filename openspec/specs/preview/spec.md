@@ -2,7 +2,7 @@
 
 ## Purpose
 
-数据预览的适用范围包括预览读取器、分区过滤与采样、游标和读取上限、预览策略执行。适用于启用预览且调用者有相应权限的表。按读取器能力区分 Paimon 和 Iceberg，分别核对分区、续页和策略执行。
+数据预览的适用范围包括预览读取器、分区过滤与采样、游标和读取上限、预览策略执行。适用于启用预览且调用者有相应权限的表。按读取器能力区分 Paimon、Iceberg 和原生 Lance，分别核对分区、续页和策略执行。
 
 ## Requirements
 
@@ -85,6 +85,25 @@ Paimon 和 Iceberg 预览 SHALL 按指定快照与请求列顺序读取。策略
 - **WHEN** Paimon 主键整数过滤排除全部数据，或在分片中途达到时间预算
 - **THEN** 原生扫描可排除无交集文件。截断标记随读取结果返回，下一次从已经消费的行之后继续。
 
+### Requirement: 原生 Lance 版本预览
+
+系统 SHALL 在控制台按表 SELECT 权限打开允许目录内的本地 Lance 数据集，以 snapshotId 表示正整数版本号，读取指定版本或当次最新版本。
+
+#### Scenario: 最新与历史版本分页
+
+- **WHEN** 在读取第一页后追加数据，再分别用默认游标和显式版本游标续页
+- **THEN** 默认请求因版本变化返回 409，显式版本继续读取原版本，保留列序和空值。过滤依赖列不额外返回，缺失版本返回 404。
+
+#### Scenario: 授权与历史结构保护
+
+- **WHEN** 无 SELECT 的主体访问，或受保护用户请求隐藏列、按脱敏列过滤、读取结构已变的历史版本
+- **THEN** 未授权返回 403，拒绝违规列请求和无法安全映射的历史版本。合法查询先执行行过滤再脱敏，同名不同表 ID 不得复用游标。
+
+#### Scenario: 存储与读取预算
+
+- **WHEN** 请求空表、超范围位置、远端路径、损坏清单，或读取触及文件数、字节和时间上限
+- **THEN** 空表返回零行，无效目标拒读。到达文件或时间上限报告消费位置，单分片超过字节预算时拒读。
+
 ## 依据
 
 - [第五批扫描、预览与控制台验收](../../../docs/frs/p1-scan-console-acceptance.md#frs-0099)
@@ -99,3 +118,4 @@ Paimon 和 Iceberg 预览 SHALL 按指定快照与请求列顺序读取。策略
 - [PolicyPreviewTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/PolicyPreviewTests.java)
 - [TablePreviewService.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/TablePreviewService.java)
 - [P2 第一批复验记录](../../../docs/frs/p2-preview-monitoring.md)
+- [原生 Lance 预览与采样测试](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/LancePreviewTests.java)

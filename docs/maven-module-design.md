@@ -87,6 +87,7 @@ io.github.melin:lakehouse-rest-parent                     pom   聚合器 + 集�
 │   ├── lakehouse-rest-storage                            jar   对象存储访问
 │   ├── lakehouse-rest-protocol-paimon                    jar   Paimon 协议面（60 端点）
 │   ├── lakehouse-rest-protocol-iceberg                   jar   Iceberg 协议面（35 端点里实现的 30 个）
+│   ├── lakehouse-rest-native-preview                      jar   原生数据预览（Lance JNI 与 Arrow）
 │   ├── lakehouse-rest-protocol-lance                      jar   Lance 协议面（54 operation 里 P0+P1+P2 的 19 个 + 兜底 406）
 │   └── lakehouse-rest-server                             jar   可执行：装配 / 管理 API / 控制台宿主
 ├── lakehouse-rest-spark-parent                           pom   Spark 侧的聚合（复用根 POM 的依赖世界）
@@ -133,6 +134,7 @@ io.github.melin.lakehouse.rest            core / storage / server 三者共用
 lakehouse-rest-server
   ├─→ lakehouse-rest-protocol-paimon ──→ core, storage, org.apache.paimon
   ├─→ lakehouse-rest-protocol-iceberg ─→ core, storage, org.apache.iceberg
+  ├─→ lakehouse-rest-native-preview ──→ protocol-lance, lance-core（预览与服务端采样）
   ├─→ lakehouse-rest-protocol-lance ───→ core, storage（Lance 没有 Java 库依赖）
   ├─→ lakehouse-rest-storage ──────────→ core, org.apache.paimon(仅 FileIO)
   └─→ lakehouse-rest-core ─────────────→ ∅ 格式依赖

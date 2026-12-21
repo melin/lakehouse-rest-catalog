@@ -84,6 +84,10 @@
 			<groupId>io.github.melin</groupId>
 			<artifactId>lakehouse-rest-protocol-lance</artifactId>
 		</dependency>
+		<dependency>
+			<groupId>io.github.melin</groupId>
+			<artifactId>lakehouse-rest-native-preview</artifactId>
+		</dependency>
 
 		<!--
 			Paimon 的三个运行时构件集中声明在这里，而不是散在 core / protocol-paimon：
@@ -258,6 +262,14 @@
 
 	<build>
 		<plugins>
+			<!-- Lance 预览通过 Arrow 访问直接缓冲区。 -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<argLine>--add-opens=java.base/java.nio=ALL-UNNAMED</argLine>
+				</configuration>
+			</plugin>
 			<!--
 				★ 前端构建：让 `mvn package` 一步产出带 /console 的可执行 jar。
 
@@ -366,6 +378,10 @@
 						<manifest>
 							<addDefaultImplementationEntries>true</addDefaultImplementationEntries>
 						</manifest>
+						<!-- java -jar 与分发包、容器统一使用 Arrow 所需的直接缓冲区访问。 -->
+						<manifestEntries>
+							<Add-Opens>java.base/java.nio</Add-Opens>
+						</manifestEntries>
 					</archive>
 				</configuration>
 			</plugin>

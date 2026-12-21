@@ -117,6 +117,20 @@
 - **WHEN** 按不同主体筛选发现列表并核对可见的关联策略
 - **THEN** 仅显示调用者可见的分类和策略信息。
 
+### Requirement: 原生 Lance 进程内采样
+
+系统 SHALL 对本地原生 Lance 的 SAMPLED 扫描复用预览读取器，按指定列和行数读取当前固定版本，原值只供进程内探测。
+
+#### Scenario: 按列限量读取
+
+- **WHEN** 仅指定手机号列读取两行，并另行请求缺失列或损坏清单
+- **THEN** 保留空值，不带出未请求的列，缺列或清单不可读时拒绝采样。
+
+#### Scenario: 敏感识别证据保护
+
+- **WHEN** 通过管理接口提交包含足量手机号的 IN_PROCESS 扫描
+- **THEN** 扫描成功并产生发现，持久化样本至多五条且均经过打码。
+
 ## 依据
 
 - [第五批扫描、预览与控制台验收](../../../docs/frs/p1-scan-console-acceptance.md#frs-0031)
@@ -135,3 +149,4 @@
 - [SensitivityPropagationService.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivityPropagationService.java)
 - [TagMaskBindingApiTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/TagMaskBindingApiTests.java)
 - [ColumnTagService.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/ColumnTagService.java)
+- [原生 Lance 预览与采样测试](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/LancePreviewTests.java)

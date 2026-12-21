@@ -451,7 +451,8 @@ public class TablePreviewService {
         // ---- 策略求值（§6 P1）：先裁行（读原值）、后 mask（同层、参数读原值、不链式）。
         // 顺序是语义（§5.3.5）：行过滤若读脱敏值，「被过滤」就会随 mask 的形状漂移；
         // mask 参数若读脱敏值，结果就依赖列的处理顺序——同一个策略重建两次给出不同结果。
-        List<List<Object>> resultRows = chunk.rows();
+        List<List<Object>> resultRows = policy == null
+                ? chunk.rows().stream().map(PreviewValues::truncate).toList() : chunk.rows();
         long policyDropped = -1;
         if (policy != null) {
             policyDropped = 0;

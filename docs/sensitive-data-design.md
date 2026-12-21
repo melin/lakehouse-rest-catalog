@@ -381,7 +381,7 @@ confidence = clamp( 0.35·s_name + 0.10·s_type + 0.40·s_value + 0.10·s_dict +
 | 审计 | 服务端一条链 | 服务端「提交」+ 作业侧「实读」两条链，必须对齐，否则「谁读了明文」答不上来 |
 | 前置依赖 | 无 | 该 catalog 已配 `catalogs/{c}/execution-cluster`（复用与表优化任务同一份配置，**不引入第二套集群配置**） |
 | 失败表现 | 扫描线程异常 → 直接 `FAILED` + `error_message` | 要回读 Spark 历史取错误，`error_message` 的形状和 A 不一样 |
-| 格式覆盖 | Paimon 和 Iceberg 提供预览，原生 Lance 仅支持元数据识别 | 依赖 Spark 侧三格式 connector，Lance 要确认版本（§6.2 同一条差异） |
+| 格式覆盖 | Paimon、Iceberg 和[本地原生 Lance](integration/lance.md) 可按预览能力采样 | 依赖 Spark 侧三格式 connector，Lance 要确认版本（§6.2 同一条差异） |
 
 **默认 A，理由是它不新增读路径**：`METADATA_ONLY` 恒走 A（纯元数据读，下推没有任何收益，反而多一次作业调度开销）。只有 `SAMPLED` + 范围 ≥ 整个 catalog 时才值得切 B。
 
