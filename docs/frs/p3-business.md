@@ -52,6 +52,8 @@ V15 保存域和内联历史。V16 新增 lakehouse_business_version，每次只
 
 ## 知识来源
 
+后续扩展见[来源运维、MCP、反馈和健康度](p3-governance.md)。
+
 V17 新增 lakehouse_business_source。接口在业务域根路径下，当前通过管理 API 操作。每个来源的现行片段、读者与历史引用共用 60,000 字节，单行最多 4096 个 Java 字符。只导入明确提交的文本或绑定表的 comment，不抓取 URL，不执行文本。
 
 1. 域 MANAGE 调用 `PUT /orders/sources/guide`，请求示例为 `{"expected":0,"markdown":"支付成功计入成交","readers":["alice"]}`。读取表说明时用 `"table":{"catalogId":"c","tableId":"t"}` 替代 markdown。来源不能更换绑定。更新时提交当前代次和完整读者清单，相同内容与读者不更换代次，清空文本移除所有片段。

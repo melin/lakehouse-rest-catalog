@@ -159,8 +159,12 @@
 | FRS-0149 | ontology | [三格式资产绑定](openspec/specs/ontology/spec.md#requirement-三格式资产绑定) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0149) |
 | FRS-0150 | ontology | [知识片段与来源](openspec/specs/ontology/spec.md#requirement-知识片段与来源) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0150) |
 | FRS-0151 | ontology | [知识提升与证据](openspec/specs/ontology/spec.md#requirement-知识提升与证据) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0151) |
+| FRS-0152 | ontology | [检索与 MCP](openspec/specs/ontology/spec.md#requirement-检索与-mcp) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0152) |
 | FRS-0155 | ontology-manager | [域工作台与关系浏览](openspec/specs/ontology-manager/spec.md#requirement-域工作台与关系浏览) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0155) |
 | FRS-0156 | ontology-manager | [版本评审与影响分析](openspec/specs/ontology-manager/spec.md#requirement-版本评审与影响分析) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0156) |
+| FRS-0157 | ontology-manager | [健康度分析](openspec/specs/ontology-manager/spec.md#requirement-健康度分析) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0157) |
+| FRS-0158 | ontology-manager | [反馈与建议工单](openspec/specs/ontology-manager/spec.md#requirement-反馈与建议工单) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0158) |
+| FRS-0159 | ontology-manager | [来源运维与受限分析](openspec/specs/ontology-manager/spec.md#requirement-来源运维与受限分析) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0159) |
 | FRS-0160 | persistence | [实体映射与唯一性](openspec/specs/persistence/spec.md#requirement-实体映射与唯一性) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0160) |
 | FRS-0161 | engineering | [模块与架构约束](openspec/specs/engineering/spec.md#requirement-模块与架构约束) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0161) |
 | FRS-0162 | operations | [JDK 17 与分发包](openspec/specs/operations/spec.md#requirement-jdk-17-与分发包) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0162) |
@@ -184,12 +188,8 @@
 | FRS-0060 | generic-table | [通用表注册与格式识别](docs/generic-table-design.md) · 分别定义 Parquet、ORC、Lance、Vortex 的只读范围与注册校验 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0060) | 待规划 | 0/0 | — |
 | FRS-0061 | generic-table | [通用表引擎与控制台](docs/generic-table-design.md) · 按格式声明 Spark 操作和页面入口，验证注销、审计与数据保留 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0061) | 待规划 | 0/0 | — |
 | FRS-0119 | lineage | [Flink 血缘采集](docs/lineage-design.md) · 明确定义支持的语句、字段映射和降级边界 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0119) | 待规划 | 0/0 | — |
-| FRS-0152 | ontology | [检索与 MCP](docs/unity-ontology-design.md) · 按主体过滤领域、知识和链接，五类工具分别验收，Agent 无发布权限 · [P3 第4批](docs/frs/backlog-review-plan.md#frs-0152) | 待规划 | 0/0 | — |
 | FRS-0153 | ontology | [受治理的指标执行](docs/unity-ontology-design.md) · 用支付客户数样例验证去重、基数、时区、行过滤和只读降级 · [P3 第5批](docs/frs/backlog-review-plan.md#frs-0153) | 待规划 | 0/0 | — |
 | FRS-0154 | ontology | [开放格式与混合检索](docs/unity-ontology-design.md) · 按需核验 RDF、OWL、Ossie、OKF 交换损耗和关键词与向量召回 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0154) | 待规划 | 0/0 | — |
-| FRS-0157 | ontology-manager | [健康度分析](docs/unity-ontology-design.md) · 分开统计检索、回传、引用和评价，缺失回传显示未知，跨域去重 · [P3 第4批](docs/frs/backlog-review-plan.md#frs-0157) | 待规划 | 0/0 | — |
-| FRS-0158 | ontology-manager | [反馈与建议工单](docs/unity-ontology-design.md) · 引用需匹配请求，问题去重、指派、修订、验证和关闭可追溯 · [P3 第4批](docs/frs/backlog-review-plan.md#frs-0158) | 待规划 | 0/0 | — |
-| FRS-0159 | ontology-manager | [来源运维与受限分析](docs/unity-ontology-design.md) · 监控同步与授权时效，限制样例、统计下钻与导出 · [P3 第4批](docs/frs/backlog-review-plan.md#frs-0159) | 待规划 | 0/0 | — |
 | FRS-0172 | job-recovery | [Spark 作业故障诊断](docs/README.md) · 仅索引保留目标，原设计稿缺失，补齐故障观测、归因和人工确认边界后再评审 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0172) | 待规划 | 0/0 | — |
 
 ## 待验收复核

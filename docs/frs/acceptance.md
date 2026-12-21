@@ -1672,6 +1672,15 @@ FRS-0150 通过
 
 FRS-0151 通过
 
+## FRS-0152
+
+[检索与 MCP](../../openspec/specs/ontology/spec.md#requirement-检索与-mcp) · [接口与复验](p3-governance.md)
+
+- 场景验收 FRS-0152 · 双主体检索与撤权 · 通过 · 域列表隐藏不可见域，检索、资产详情、草稿和反馈不返回受限结果。 [BusinessMcpTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessMcpTests.java) `toolsEnforceBothPrincipals`
+- 场景验收 FRS-0152 · 分页与写操作边界 · 通过 · 数量与可见链接一致，越界页为空，草稿不能直接发布，反馈校验主体。 [BusinessMcpTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessMcpTests.java) `toolsEnforceBothPrincipals`
+
+FRS-0152 通过
+
 ## FRS-0155
 
 [域工作台与关系浏览](../../openspec/specs/ontology-manager/spec.md#requirement-域工作台与关系浏览) · [业务语义复验](p3-business.md)
@@ -1689,6 +1698,33 @@ FRS-0155 通过
 - 场景验收 FRS-0156 · 过期审批 · 通过 · 拒绝过期决定，退回原因及重新提交的版本保留。 [BusinessSemanticTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) `managementContract、reviewHistoryAndRollback`
 
 FRS-0156 通过
+
+## FRS-0157
+
+[健康度分析](../../openspec/specs/ontology-manager/spec.md#requirement-健康度分析) · [接口与复验](p3-governance.md)
+
+- 场景验收 FRS-0157 · 回传与引用分母 · 通过 · 回传率为 60%，已回传引用率为 50%，保留六次正向评价。 [BusinessSemanticTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) `healthDenominatorsAndRetries`
+- 场景验收 FRS-0157 · 跨域去重与未知值 · 通过 · 跨域只统计一次，无回传的域内版本引用率为空。 [BusinessSemanticTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) `healthDenominatorsAndRetries`
+
+FRS-0157 通过
+
+## FRS-0158
+
+[反馈与建议工单](../../openspec/specs/ontology-manager/spec.md#requirement-反馈与建议工单) · [接口与复验](p3-governance.md)
+
+- 场景验收 FRS-0158 · 伪造引用与重复报告 · 通过 · 拒绝伪造引用和跨主体提交，合法重复报告返回同一工单。 [BusinessSemanticTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) `ticketProofAndLifecycle`
+- 场景验收 FRS-0158 · 修订复验与重开 · 通过 · 未复验不能关闭，重开保留全部处理人和处理历史。 [BusinessSemanticTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) `ticketProofAndLifecycle`
+
+FRS-0158 通过
+
+## FRS-0159
+
+[来源运维与受限分析](../../openspec/specs/ontology-manager/spec.md#requirement-来源运维与受限分析) · [接口与复验](p3-governance.md)
+
+- 场景验收 FRS-0159 · 失败留痕与导出权限 · 通过 · 运维状态保留成功代次和失败分类，统计不含原文，导出可审计，过期拒绝。 [BusinessSemanticTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) `restrictedSourceOperations、limitedReaderNeverHasFullTextDuringOnboarding`
+- 场景验收 FRS-0159 · 样例撤权 · 通过 · 后续样例与原文请求均拒绝，不能凭旧授权继续查看。 [BusinessSemanticTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) `revokeSampleAtNextRequest`
+
+FRS-0159 通过
 
 ## FRS-0160
 
