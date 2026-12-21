@@ -16,7 +16,7 @@ Spark 3.5 与 4.1 共用计划抽取逻辑。服务端接收运行并维护累�
 | 采集时机 | **执行成功后** | 失败的 INSERT 不进图：它没有让任何数据依赖成立。`onFailure` 只打一条 WARN，不上报（§5.1） |
 | 两种表格式 | Paimon / Iceberg 一视同仁 | 血缘的键是「目录里那个名字」，与底层格式无关 |
 | 非目录对象 | 临时视图、文件路径、`VALUES`、外部连接器表 → `EXTERNAL` 节点 | 用 `~` 前缀与真表名隔离（§4.1） |
-| 引擎数 | **只有 Spark** | Flink 的采集点在 `Parser`（执行前），与 Spark 的 `QueryExecutionListener`（执行后）不是同一套 API，硬凑一份抽象只会得到一个空壳（§10.3） |
+| 引擎数 | Spark、Flink | Spark 监听执行，Flink 显式提交单条 INSERT SELECT，见 §10.3。 |
 | P2（二期） | 服务端 best-effort 解析兜底（只表级，`confidence=LOW`）、`AS_WRITTEN` 口径、下游影响面传播 | 见 §1.3、§4.6、§12 |
 | 不做 | 行级 / 文件级血缘、执行期数据面采样、自动从查询日志反推、血缘图的定时重算、图上的手工增删边 | 见 §12 |
 
@@ -780,7 +780,7 @@ GET  /api/management/v1/lineage/runs/{runId}  # 一条 run 的明细（含 SQL �
 | 字段 | 必填 | 约束 |
 | --- | --- | --- |
 | `runId` | ✅ | 客户端生成的 UUID，**幂等键**（§6.3） |
-| `engine` | ✅ | 本期唯一取值 `SPARK`；枚举留扩展位，未知值 400 |
+| `engine` | ✅ | `SPARK` 或 `FLINK`，未知值 400 |
 | `engineVersion` | ✅ | 引擎自报版本；不同版本的列映射规则不同，排障时要靠它 |
 | `statementType` | ✅ | `INSERT` / `MERGE` / `CTAS` |
 | `sqlText` | ❌ | Spark 上报省略原文；外部上报仍可传入用于解析 |
@@ -904,7 +904,7 @@ onSuccess（driver 线程）                    reporter 线程（单线程，�
 | --- | --- | --- |
 | `id` | bigint 自增 PK | 排障用的顺序号 |
 | `run_id` | varchar(64) | 客户端 UUID，`uk_lineage_run` |
-| `engine` | varchar(16) | `SPARK`（本期唯一取值） |
+| `engine` | varchar(16) | `SPARK` 或 `FLINK` |
 | `engine_version` | varchar(32) | 引擎自报版本 |
 | `statement_type` | varchar(16) | `INSERT` / `MERGE` / `CTAS` |
 | `write_mode` | varchar(16) | `APPEND` / `OVERWRITE` / `UPSERT` / `CREATE` |
@@ -929,7 +929,7 @@ onSuccess（driver 线程）                    reporter 线程（单线程，�
 | `source_ref_hash` | char(64) | `source_ref` 的 SHA-256，**唯一键的一部分** |
 | `target_ref` / `target_ref_hash` | varchar(1024) / char(64) | 同上 |
 | `edge_kind` | varchar(16) | `TABLE` / `EXTERNAL` |
-| `engine` | varchar(16) | 同一对表可能被不同引擎写过 → 预留进唯一键，将来加引擎不用改表。**本期恒为 `SPARK`，但列必须在**：唯一键里少一列，将来加引擎就是一次数据迁移 |
+| `engine` | varchar(16) | 同一对表按引擎分开累计，唯一键包含 engine |
 | `run_count` | bigint | 累计次数 |
 | `first_seen` / `last_seen` | bigint | epoch 毫秒 |
 | `last_run_id` | varchar(64) | 下钻到 run |
@@ -1765,31 +1765,13 @@ ResourceState 的用法不变，差别在动作条放不放。
 其余各项（`column-level`、`queue-size`、`url`）在第一次回调时才读，那时两处都能读，
 仍是「SQLConf 优先、`SparkConf` 兜底」。
 
-### 10.3 为什么这一期不做 Flink（以及将来接进来要改什么）
+### 10.3 Flink SQL 采集
 
-不是「排期不够」，是**这一期想先把一个引擎做对**。Flink 的接入点在完全不同的位置：
+[接入方法](flink-rest-catalog.md#flink-lineage)使用 Flink 自己解析的 SinkModifyOperation。提取与执行共用同一操作，源表身份来自持久表扫描，直接列按投影位置逐层回溯。planner-loader 隔离了 Calcite，遍历器通过公开方法读取关系树。升级 Flink 时须复跑真实表矩阵。无法识别持久来源时该显式接口在提交前报错。
 
-| | Spark（本期） | Flink（不做） |
-| --- | --- | --- |
-| 采集时机 | 执行**后**：`QueryExecutionListener#onSuccess` | 执行**前**：`TableEnvironmentInternal#getParser().parse(sql)` |
-| 原料 | `analyzed` 逻辑计划 | `ModifyOperation` + `QueryOperation` 树 |
-| 列映射 | `AttributeReference.exprId` 贯穿 | `FieldReferenceExpression#getInputIndex()/getFieldIndex()` |
-| 钩子 | 有全局配置项，零代码 | 没有等价物，只能显式包一层 `recordBefore` / `recordAfter` |
-| 一次提交多个目标 | 单目标（多路插入除外） | `EXECUTE STATEMENT SET` 一次多 sink |
+批作业完成后用 JobID 标识运行。流式以已确认的提交边界标识运行，保存点路径或外部回调的稳定提交键只参与摘要。上报不带原 SQL、凭据、保存点路径。相同 runId 重放先检查目标 UPDATE、表级和列级来源 DESCRIBE，再校验内容。Flink 额外比较服务端生成的主体、来源、映射及 SQL 文本摘要，内部摘要不对外展示。时间和尝试号不参与重放判定。
 
-硬凑一份「引擎无关的抽取器」会得到一个只有 `extract()` 一个方法签名的空壳，
-真正的逻辑仍然要分两份写——而这个空壳会让「为什么 Spark 的这份不做 X」这类问题
-永远答不清。
-
-**将来接进来不用改模型**，这是本期刻意留的：
-
-1. 报文里 `engine` 已经是必填枚举，边表唯一键里已经含 `engine`（§7.2）——加引擎不改表结构；
-2. `targets[]` 已经是数组，`EXECUTE STATEMENT SET` 的多 sink 装得下（§4.2）；
-3. `mode=BATCH|STREAMING` 已经预留，流式作业的「提交 ≠ 写完」有地方表达（§12 #7）；
-4. 上报器（`-common` 里的 Java HTTP 客户端）**不依赖 Spark**，Flink 侧换个抽取器就能复用。
-
-届时唯一要新增的是：两个版本模块（1.20 / 2.3）各一份 `Operation` 遍历器，
-以及 `flink-rest-catalog.md` 里那套「`shared` 主源码不 import Flink」的约束下的分层（约 200 行/版本）。
+表边按引擎累计，列级累计图仍按资产聚合。查看某次 Flink 写入使用运行详情，受当前资产与列可见性约束。跨版本恢复和历史 SQL 重解析不在本次验收范围。
 
 ---
 
@@ -1925,7 +1907,7 @@ Paimon 2.1.0 提供了原生 `paimon-spark-4.1_2.13`，4.1 模块已切过去、
 3. **不做血缘的定时重算**：边是「最近一次执行」的事实，重算没有输入（历史 SQL 已经丢了）。
 4. **不做跨集群血缘**：一个服务端实例的图只含上报到它的那些执行；多云 / 多集群要合并是另一个课题。
 5. **不做图上的手工增删边**：手工维护的血缘会与真实执行漂移，而没有人会维护它（§9.10）。
-6. **不做 Flink**：见 §10.3——不是永久不做，是这一期只把一个引擎做对。
+6. **Flink**：显式采集范围见 §10.3。
 
 ---
 
@@ -2019,7 +2001,7 @@ lakehouse:
    所以图上看得见底表、看不见 SQL 里写的视图名。控制台已在血缘页脚注说明。
 2. **运行历史页面**：端点与服务端能力都在（`GET /runs`、`GET /runs/{runId}`），
    控制台只是不给入口——手工上报更不该给。
-3. **Flink**：仍按 §10.3，模型不用改，只是不做。
+3. **Flink**：复用运行与快照模型，见 §10.3。
 
 ### 13.6 一个踩过的坑：`@Modifying(clearAutomatically = true)` 会吞掉同一个事务里的删表
 

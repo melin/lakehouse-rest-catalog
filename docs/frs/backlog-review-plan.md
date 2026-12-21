@@ -1,6 +1,6 @@
 # Lakehouse Catalog 待规划需求复核与开发验收计划
 
-基于 [dbd55cf](https://github.com/melin/lakehouse-rest-catalog/commit/dbd55cfe6b5f683c3b3daf5e62b0d863fc919d40) 复核 [FRS 台账](../../FRS.md) 的 31 项文档补录。以下是建议范围与预期结果。代码链接指向可复用入口或现有限制，设计链接说明目标。第一批 5 项已进入正式规格，见[复验说明](p2-preview-monitoring.md)。第二批 5 项已进入正式规格，见[第二批复验说明](p2-governance.md)。P3 第一批 8 项已进入正式规格，见[业务语义复验](p3-business.md)。P3 第二批 6 项见[治理复验](p3-governance.md)，第三批 1 项见[指标执行复验](p3-metric.md)。剩余 6 项见[第六批复核](#p4)，保留待规划和 0/0。
+基于 [dbd55cf](https://github.com/melin/lakehouse-rest-catalog/commit/dbd55cfe6b5f683c3b3daf5e62b0d863fc919d40) 复核 [FRS 台账](../../FRS.md) 的 31 项文档补录。以下是建议范围与预期结果。代码链接指向可复用入口或现有限制，设计链接说明目标。第一批 5 项已进入正式规格，见[复验说明](p2-preview-monitoring.md)。第二批 5 项已进入正式规格，见[第二批复验说明](p2-governance.md)。P3 第一批 8 项已进入正式规格，见[业务语义复验](p3-business.md)。P3 第二批 6 项见[治理复验](p3-governance.md)，第三批 1 项见[指标执行复验](p3-metric.md)。[第六批](#p4) 中 FRS-0119 已通过[双版本验收](p4-flink-lineage.md)，其余 5 项保留待规划和 0/0。
 
 优先补现有读写链路的正确性与可观测性，再用一个业务域验证语义能力。P2、P3、P4 仅表示本计划的建议顺序。三格式指 Paimon、Iceberg、Lance，按各自已有协议能力验证，单一格式通过不能外推。
 
@@ -249,11 +249,11 @@
 
 ## 第6批 · 按需扩展（P4）
 
-按 [b0e76ab](https://github.com/melin/lakehouse-rest-catalog/commit/b0e76ab34f986e745c501552bbc647b6a360ede2) 复核。172 项中已完成 159 项，另有 7 项等待外部环境。以下 6 项均有实现缺口，不能仅补验收报告。序号表示建议启动顺序，前提不足时继续下一项。试验通过只决定是否开发，正式验收仍按各 ID 的 OpenSpec 场景逐项记录。
+按 [b0e76ab](https://github.com/melin/lakehouse-rest-catalog/commit/b0e76ab34f986e745c501552bbc647b6a360ede2) 复核。172 项中已完成 159 项，另有 7 项等待外部环境。复核时以下 6 项均有实现缺口，不能仅补验收报告。序号表示建议启动顺序，前提不足时继续下一项。试验通过只决定是否开发，正式验收仍按各 ID 的 OpenSpec 场景逐项记录。
 
 | 顺序 | 需求 | 优先理由与首个交付物 | 继续开发的条件 |
 | ---: | --- | --- | --- |
-| 1 | [0119 Flink 血缘](#frs-0119) | 已有真实读写链路，先补齐跨引擎影响分析。交付一条可追溯到列的真实批作业。 | 从现有 Flink 测试开始，先验证能稳定解析资产身份。 |
+| 1 | [0119 Flink 血缘](#frs-0119) | 已有真实读写链路，先补齐跨引擎影响分析。交付一条可追溯到列的真实批作业。 | [已通过四组真实表验收](p4-flink-lineage.md)。 |
 | 2 | [0154 混合检索与交换](#frs-0154) | 已有受控检索，先量化业务问法漏召回。交付关键词基线和对照报告。 | 有召回收益才接向量服务。交换单独等待消费方样例。 |
 | 3 | [0060 通用表注册](#frs-0060) | 先解决外部文件的归属和授权。交付只读注册接口及格式能力清单。 | 确认首个外部数据集、允许根目录和授权主体。 |
 | 4 | [0061 引擎与控制台](#frs-0061) | 让已注册数据可查询。逐格式交付 Spark 读取和控制台入口。 | 对应格式通过 0060，且引擎能执行访问限制。 |
@@ -264,11 +264,7 @@
 
 **Flink 血缘采集** · [设计来源](../../docs/lineage-design.md) · [p1-warehouse-acceptance.md](../../docs/frs/p1-warehouse-acceptance.md)
 
-**现状。** [PaimonFlinkSqlTests.java](../../lakehouse-rest-flink/shared/src/test/java/io/github/melin/lakehouse/rest/flink/PaimonFlinkSqlTests.java)、[IcebergFlinkSqlTests.java](../../lakehouse-rest-flink/shared/src/test/java/io/github/melin/lakehouse/rest/flink/IcebergFlinkSqlTests.java) 可提供真实输入输出。现有 [LakehouseLineageListener.scala](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/lineage/LakehouseLineageListener.scala) 依赖 Spark 计划。Flink 侧需独立采集，复用 [LineageService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/LineageService.java) 的 runId 去重和冲突检查。
-
-**开发。** 先在 Flink 1.20.1 上从有界 INSERT SELECT 提取已解析的源表、目标表、投影顺序和别名，写入成功后上报单次运行快照，再适配 2.3.0。无法证明字段对应关系的表达式只记录可信表边和降级原因，资产身份不明时跳过并告警。单独开发流式恢复，以作业、目标和已提交检查点生成稳定运行标识，尝试号只作诊断。Lance、任意 UDF 内部依赖暂不承诺。
-
-**验收。** 两版本各跑 Paimon、Iceberg，保存 SQL、真实输出、上报事件和详情响应。逐列比对重排及别名，随后再写入并核对旧快照不变。验证失败写入无成功边、隐藏列和无权资产不可见、同 ID 同载荷去重、不同载荷返回 409。流式另测提交前失败与提交后丢响应，恢复后每次成功提交只计一次。
+**已完成。** 以 [OpenSpec](../../openspec/specs/lineage/spec.md#requirement-flink-血缘采集) 和[验收记录](p4-flink-lineage.md)为准。版本由最初计划的 1.20.1 调整为 1.20.5，与 2.3.0 分别验证 Paimon、Iceberg。使用显式 SQL 提交入口，流式按确认提交的边界上报。Lance、任意 UDF 内部依赖和全局自动监听未纳入。
 
 ### FRS-0154
 

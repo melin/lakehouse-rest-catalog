@@ -54,7 +54,7 @@ paimon-rest/
 │   └── lakehouse-rest-server/           可执行服务端：Management API + 控制台 API + 优化调度
 ├── lakehouse-rest-console/              Web 控制台（Vue 3 + Vite，产物构建进服务端，见第 9 节）
 ├── lakehouse-rest-spark/                Spark SQL 扩展：common / 3.5 / 4.1
-├── lakehouse-rest-flink/                Flink catalog 选项与端到端用例：1.20 / 2.3
+├── lakehouse-rest-flink/                Flink catalog 选项、血缘和端到端用例：1.20 / 2.3
 ├── lakehouse-rest-optimizer/            表存储优化任务（Spark，由服务端投到 k8s）
 ├── deploy/kubernetes/                   k8s 清单（单文件三文档，见其目录下的 README）
 ├── spec/  sql/  docs/  scripts/         OpenAPI 副本、DDL 生成物、设计文档（索引见 docs/README.md）、脚本
@@ -158,7 +158,7 @@ JAVA_HOME=/path/to/jdk-17 mvn -o -DskipTests install
 JAVA_HOME=/path/to/jdk-17 mvn -o -DskipTests -pl :lakehouse-rest-server -am clean package
 
 # 运行全部测试（服务端 473 + Spark 175，共 648 个用例；Spark 侧有 1 个示例用例
-# 在本地缺 spark.sql.extensions 时会失败，见第 7 节）。Flink 侧另有 12 个端到端用例，
+# 在本地缺 spark.sql.extensions 时会失败，见第 7 节）。Flink 侧另有 16 个端到端用例，
 # 没给 e2e 地址时整体跳过，用 scripts/e2e-flink-sql.sh 跑真实服务端
 JAVA_HOME=/path/to/jdk-17 mvn test
 
@@ -439,7 +439,7 @@ lakehouse-rest-flink/        一份源码、两个版本产物（Flink 1.20 与 
                                                           （不 import 任何 Flink 类型）
   shared/src/test/java/…/PaimonFlinkSqlTests.java          建主键表 / 读写 / 主键更新（配 sequence.field）
   shared/src/test/java/…/IcebergFlinkSqlTests.java         建表（format-version=2）/ 读写 / 二次写入
-  lakehouse-rest-flink-1.20/  Flink 1.20.1 + Paimon 2.1.0 + Iceberg 1.11.0
+  lakehouse-rest-flink-1.20/  Flink 1.20.5 + Paimon 2.1.0 + Iceberg 1.11.0
   lakehouse-rest-flink-2.3/   Flink 2.3.0 + Paimon 2.1.0（2.2 连接器）+ Iceberg 1.12.0
 ```
 

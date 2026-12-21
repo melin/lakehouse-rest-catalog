@@ -1,19 +1,18 @@
 # Flink 通过 REST Catalog 访问 Lakehouse
 
-Flink SQL 直接用 LakeHouse Catalog 的 REST 面读写 Paimon 与 Iceberg，不经过本项目
-自己的任何代码——引擎侧是 Paimon 的 Flink 连接器与 Iceberg 的 Flink bundle，
-服务端只按 REST 契约应答。这个模块存在的意义是：把「怎么连」「怎么验」固定下来，
-并让两个 Flink 版本各跑一遍同一份用例。
+Flink 通过 Paimon、Iceberg 原生连接器读写 REST Catalog。需要记录血缘时使用下文的显式提交接口。
 
 ## 1. 模块结构
 
 ```
 lakehouse-rest-flink/
 ├── shared/src/main/java/…/LakehouseRestFlinkCatalogs.java   两套 catalog 选项 + CREATE CATALOG 拼装
+├── shared/src/main/java/…/FlinkLineage.java                 显式提交与报告
+├── shared/src/test/java/…/FlinkLineageTests.java            批写入、流式恢复与权限
 ├── shared/src/test/java/…/FlinkE2eSupport.java               起 catalog、批模式 TableEnvironment、跑 SQL
 ├── shared/src/test/java/…/PaimonFlinkSqlTests.java           建表 / 读写 / 主键更新
 ├── shared/src/test/java/…/IcebergFlinkSqlTests.java          建表 / 读写 / 二次写入
-├── lakehouse-rest-flink-1.20/   Flink 1.20.1 + Paimon 2.1.0 + Iceberg 1.11.0
+├── lakehouse-rest-flink-1.20/   Flink 1.20.5 + Paimon 2.1.0 + Iceberg 1.11.0
 └── lakehouse-rest-flink-2.3/    Flink 2.3.0 + Paimon 2.1.0（2.2 连接器）+ Iceberg 1.12.0
 ```
 
@@ -22,8 +21,7 @@ lakehouse-rest-flink/
 而是 `NoSuchMethodError` 出现在 Catalog 初始化深处。所以沿用 Spark 模块的做法：
 源码只有一份（`shared/`），两个版本模块各自用自己的 Flink / 连接器编译与跑测试。
 
-**主源码不 import 任何 Flink 类型**：一旦引了，`shared/` 就必须选一个 Flink 版本编译，
-「一份源码」的意义就没了。`LakehouseRestFlinkCatalogs` 只产出 `Map` 与 SQL 字符串。
+目录选项工具仍只拼装 Map 与 SQL。血缘代码使用集群提供的 Table API 和 Runtime，按版本编译，不将引擎打进业务 jar。
 
 ## 2. 两套 catalog 选项
 
@@ -90,8 +88,8 @@ mvn -o -pl :lakehouse-rest-flink-1.20 test \
 
 | 组合 | 建表 | 写入 / 读回 | 主键更新 | 服务端元数据 |
 | --- | --- | --- | --- | --- |
-| Flink 1.20.1 + Paimon 2.1.0 | ✅ | ✅ | ✅ | `primaryKeys` 落库 |
-| Flink 1.20.1 + Iceberg 1.11.0 | ✅ | ✅ | —（Iceberg 无 upsert） | `metadata-location` / `format-version=2` |
+| Flink 1.20.5 + Paimon 2.1.0 | ✅ | ✅ | ✅ | `primaryKeys` 落库 |
+| Flink 1.20.5 + Iceberg 1.11.0 | ✅ | ✅ | —（Iceberg 无 upsert） | `metadata-location` / `format-version=2` |
 | Flink 2.3.0 + Paimon（2.2 连接器） | ✅ | ✅ | ✅ | `primaryKeys` 落库 |
 | Flink 2.3.0 + Iceberg 1.12.0 | ✅ | ✅ | — | `metadata-location` / `format-version=2` |
 
@@ -126,9 +124,7 @@ mvn -o -pl :lakehouse-rest-flink-1.20 test \
 - **Flink 2.3 没有 Paimon 连接器。** Maven Central 上只到 `paimon-flink-2.2`。
   2.2 的连接器实测在 2.3.0 上可用（Paimon 只用 Table/Catalog 工厂的稳定面），
   但这是**实测结论不是保证**：Paimon 发布 2.3 构件后应换回官方版本。
-- **1.20 钉 1.20.1 而不是 1.20.5。** Paimon 2.1.0 的连接器仍是按 1.20.1 编译的
-  （pom 里 `flink-streaming-java` / `flink-table-common` 都是 1.20.1、provided）。
-  1.20.x 内部兼容，但既然连接器就是用它编的，测试也钉同一个值，省掉一类排查。
+- **1.20 模块使用 1.20.5。** Paimon 2.1.0 连接器基于 1.20.1 编译，补丁版本兼容性由真实表回归覆盖。
 - **Iceberg 版本要按 Flink 版本选。** `iceberg-flink-runtime-2.3` 从 1.12.0 才存在，
   1.20 侧则跟服务端对齐用 1.11.0。
 
@@ -145,3 +141,22 @@ mvn -o -pl :lakehouse-rest-flink-1.20 test \
 Flink 侧不做管理语句扩展是有意的：Flink 的 SQL 解析入口（`SqlParser`）与 Spark 的
 `ParserInterface` 不是一回事，复制一套只会多一处需要跟着服务端词表改的地方；
 需要管理动作时用控制台或管理 API。
+
+<a id="flink-lineage"></a>
+
+## 7. 采集 INSERT SELECT 血缘
+
+选用对应引擎版本的模块。目录注册名须和 REST warehouse 前缀一致，使用三段式持久表名。以下代码在提交端运行，managementBase 为以 /api/management/v1 结尾的 URI，token 从运行环境获取。
+
+```java
+var execution = FlinkLineage.submit(batchEnv,
+        "INSERT INTO lake.dw.dest SELECT b AS renamed, a FROM lake.dw.src");
+var report = execution.awaitBatch();
+report.send(managementBase, token);
+```
+
+写入已经成功后，保留 report 的 runId 和 body 用于失败重试。网络超时只重发报告，409 先排查内容冲突。服务端按当前调用方重新授权。采集器不持久化重试队列，不拦截直接调用 executeSql 的作业。
+
+流式作业通过同一 submit 启动，启用检查点。使用 stopWithSavepoint(directory) 生成 Stopped，保存 savepoint() 供恢复，发送 report()。连续运行时，在外部确认 sink 提交成功的回调中调用 committed(稳定作业标识 + 检查点标识)，再发送返回的报告。每个边界只选一种标识，恢复重放必须复用原键。普通周期性检查点没有自动上报钩子。
+
+当前仅接受单条全列写入，排除临时表、静态分区、显式目标列子集和 Statement Set。直接投影按位置映射，复杂投影只保留表关系。详见[验收矩阵](frs/p4-flink-lineage.md)。
