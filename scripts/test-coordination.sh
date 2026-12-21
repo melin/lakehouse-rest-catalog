@@ -32,17 +32,23 @@ FRS_MYSQL_PORT=$(docker port "$mysql_id" 3306/tcp | cut -d: -f2)
 FRS_POSTGRES_PORT=$(docker port "$pg_id" 5432/tcp | cut -d: -f2)
 export FRS_MYSQL_PORT FRS_POSTGRES_PORT
 started=$(date +%s)
+suite=CoordinationLiveTests
+expected=3
+if [[ "${1:-}" == business ]]; then
+  suite=BusinessMigrationLiveTests
+  expected=2
+fi
 mvn -o -pl :lakehouse-rest-server -am test -Dfrontend.skip=true -Dsurefire.failIfNoSpecifiedTests=false \
-  -Dfrs.coordination=true -Dtest=CoordinationLiveTests
+  -Dfrs.coordination=true -Dfrs.business=true -Dtest="$suite"
 
-python3 - "$started" <<'CHECK'
+python3 - "$started" "$suite" "$expected" <<'CHECK'
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
 
-report = Path("lakehouse-rest-spring-parent/lakehouse-rest-server/target/surefire-reports/TEST-io.github.melin.lakehouse.rest.CoordinationLiveTests.xml")
+report = Path(f"lakehouse-rest-spring-parent/lakehouse-rest-server/target/surefire-reports/TEST-io.github.melin.lakehouse.rest.{sys.argv[2]}.xml")
 suite = ET.parse(report).getroot()
-if (report.stat().st_mtime < int(sys.argv[1]) or int(suite.get("tests")) != 3
+if (report.stat().st_mtime < int(sys.argv[1]) or int(suite.get("tests")) != int(sys.argv[3])
         or any(int(suite.get(key)) for key in ("skipped", "failures", "errors"))):
-    sys.exit("Expected three successful coordination tests from this run")
+    sys.exit("Expected all selected live tests to pass from this run")
 CHECK
