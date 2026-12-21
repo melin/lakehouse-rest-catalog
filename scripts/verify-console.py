@@ -366,6 +366,7 @@ EXTENSION_ENDPOINTS = {
     ("POST", "/api/management/v1/business-domains/{id}/answers/{request}"): "回传引用",
     ("POST", "/api/management/v1/business-domains/analytics/health"): "健康度统计",
     ("GET", "/api/management/v1/business-domains/{id}/sources/{source}/status"): "来源运维",
+    ("POST", "/api/management/v1/business-domains/{id}/metrics/{key}/versions/{number}/execute"): "执行受治理的业务指标",
     ("GET", "/api/management/v1/business-domains"): "业务域列表",
     ("POST", "/api/management/v1/business-domains"): "创建业务域",
     ("GET", "/api/management/v1/business-domains/{id}"): "业务定义、历史和评审",

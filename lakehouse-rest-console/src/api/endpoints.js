@@ -347,6 +347,7 @@ export const ENDPOINTS = {
   ontologyAnswer: { method: 'POST', path: '/api/management/v1/business-domains/{id}/answers/{request}' },
   ontologyHealth: { method: 'POST', path: '/api/management/v1/business-domains/analytics/health' },
   ontologyStatus: { method: 'GET', path: '/api/management/v1/business-domains/{id}/sources/{source}/status' },
+  businessMetric: { method: 'POST', path: '/api/management/v1/business-domains/{id}/metrics/{key}/versions/{number}/execute' },
   businessDomains: { method: 'GET', path: '/api/management/v1/business-domains' },
   businessCreate: { method: 'POST', path: '/api/management/v1/business-domains' },
   businessBoard: { method: 'GET', path: '/api/management/v1/business-domains/{id}' },

@@ -54,6 +54,16 @@ class BusinessMetricTests {
     @Autowired DataPolicyService policies;
     @Autowired DataPolicyRepository policyRows;
     @Autowired MockMvc mvc;
+    @org.springframework.boot.test.web.server.LocalServerPort int port;
+
+    private void console(String expected) throws Exception {
+        if (!"true".equals(System.getenv("METRIC_BROWSER"))) return;
+        var script = Path.of("..","..","scripts","test-business-metric.cjs").toAbsolutePath().normalize();
+        var process = new ProcessBuilder("node",script.toString(),String.valueOf(port),expected)
+                .redirectErrorStream(true).start();
+        process.getInputStream().transferTo(System.out);
+        assertEquals(0,process.waitFor());
+    }
     @Autowired PermissionManagementService permissions;
     @Autowired TablePreviewService reader;
     @Autowired QualityRuleController rules;
@@ -229,6 +239,7 @@ class BusinessMetricTests {
         assertEquals(200,response.getStatus(),response.getContentAsString());
         assertEquals(1,Json.readTree(response.getContentAsString()).path("value").asInt(),response.getContentAsString());
         RequestContext.setPrincipal("alice");
+        console("1");
         // 模拟更新的策略语法已经落库，当前执行器不能求值，禁止降级成无过滤或零值。
         var policy = policyRows.findAll().stream().filter(p -> "customers".equals(p.getTableName())).findFirst().orElseThrow();
         policy.setRowFilterJson("{\"op\":\"unsupported_policy\"}");
@@ -238,6 +249,7 @@ class BusinessMetricTests {
         assertEquals("POLICY_OR_ENGINE_UNAVAILABLE",blocked.reason());
         assertEquals("支付客户数",blocked.definition().name());
         assertFalse(Json.readTree(Json.write(blocked)).has("value"));
+        console("blocked");
         RequestContext.setPrincipal("alice");
         permissions.revoke("ice",new PermissionAssignment(ordersSelect,"SELECT","A",null,null));
         RequestContext.setPrincipal("A");

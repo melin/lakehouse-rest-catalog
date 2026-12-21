@@ -53,6 +53,8 @@
         <el-table-column label="状态"><template #default="{row}">{{ states[row.version.state] }}</template></el-table-column>
         <el-table-column label="操作" fixed="right" min-width="210">
           <template #default="{row}">
+            <el-button v-if="!history && row.valid && row.version.definition.aggregate==='PAID_CUSTOMERS'"
+              link type="primary" :loading="executing" @click="executeMetric(row.version)">计算上月</el-button>
             <el-button link v-if="can('CONTRIBUTE')" @click="edit(row.version)">修订</el-button>
             <el-button link v-if="can('CONTRIBUTE') && row.version.state==='DRAFT'" @click="act('SUBMIT',row.version)">送审</el-button>
             <el-button link v-if="can('CONTRIBUTE') && row.version.state==='PUBLISHED'" @click="act('ROLLBACK',row.version)">回滚为草稿</el-button>
@@ -64,6 +66,20 @@
         </el-table-column>
       </el-table>
     </template>
+    <el-dialog destroy-on-close :model-value="!!metric" title="上月支付客户数" width="min(680px,95vw)" @close="metric=null">
+      <template v-if="metric">
+        <p>{{ metric.definition.name }} · v{{ metric.metric.number }} · {{ metric.zone }}</p>
+        <p>{{ shanghai(metric.start) }} 至 {{ shanghai(metric.end) }}（不含结束日）</p>
+        <p v-if="metric.reason">{{ reasons[metric.reason] || '当前无法计算' }}，仅展示定义。</p>
+        <el-statistic v-else-if="metric.value != null" title="当前权限内的去重客户数" :value="metric.value" />
+        <p>支付成功，排除测试客户和空键，不追溯退款。{{ metric.definition.description }}</p>
+        <article v-for="input in metric.inputs" :key="input.tableId">
+          <b>{{ input.format }}</b> 快照 {{ input.snapshot }}<br />
+          巡检 {{ input.profile }}<br />策略摘要 {{ input.policy }}
+        </article>
+        <small>执行编号 {{ metric.executionId }}</small>
+      </template>
+    </el-dialog>
     <el-drawer destroy-on-close :model-value="!!lineageRef" size="75%" :title="'物理血缘 · ' + lineageRef" @close="lineageRef=''">
       <LineagePanel v-if="lineageRef" :key="lineageRef" :table-ref="lineageRef" />
     </el-drawer>
@@ -93,6 +109,7 @@
         <el-form-item v-for="(values,k) in options" :key="k" :label="labels[k]">
           <el-select v-model="form[k]" clearable><el-option v-for="v in values" :key="v" :value="v"/></el-select>
         </el-form-item>
+        <p v-if="form.aggregate==='PAID_CUSTOMERS'">绑定 Iceberg 订单客户键和支付时间。依赖依次为订单到客户的多对一关系、支付状态、测试标志。按上海时区统计上月 SUCCESS 订单的非测试客户。</p>
         <el-form-item v-for="k in ['start','end']" :key="k" :label="labels[k]">
           <el-date-picker v-model="form[k]" type="datetime" value-format="x" clearable/>
         </el-form-item>
@@ -115,7 +132,7 @@ const form=ref({}), keyName=ref(''), editing=ref(false), assets=ref([]), prefix=
 const kinds={TERM:'术语',ENTITY:'实体',DIMENSION:'维度',METRIC:'指标',RELATION:'关系'}
 const states={DRAFT:'草稿',REVIEW:'待审',RETURNED:'已退回',PUBLISHED:'已发布'}
 const labels={name:'名称',aliases:'别名',description:'描述',rule:'业务规则',evidence:'依据',grain:'粒度',aggregate:'聚合',dependencies:'依赖',filter:'过滤',cardinality:'基数',start:'生效时间',end:'截止时间',binding:'绑定',timeField:'时间字段',kind:'类型'}
-const options=computed(()=>({filter:['IS_NULL','IS_NOT_NULL'],...(form.value.kind==='METRIC'?{aggregate:['COUNT','SUM','AVG','MIN','MAX']}:{}),...(form.value.kind==='RELATION'?{cardinality:['ONE_TO_ONE','MANY_TO_ONE']}:{})}))
+const options=computed(()=>({filter:['IS_NULL','IS_NOT_NULL'],...(form.value.kind==='METRIC'?{aggregate:['COUNT','SUM','AVG','MIN','MAX','PAID_CUSTOMERS']}:{}),...(form.value.kind==='RELATION'?{cardinality:['ONE_TO_ONE','MANY_TO_ONE']}:{})}))
 const fields=computed(()=>assets.value.find(a=>a.tableId===form.value.binding?.tableId)?.fields || {})
 const items=computed(()=>board.value?.items || [])
 const counts = computed(() => summarize(items.value))
@@ -123,8 +140,26 @@ const rows = computed(() => selectItems(items.value, pending.value, broken.value
 const can=right=>board.value?.domain.rights.includes(right)
 const fail=e=>{if(e!=='cancel' && e!=='close') ElMessage.error(describeError(e))}
 const prompt=async label=>(await ElMessageBox.prompt(label,'业务语义')).value?.trim()
+const metric=ref(null), executing=ref(false)
+const reasons={
+  UNSUPPORTED_PLAN:'指标依赖不符合已批准模板',
+  DUPLICATE_CUSTOMER:'客户主键重复',
+  QUALITY_UNAVAILABLE:'当前快照缺少有效的全量巡检通过记录',
+  POLICY_OR_ENGINE_UNAVAILABLE:'当前策略或读取预算不允许完整计算'
+}
+const shanghai=value=>new Date(value).toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai'})
+async function executeMetric(version){
+  const seq=sequence
+  executing.value=true
+  metric.value=null
+  try{
+    const result=await post('businessMetric',{params:{id:id.value,key:version.key,number:version.number},body:{}})
+    if(seq===sequence)metric.value=result
+  }catch(e){fail(e)}finally{executing.value=false}
+}
 let sequence=0
 async function load(){
+  metric.value=null
   const seq=++sequence
   lineageRef.value=''
   board.value=null
