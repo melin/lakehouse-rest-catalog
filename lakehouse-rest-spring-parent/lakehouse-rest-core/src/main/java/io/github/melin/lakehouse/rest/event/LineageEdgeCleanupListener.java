@@ -41,6 +41,12 @@ public class LineageEdgeCleanupListener implements CatalogEventListener {
 
     @Override
     public void onEvent(CatalogEvent event) {
+        // 图边按名称聚合。原名再次可用前清掉旧引用，历史运行保留上报时的身份。
+        if (event.type() == CatalogEventType.TABLE_RENAMED && CatalogEvent.TARGET_TABLE.equals(event.targetType())) {
+            var from = event.tableName(true);
+            if (from != null) lineageService.dropEdges(from.catalog() + "." + from.database() + "." + from.table());
+            return;
+        }
         if (event.type() != CatalogEventType.TABLE_DROPPED
                 && event.type() != CatalogEventType.TABLE_UNREGISTERED) {
             return;

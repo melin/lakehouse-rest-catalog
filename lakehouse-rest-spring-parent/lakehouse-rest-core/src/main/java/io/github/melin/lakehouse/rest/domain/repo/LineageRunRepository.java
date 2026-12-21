@@ -38,6 +38,7 @@ public interface LineageRunRepository extends JpaRepository<LineageRunEntity, Lo
         Long getStartedAt();
         Long getFinishedAt();
         String getTargetRefs();
+        String getAssetIds();
         boolean isColumnsTruncated();
     }
 

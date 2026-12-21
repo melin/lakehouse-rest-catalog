@@ -122,6 +122,7 @@ public class LineageService {
     private final CatalogRepository catalogRepository;
     private final DatabaseRepository databaseRepository;
     private final TableRepository tableRepository;
+    private final GovernanceSchemaService schemas;
     private final AuthorizationService authorizationService;
     // 策略服务也依赖目录事件发布器，后者在启动时装配血缘清理监听器。
     private final ObjectProvider<DataPolicyService> dataPolicyService;
@@ -378,13 +379,25 @@ public class LineageService {
         }
         run.setColumnsTruncated(truncatedColumns > 0);
         run.setColumnSnapshotJson(Json.write(snapshot));
+        var assets = new GovernanceAssetIndex(schemas);
+        if (report.sources() != null) report.sources().forEach(source -> assets.id(source.table()));
+        for (var target : snapshot) {
+            assets.id(target.table());
+            if (target.columns() == null) continue;
+            for (var column : target.columns()) {
+                if (column.targetColumn() != null) assets.field(target.table(), column.targetColumn());
+                column.sources().forEach(source -> assets.field(source.table(), source.column()));
+            }
+        }
+        run.setAssetIds(Json.write(new Identities(assets.ids())));
+        run.setColumnIdentities(Json.write(new Identities(assets.fields())));
         runRepository.save(run);
 
         for (TargetReport target : snapshot) {
             storeTableEdges(report, target, engine, writeMode, finishedAt);
             List<ColumnReport> columns = target.columns();
             if (columns != null) {
-                storeColumnEdges(report, target, columns, finishedAt);
+                storeColumnEdges(report, target, columns, finishedAt, assets);
             }
         }
         return truncatedColumns;
@@ -433,7 +446,7 @@ public class LineageService {
     }
 
     private void storeColumnEdges(RunReport report, TargetReport target, List<ColumnReport> columns,
-                                  long finishedAt) {
+                                  long finishedAt, GovernanceAssetIndex assets) {
         String targetRef = target.table();
         String targetHash = Digests.sha256Hex(targetRef);
 
@@ -470,7 +483,7 @@ public class LineageService {
                 // 常量列 / 静态分区列：没有源，但这一列确实被写了（§4.5）。
                 // 用空 source 占一行，"没有源" 因此在数据里是显式的，不是查不到。
                 upsertColumnEdge(existing, "", "", targetRef, targetHash, targetColumn,
-                        kind, expression, report.runId(), finishedAt);
+                        kind, expression, report.runId(), finishedAt, assets);
                 continue;
             }
             Set<String> seen = new HashSet<>();
@@ -485,7 +498,7 @@ public class LineageService {
                     continue;
                 }
                 upsertColumnEdge(existing, sourceRef, sourceColumn, targetRef, targetHash, targetColumn,
-                        kind, expression, report.runId(), finishedAt);
+                        kind, expression, report.runId(), finishedAt, assets);
             }
         }
     }
@@ -504,7 +517,7 @@ public class LineageService {
     private void upsertColumnEdge(Map<String, Map<String, LineageColumnEdgeEntity>> existing,
                                   String sourceRef, String sourceColumn, String targetRef,
                                   String targetHash, String targetColumn, String kind,
-                                  String expression, String runId, long finishedAt) {
+                                  String expression, String runId, long finishedAt, GovernanceAssetIndex assets) {
         String sourceHash = Digests.sha256Hex(sourceRef);
         Map<String, LineageColumnEdgeEntity> byKey =
                 existing.computeIfAbsent(sourceRef, ref -> new HashMap<>());
@@ -525,6 +538,7 @@ public class LineageService {
         edge.setExpression(expression);
         edge.setLastRunId(runId);
         edge.setLastSeen(finishedAt);
+        edge.setFieldDigest(assets.digest(edge));
         columnEdgeRepository.save(edge);
     }
 
@@ -705,12 +719,27 @@ public class LineageService {
     }
 
     // 判权结果仅在单次请求内共享，下一次查询立即反映授权变化。
+    private record Identities(Map<String, String> values) {
+        static Identities parse(String raw) {
+            return raw == null ? new Identities(Map.of()) : Json.read(raw, Identities.class);
+        }
+    }
+
     private final class Visibility {
+        private final GovernanceAssetIndex assets = new GovernanceAssetIndex(schemas);
+        private Map<String, String> captured = Map.of();
+
+        void bind(String raw) {
+            captured = Identities.parse(raw).values();
+        }
+
         private final boolean unrestricted = !authorizationService.enabled()
                 || authorizationService.isServiceAdmin(RequestContext.principal());
         private final Map<String, Boolean> cache = new HashMap<>();
 
         boolean allows(String ref) {
+            String expected = captured.get(ref);
+            if (expected != null && !expected.equals(assets.id(ref))) return false;
             if (unrestricted) {
                 return true;
             }
@@ -1103,6 +1132,9 @@ public class LineageService {
                 || (!edge.getSourceRef().isEmpty() && !visibility.allows(edge.getSourceRef()))) {
             return false;
         }
+        if (edge.getFieldDigest() != null && !edge.getFieldDigest().equals(visibility.assets.digest(edge))) {
+            return false;
+        }
         return !concealed.computeIfAbsent(edge.getTargetRef(), this::hiddenLineageColumns)
                         .contains(edge.getTargetColumn())
                 && !concealed.computeIfAbsent(edge.getSourceRef(), this::hiddenLineageColumns)
@@ -1174,6 +1206,7 @@ public class LineageService {
             List<HistoryRow> rows = runRepository.findBy(window,
                     query -> query.as(HistoryRow.class).limit(chunk).all());
             for (HistoryRow row : rows) {
+                visibility.bind(row.getAssetIds());
                 if (splitTargetRefs(row.getTargetRefs()).stream().anyMatch(visibility::allows)) {
                     page.add(row);
                 }
@@ -1192,6 +1225,7 @@ public class LineageService {
         }
         List<RunSummary> summaries = new ArrayList<>(page.size());
         for (HistoryRow run : page) {
+            visibility.bind(run.getAssetIds());
             summaries.add(new RunSummary(run.getRunId(), run.getEngine(), run.getEngineVersion(),
                     run.getStatementType(), run.getWriteMode(), run.getMode(), run.getPrincipal(),
                     nullToZero(run.getStartedAt()), nullToZero(run.getFinishedAt()),
@@ -1217,6 +1251,12 @@ public class LineageService {
         Map<String, Set<String>> concealed = new HashMap<>();
         boolean showAuditText = canReadLineageAuditText();
         Visibility visibility = new Visibility();
+        visibility.bind(run.getAssetIds());
+        var fields = Identities.parse(run.getColumnIdentities()).values();
+        java.util.function.BiPredicate<String, String> current = (ref, name) -> {
+            var expected = fields.get(columnKey(ref, name));
+            return expected == null || expected.equals(visibility.assets.field(ref, name));
+        };
         if (splitTargetRefs(run.getTargetRefs()).stream().noneMatch(visibility::allows)) {
             throw ApiException.managementNotExist(
                     io.github.melin.lakehouse.rest.support.ResourceType.LINEAGE_RUN, runId);
@@ -1241,11 +1281,13 @@ public class LineageService {
                 Set<String> hiddenTarget = concealed.computeIfAbsent(target.table(), this::hiddenLineageColumns);
                 List<ColumnReport> columns = new ArrayList<>();
                 for (ColumnReport column : target.columns()) {
-                    if (hiddenTarget.contains(column.targetColumn())) {
+                    if (hiddenTarget.contains(column.targetColumn())
+                            || !current.test(target.table(), column.targetColumn())) {
                         continue;
                     }
                     List<ColumnSource> sources = column.sources().stream()
                             .filter(source -> visibility.allows(source.table()))
+                            .filter(source -> current.test(source.table(), source.column()))
                             .filter(source -> !concealed.computeIfAbsent(source.table(), this::hiddenLineageColumns)
                                     .contains(source.column()))
                             .toList();

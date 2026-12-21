@@ -28,7 +28,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.JsonNode;
 
-@SpringBootTest(properties = {"lakehouse.rest.policy.enabled=true",
+@SpringBootTest(properties = {"lakehouse.rest.policy.enabled=true", "lakehouse.rest.lineage.enabled=true",
         "spring.datasource.url=jdbc:h2:mem:multi-governance;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE"})
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
@@ -164,9 +164,22 @@ class MultiFormatGovernanceTests {
 
     @Autowired io.github.melin.lakehouse.rest.service.GovernanceSchemaService schemas;
 
+    private String capture(String ref, String run) throws Exception {
+        var base = M + "/lineage/runs";
+        call(200, post(base), """
+                {"runs":[{"runId":"%s","engine":"SPARK","engineVersion":"3.5.9","statementType":"INSERT","writeMode":"APPEND",
+                 "mode":"BATCH","sqlHash":"test","targets":[{"table":"%s","columns":[
+                 {"targetColumn":"email","kind":"DIRECT","sources":[]}]}],"sources":[]}]}
+                """.formatted(run, ref));
+        var url = base + "/" + run;
+        assertEquals(1, call(200, get(url), null).at("/targets/0/columns").size());
+        return url;
+    }
+
     private void verifyMoved(String catalog) throws Exception {
         BusinessSemanticTests.verify(semantics, catalog, "dst.moved");
         call(200, get(POLICY + catalog + "/dst/moved"), null);
+        capture(catalog + ".dst.moved", "before-rebuild-" + catalog);
         assertEquals(1, history(catalog).size());
         var page = call(200, get(M + "/column-tags?catalog=" + catalog), null);
         assertEquals(1, page.path("coverage").path("classifiedColumns").asInt());
@@ -185,6 +198,9 @@ class MultiFormatGovernanceTests {
     private void verifyReplacement(String catalog, String oldId) throws Exception {
         BusinessSemanticTests.verify(semantics, catalog, null);
         assertNotEquals(oldId, tableId(catalog));
+        call(404, get(M + "/lineage/runs/before-rebuild-" + catalog), null);
+        assertEquals(0, call(200, get(M + "/lineage/runs?ref=" + catalog + ".dst.moved"), null)
+                .get("runs").size());
         assertEquals(0, history(catalog).size());
         call(204, get(POLICY + catalog + "/dst/moved"), null);
         assertEquals(0, call(200, get(M + "/column-tags?catalog=" + catalog), null).get("items").size());
@@ -246,6 +262,7 @@ class MultiFormatGovernanceTests {
         Files.write(versions.resolve("2.manifest"), LanceManifestFixture.manifest(2, null,
                 List.of(id, LanceManifestFixture.leaf("email", 2, 0, "string")), 0, 0));
         verifyPublication(catalog);
+        var run = capture(catalog + ".src.orders", "field-reuse");
         Files.write(versions.resolve("3.manifest"), LanceManifestFixture.manifest(3, null, List.of(id), 0, 0));
         call(400, put(policy), MASK.replace("{\"masks\"", "{\"baseVersion\":1,\"masks\""));
         assertEquals(1, call(200, get(policy), null).get("masks").size());
@@ -260,10 +277,14 @@ class MultiFormatGovernanceTests {
                 List.of(id, LanceManifestFixture.leaf("email", 3, 0, "string")), 0, 0));
         assertThrows(ApiException.class, () -> service.resolve(catalog, List.of("src.orders")));
         call(200, put(policy), MASK.replace("{\"masks\"", "{\"baseVersion\":1,\"masks\""));
+        assertEquals(0, call(200, get(run), null).at("/targets/0/columns").size());
+        assertEquals(0, call(200, get(M + "/lineage/columns?ref=gov-lance.src.orders"), null)
+                .get("columns").size());
         // 恢复原字段身份后再核验表改名，不能靠同名替代旧字段。
         Files.write(versions.resolve("5.manifest"), LanceManifestFixture.manifest(5, null,
                 List.of(id, LanceManifestFixture.leaf("email", 2, 0, "string")), 0, 0));
         call(200, put(policy), MASK.replace("{\"masks\"", "{\"baseVersion\":2,\"masks\""));
+        assertEquals(1, call(200, get(run), null).at("/targets/0/columns").size());
         String original = tableId(catalog);
         String rename = "{\"new_name\":\"dst$moved\"}";
         call(403, post(table + "/rename?vend_credentials=true"), rename);
