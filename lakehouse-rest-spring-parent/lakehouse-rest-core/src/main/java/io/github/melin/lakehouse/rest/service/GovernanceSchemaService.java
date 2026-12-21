@@ -96,7 +96,16 @@ public class GovernanceSchemaService {
 
     public interface Reader {
         String format();
+        Long latestVersion(CatalogEntity catalog, TableEntity table);
         List<SchemaView.Column> columns(CatalogEntity catalog, TableEntity table);
+    }
+
+    /** 目录内提交读取同一行上的快照号，外部提交委托协议适配器定位。 */
+    public Long latestVersion(CatalogEntity catalog, TableEntity table) {
+        if (!"LANCE".equals(catalog.getCatalogFormat())) return table.getLatestSnapshotId();
+        return readers.stream().filter(reader -> reader.format().equals(catalog.getCatalogFormat()))
+                .findFirst().orElseThrow(() -> ApiException.badRequest("Missing Lance reader"))
+                .latestVersion(catalog, table);
     }
 
     private record Document(List<SchemaView.Column> fields) {}

@@ -214,17 +214,7 @@ public class SensitivityScanDispatcher {
         }
     }
 
-    /**
-     * 问执行侧跑到哪了，并在终态或超时时收尾。
-     *
-     * <p><b>只处理 {@code execution=SPARK} 的行。</b>{@code RUNNING} 这个状态 A 路线也用——
-     * 同步扫描期间它就是 RUNNING，而它没有 Job 坐标。不跳过的话，每一拍都会对每一条正在跑的
-     * A 路线扫描调用一次 {@code state(null, null)}，得到 UNKNOWN，然后白白等超时。
-     *
-     * <p><b>「少上报了几张表」不在这里补。</b>设计稿要求作业对每张表都回一条（包括失败），
-     * 服务端不替它补：补的话就得知道「这一轮到底该有几张表」，而表清单在一次扫描期间可能变，
-     * 算出来的差额会把「有人建了张新表」记成「作业漏扫」。
-     */
+    /** 作业完成后还须核对冻结清单与成功回执数量。 */
     public void pollRunning() {
         for (SensitivityScanEntity scan : scanRepository.findTop50ByStatusOrderByCreatedAtAsc(RUNNING)) {
             if (!ScanExecution.SPARK.name().equals(scan.getExecution())) {
@@ -282,6 +272,14 @@ public class SensitivityScanDispatcher {
     }
 
     private void finish(SensitivityScanEntity scan, JobState state, String error, long now) {
+        // 轮询作业期间最后一张表可能刚刚提交，不能使用轮询前读取的计数。
+        if (state == JobState.SUCCEEDED) {
+            scan = scanRepository.findById(scan.getId()).orElse(scan);
+        }
+        if (state == JobState.SUCCEEDED && !SensitivityScanService.complete(scan)) {
+            state = JobState.FAILED;
+            error = "Incomplete Spark scan reports";
+        }
         String finalStatus = state == JobState.SUCCEEDED
                 ? ScanStatus.SUCCEEDED.name() : ScanStatus.FAILED.name();
         int updated = scanRepository.finishStatus(scan.getId(), finalStatus, error,

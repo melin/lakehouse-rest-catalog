@@ -112,7 +112,12 @@ public final class SensitivityDtos {
                               String mode,
                               String execution,
                               Integer sampleSize,
-                              String triggerType) {
+                              String triggerType,
+                              List<String> columns) {
+        public ScanRequest(String catalog, String scope, String database, String table, String mode,
+                           String execution, Integer sampleSize, String triggerType) {
+            this(catalog, scope, database, table, mode, execution, sampleSize, triggerType, null);
+        }
     }
 
     /**

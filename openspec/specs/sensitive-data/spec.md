@@ -145,7 +145,25 @@
 - **WHEN** 使用带类型的列标签和已有血缘边传播
 - **THEN** 仅允许仍匹配源标签及两端字段身份的边传播。
 
+### Requirement: Spark 远程敏感数据扫描
+
+系统 SHALL 在 SPARK 扫描申请时持久化表清单、字段身份、检测规则和采样版本。仅 TABLE 范围的 SAMPLED 扫描可指定非空且不重复的顶层列。未指定列时使用申请时的列清单。
+
+#### Scenario: 三格式指定列固定版本采样
+
+- **WHEN** Paimon、Iceberg 或 Lance 表在申请后继续写入
+- **THEN** 执行器按申请时的快照或版本投影并限量采样，仅回传打码样本。缺失版本或字段身份失效时不得改读最新数据。
+
+#### Scenario: 限定回报范围并恢复未完成扫描
+
+- **WHEN** 执行器重启、重复回报或越界回报
+- **THEN** 同一运行保留分页顺序并跳过已有回执的表。拒绝范围外的表、列、版本和未打码样本，存在失败或缺少回报时不能结算成功。
+
 ## 依据
+
+- [实表验收与升级要求](../../../docs/frs/spark-remote-scan.md)
+- [双版本执行脚本](../../../scripts/e2e-spark-sensitivity.sh)
+
 
 - [第五批扫描、预览与控制台验收](../../../docs/frs/p1-scan-console-acceptance.md#frs-0031)
 - [技术文档](../../../docs/sensitive-data-design.md)

@@ -95,7 +95,7 @@ class SensitivityPushScanTests {
     private static final String DB = "push_db";
 
     /** 桩提交器交回来的回调令牌：端点拿它算哈希，测试拿它当请求头。 */
-    private static final String CALLBACK_TOKEN = "callback-token-for-tests";
+    static final String CALLBACK_TOKEN = "callback-token-for-tests";
 
     private static final String TOKEN_HEADER = "X-Sensitivity-Scan-Token";
 
@@ -115,6 +115,8 @@ class SensitivityPushScanTests {
     private CatalogRepository catalogRepository;
     @Autowired
     private SensitivityScanDispatcher dispatcher;
+    @Autowired
+    private ScanJobSubmitter submitter;
     @Autowired
     private JdbcTemplate jdbc;
 
@@ -156,6 +158,16 @@ class SensitivityPushScanTests {
     @Order(1)
     void pushedScanIsPendingThenSubmitted() throws Exception {
         createTable("push_a", "id:BIGINT NOT NULL", "id_card:VARCHAR(18)");
+        for (String names : List.of("[]", "[\"id\",\"id\"]", "[\"unknown\"]")) {
+            json(400, "POST", M + "/sensitivity-scans", """
+                    {"catalog":"paimon","scope":"TABLE","database":"push_db","table":"push_a",
+                     "mode":"SAMPLED","execution":"SPARK","columns":%s}
+                    """.formatted(names));
+        }
+        var source = tableRepository.findAllByCatalogIdOrderByDatabaseIdAscNameAsc(catalogId()).stream()
+                .filter(t -> "push_a".equals(t.getName())).findFirst().orElseThrow();
+        source.setLatestSnapshotId(7L);
+        tableRepository.save(source);
         givenDispatchableCluster(1);
 
         JsonNode accepted = json(202, "POST", M + "/sensitivity-scans", """
@@ -231,14 +243,18 @@ class SensitivityPushScanTests {
     void itemReportsAccumulateCountsAndAreIdempotentPerFinding() throws Exception {
         String scanId = onlyPushedScan();
         String body = """
-                {"database": "push_db", "table": "push_a", "status": "SCANNED", "columnsScanned": 2,
+                {"database": "push_db", "table": "push_a", "status": "SCANNED", "columnsScanned": 2, "version": 7,
                  "findings": [{"column": "id_card", "typeCode": "CN_ID_CARD", "confidence": 0.92,
                                "state": "AUTO_APPLIED", "scores": {"name": 0.35, "value": 0.40},
-                               "maskedSamples": ["1101**********1234"], "samplingMode": "HEAD"},
+                               "maskedSamples": ["110***********1234"], "samplingMode": "HEAD"},
                               {"column":"id","typeCode":"PERSON_NAME","confidence":0.99,"state":"AUTO_APPLIED"},
                               {"column":"id","typeCode":"CN_MOBILE","confidence":0.20,"state":"AUTO_APPLIED"}]}
                 """;
 
+        for (String invalid : java.util.List.of(body.replace("110***********1234", "110101200001011234"),
+                body.replace("id_card", "other"), body.replace("name", "unknown"), body.replace("\"version\": 7", "\"version\": 8"))) {
+            jsonWithToken(400, "POST", M + "/sensitivity-scans/" + scanId + "/items", invalid, CALLBACK_TOKEN);
+        }
         jsonWithToken(204, "POST", M + "/sensitivity-scans/" + scanId + "/items", body, CALLBACK_TOKEN);
         JsonNode first = json(200, "GET", M + "/sensitivity-scans/" + scanId, null);
         assertEquals(1, first.get("tablesScanned").asInt());
@@ -265,25 +281,10 @@ class SensitivityPushScanTests {
         String failure = """
                 {"database":"push_db","table":"push_b","status":"FAILED","columnsScanned":0,"findings":[]}
                 """;
-        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
-        try {
-            var start = new java.util.concurrent.CyclicBarrier(2);
-            java.util.concurrent.Callable<Void> retry = () -> {
-                start.await(5, java.util.concurrent.TimeUnit.SECONDS);
-                jsonWithToken(204, "POST", M + "/sensitivity-scans/" + scanId + "/items", failure, CALLBACK_TOKEN);
-                return null;
-            };
-            var firstAttempt = pool.submit(retry);
-            var replay = pool.submit(retry);
-            firstAttempt.get(15, java.util.concurrent.TimeUnit.SECONDS);
-            replay.get(15, java.util.concurrent.TimeUnit.SECONDS);
-        } finally {
-            pool.shutdownNow();
-        }
-        JsonNode after = json(200, "GET", M + "/sensitivity-scans/" + scanId, null);
-        assertEquals(1, after.get("tablesScanned").asInt());
-        assertEquals(1, after.get("tablesFailed").asInt());
-        assertEquals(3, after.get("findingsCreated").asInt());
+        jsonWithToken(400, "POST", M + "/sensitivity-scans/" + scanId + "/items", failure, CALLBACK_TOKEN);
+        var resumed = jsonWithToken(200, "GET", M + "/sensitivity-scans/" + scanId + "/submission",
+                null, CALLBACK_TOKEN);
+        assertTrue(resumed.get("tables").get(0).get("completed").asBoolean());
 
         // 自动应用会落**两行**：列级一条（id_card）+ 表级一条（tagKey=sensitivity.level，
         // column 是空串）。表级标签是设计里的既定形状（§4.3），因此这里按 tableLevel 分开数，
@@ -390,6 +391,68 @@ class SensitivityPushScanTests {
         JsonNode queued = json(200, "GET", M + "/sensitivity-scans/" + queuedScanOf("push_b"), null);
         assertEquals("RUNNING", queued.get("status").asString(),
                 "取消之后额度要能释放：否则每取消一次就永久少一格并发");
+    }
+
+    @Test
+    @Order(7)
+    void concurrentFailureReplaysCountOnce() throws Exception {
+        String scanId = onlyPushedScan();
+        String failure = """
+                {"database":"push_db","table":"push_b","status":"FAILED","columnsScanned":0,"findings":[]}
+                """;
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var start = new java.util.concurrent.CyclicBarrier(2);
+            java.util.concurrent.Callable<Void> retry = () -> {
+                start.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                jsonWithToken(204, "POST", M + "/sensitivity-scans/" + scanId + "/items", failure, CALLBACK_TOKEN);
+                return null;
+            };
+            var firstAttempt = pool.submit(retry);
+            var replay = pool.submit(retry);
+            firstAttempt.get(15, java.util.concurrent.TimeUnit.SECONDS);
+            replay.get(15, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        JsonNode after = json(200, "GET", M + "/sensitivity-scans/" + scanId, null);
+        assertEquals(0, after.get("tablesScanned").asInt());
+        assertEquals(1, after.get("tablesFailed").asInt());
+        assertEquals(0, after.get("findingsCreated").asInt());
+        when(submitter.state(any(), any(), any())).thenReturn(JobState.SUCCEEDED);
+        dispatcher.pollRunning();
+        assertEquals("FAILED", json(200, "GET", M + "/sensitivity-scans/" + scanId, null)
+                .get("status").asString());
+        when(submitter.state(any(), any(), any())).thenReturn(JobState.RUNNING);
+    }
+
+    @Test
+    @Order(8)
+    void resumeKeepsOriginalPagesAndRejectsMissingReports() throws Exception {
+        var accepted = json(202, "POST", M + "/sensitivity-scans", """
+                {"catalog":"paimon","scope":"DATABASE","database":"push_db",
+                 "mode":"SAMPLED","execution":"SPARK"}
+                """);
+        String id = accepted.get("scanId").asString();
+        dispatcher.submitPending();
+        String url = M + "/sensitivity-scans/" + id;
+        var page = jsonWithToken(200, "GET", url + "/submission?limit=1", null, CALLBACK_TOKEN);
+        assertTrue(page.get("hasMore").asBoolean());
+        assertEquals("push_a", page.get("tables").get(0).get("table").asString());
+        jsonWithToken(204, "POST", url + "/items", """
+                {"database":"push_db","table":"push_a","status":"SCANNED","columnsScanned":2,
+                 "version":7,"findings":[]}
+                """, CALLBACK_TOKEN);
+        createTable("push_0", "id:BIGINT NOT NULL");
+        var restart = jsonWithToken(200, "GET", url + "/submission?limit=1", null, CALLBACK_TOKEN);
+        assertEquals(page.get("totalTables"), restart.get("totalTables"));
+        assertTrue(restart.get("tables").get(0).get("completed").asBoolean());
+        var next = jsonWithToken(200, "GET", url + "/submission?limit=1&offset=1", null, CALLBACK_TOKEN);
+        assertEquals("push_b", next.get("tables").get(0).get("table").asString());
+        assertFalse(next.get("tables").get(0).get("completed").asBoolean());
+        when(submitter.state(any(), any(), any())).thenReturn(JobState.SUCCEEDED);
+        dispatcher.pollRunning();
+        assertEquals("FAILED", json(200, "GET", url, null).get("status").asString());
     }
 
     // ------------------------------------------------------------------ 造数据

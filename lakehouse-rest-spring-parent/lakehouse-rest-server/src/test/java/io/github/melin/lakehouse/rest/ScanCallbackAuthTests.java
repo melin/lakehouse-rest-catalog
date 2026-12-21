@@ -70,6 +70,7 @@ import tools.jackson.databind.json.JsonMapper;
         // 只有这一条与本类要验的东西有关：整体鉴权开着
         "lakehouse.rest.auth.enabled=true",
         "lakehouse.rest.auth.tokens[0]=root",
+        "lakehouse.rest.sensitivity.scan.allow-metadata-on-spark=true",
         "lakehouse.rest.sensitivity.seed-builtin-types=true",
         // 状态机由用例手工推进，不让后台节拍把在跑的扫描收尾掉
         "lakehouse.rest.optimization.scheduler-enabled=false"})
@@ -134,7 +135,7 @@ class ScanCallbackAuthTests {
 
         JsonNode accepted = read(202, HttpMethod.POST, M + "/sensitivity-scans", """
                 {"catalog": "paimon", "scope": "TABLE", "database": "callback_auth_db",
-                 "table": "auth_a", "mode": "SAMPLED", "execution": "SPARK"}
+                 "table": "auth_a", "mode": "METADATA_ONLY", "execution": "SPARK"}
                 """, null, BEARER);
         String scanId = accepted.get("scanId").asString();
         dispatcher.submitPending();

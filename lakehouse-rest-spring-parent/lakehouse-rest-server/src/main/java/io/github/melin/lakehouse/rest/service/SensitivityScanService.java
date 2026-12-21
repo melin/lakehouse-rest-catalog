@@ -265,6 +265,11 @@ public class SensitivityScanService {
                 SensitivityCatalogSettings.read(catalog.getProperties()));
         // A 路线的并发闸门守的是「这台服务进程同时读几份明文」；B 路线不读明文、不占进程内
         // 名额，它的并发由执行集群那把 maxConcurrentJobs 管（§5.6.6 末段）。
+        if (request.columns() != null && (!pushed || scope != ScanScope.TABLE || mode != ScanMode.SAMPLED
+                || request.columns().isEmpty() || request.columns().stream().anyMatch(c -> trimToNull(c) == null)
+                || new HashSet<>(request.columns()).size() != request.columns().size())) {
+            throw ApiException.badRequest("columns requires distinct columns and TABLE SAMPLED SPARK");
+        }
         if (!pushed) {
             requireSlot(catalogName, limit);
         }
@@ -280,6 +285,9 @@ public class SensitivityScanService {
             // 落**生效值**：请求没传 execution 时原值是 null，而「三个月后回看这次扫描跑在哪」
             // 必须能答上来（§4.2）
             scan.setExecution(execution.name());
+            if (pushed) {
+                scan.setPlanJson(Json.write(freeze(catalog, tables, mode, request.columns())));
+            }
             scan.setTriggerType(trigger.name());
             if (scheduleName != null) {
                 // 与 trigger 一致性由调用方保证（只有节拍会传它），这里不做「自动改成 SCHEDULE」：
@@ -366,42 +374,107 @@ public class SensitivityScanService {
         }
     }
 
-    /**
-     * {@code GET /sensitivity-scans/{id}/submission}：作业拉取执行清单（分页）。
-     *
-     * <p><b>为什么分页。</b>一次 catalog 级扫描可能是几百张表 × 每张几十列，一整份响应
-     * 在几千列的 catalog 上会到几十 MB；作业侧也只需要「当前这一页」——它逐表跑，
-     * 跑完一页再拉下一页，内存里永远只有一页的列清单。
-     *
-     * <p>{@code hasMore} 由服务端算而不是让作业拿 {@code total} 自己比：表清单在一次扫描
-     * 期间可能变（有人建了张新表），作业按「还有没有下一页」推进比按「拿到 total 条为止」
-     * 更不容易漏扫或空转。
-     */
+    record Target(ScanTableSpec spec, String binding) {}
+    record Plan(String format, List<ScanType> types, List<Target> tables) {}
+
+    // 分页、重启和回调均使用申请时的同一份清单。无版本的空表不能回退到首次写入后的数据。
+    private Plan freeze(CatalogEntity catalog, List<ResolvedTable> tables, ScanMode mode, List<String> names) {
+        String format = catalog.getCatalogFormat();
+        List<Target> targets = new ArrayList<>();
+        for (var table : tables) {
+            var entity = table.entity();
+            Long version = mode == ScanMode.SAMPLED ? schemas.latestVersion(catalog, entity) : null;
+            var columns = schemas.scanColumns(entity);
+            if (names != null) {
+                columns = columns.stream().filter(c -> names.contains(c.name())).toList();
+                if (columns.size() != names.size()) throw ApiException.badRequest("Unknown scan column");
+            }
+            var binding = schemas.snapshot(entity).bind(columns.stream().map(ScanColumn::name).toList(), null);
+            if (mode == ScanMode.SAMPLED && "LANCE".equals(format)
+                    && !java.util.Objects.equals(version, schemas.latestVersion(catalog, entity))) {
+                throw ApiException.conflict("Lance version changed while building scan plan");
+            }
+            targets.add(new Target(new ScanTableSpec(table.database(), table.table(), columns, version, false), binding));
+        }
+        return new Plan(format, scanTypes(), targets);
+    }
+
+    private static Plan plan(SensitivityScanEntity scan) {
+        if (scan.getPlanJson() == null) throw ApiException.conflict("Legacy scan requires resubmission");
+        return Json.read(scan.getPlanJson(), Plan.class);
+    }
+
+    static boolean complete(SensitivityScanEntity scan) {
+        return scan.getPlanJson() != null && scan.getTablesFailed() == 0
+                && scan.getTablesScanned() == plan(scan).tables().size();
+    }
+
+    private void verifyTarget(SensitivityScanEntity scan, Target target) {
+        var spec = target.spec();
+        var table = schemas.table(scan.getCatalogName(), spec.database(), spec.table());
+        schemas.snapshot(table).verify(target.binding());
+    }
+
+    private static String receiptKey(String scanId, String database, String table) {
+        return Digests.sha256Hex(Json.write(List.of(scanId, database, table)));
+    }
+
     public ScanJobSpec submission(String scanId, Integer offset, Integer limit) {
         SensitivityScanEntity scan = require(scanId);
         if (!ScanExecution.SPARK.name().equals(scan.getExecution())) {
-            throw ApiException.badRequest("scan " + scanId + " is execution=" + scan.getExecution()
-                    + "; the submission listing only exists for execution=SPARK");
+            throw ApiException.badRequest("submission requires SPARK");
         }
-        CatalogEntity catalog = settingsService.requireCatalog(scan.getCatalogName());
-        Map<String, String> databaseNames = databaseNames(catalog.getId());
-        List<ResolvedTable> tables = resolveTables(catalog.getId(), parseScope(scan.getScope()),
-                scan.getDatabaseName(), scan.getTableName(), databaseNames);
-
+        if (!ScanStatus.RUNNING.name().equals(scan.getStatus())) throw ApiException.conflict("Scan is not running");
+        Plan plan = plan(scan);
+        var tables = plan.tables();
         int total = tables.size();
         int from = offset == null || offset < 0 ? 0 : Math.min(offset, total);
         int size = limit == null || limit <= 0
                 ? SUBMISSION_PAGE_DEFAULT : Math.min(limit, SUBMISSION_PAGE_MAX);
         int to = Math.min(from + size, total);
         List<ScanTableSpec> page = new ArrayList<>(Math.max(0, to - from));
-        for (ResolvedTable table : tables.subList(from, to)) {
-            page.add(new ScanTableSpec(table.database(), table.table(), scanColumns(table)));
+        for (Target target : tables.subList(from, to)) {
+            var spec = target.spec();
+            boolean done = receipts.existsById(receiptKey(scanId, spec.database(), spec.table()));
+            if (!done) verifyTarget(scan, target);
+            page.add(new ScanTableSpec(spec.database(), spec.table(), spec.columns(), spec.version(), done));
         }
-        // catalog_format 一并下发：作业没有别的途径知道该用哪种 catalog 实现建会话，
-        // 而猜错的症状不是报错，是「每张表都说不存在」——见 ScanJobSpec#format
-        return new ScanJobSpec(scan.getId(), scan.getCatalogName(), catalog.getCatalogFormat(),
-                scan.getMode(), scan.getSampleSize(),
-                from, size, total, to < total, scanTypes(), page);
+        return new ScanJobSpec(scan.getId(), scan.getCatalogName(), plan.format(),
+                scan.getMode(), scan.getSampleSize(), from, size, total, to < total, plan.types(), page);
+    }
+
+    private static boolean validScore(Double value) {
+        return value != null && value >= 0 && value <= 1;
+    }
+
+    private void validateItem(SensitivityScanEntity scan, String database, String table, ScanItemReport report,
+                              List<ScanFinding> findings, boolean failed) {
+        var plan = plan(scan);
+        var target = plan.tables().stream().filter(t -> database.equals(t.spec().database())
+                && table.equals(t.spec().table())).findFirst()
+                .orElseThrow(() -> ApiException.badRequest("Table outside scan plan"));
+        var spec = target.spec();
+        boolean sampled = ScanMode.SAMPLED.name().equals(scan.getMode());
+        if (!java.util.Objects.equals(spec.version(), report.version())
+                || (failed && (!findings.isEmpty() || report.columnsScanned() != 0))
+                || (!failed && (report.columnsScanned() != spec.columns().size()
+                    || sampled && (spec.version() == null || spec.version() <= 0)))) {
+            throw ApiException.badRequest("Unexpected scan version or coverage");
+        }
+        if (!failed) verifyTarget(scan, target);
+        for (var finding : findings) {
+            var samples = finding.maskedSamples();
+            if (!validScore(finding.confidence()) || (finding.scores() != null
+                    && finding.scores().entrySet().stream().anyMatch(e ->
+                        SensitivityEnums.DetectorKind.parse(e.getKey().toUpperCase(java.util.Locale.ROOT)).isEmpty()
+                        || !validScore(e.getValue())))
+                    || spec.columns().stream().noneMatch(c -> c.name().equals(finding.column()))
+                    || plan.types().stream().noneMatch(t -> t.typeCode().equals(finding.typeCode()))
+                    || (samples != null && !samples.isEmpty() && (!sampled || !"HEAD".equals(finding.samplingMode())
+                        || !samples.equals(io.github.melin.lakehouse.rest.scan.SensitivityMasking.maskSamples(samples))))) {
+                throw ApiException.badRequest("Unexpected scan finding or invalid masked samples");
+            }
+        }
     }
 
     /**
@@ -439,14 +512,14 @@ public class SensitivityScanService {
                 || findings.stream().anyMatch(java.util.Objects::isNull)) {
             throw ApiException.badRequest("Invalid scan item report");
         }
-        String keyHash = Digests.sha256Hex(Json.write(List.of(scanId, database, table)));
+        String keyHash = receiptKey(scanId, database, table);
         // JSON 对象键的排列不属于协议内容；列表顺序保留，避免重复列的生效顺序改变。
         List<ScanFinding> normalized = findings.stream().map(f -> new ScanFinding(
                 f.column(), f.typeCode(), f.confidence(), f.state(),
                 f.scores() == null ? null : new java.util.TreeMap<>(f.scores()),
                 f.maskedSamples(), f.samplingMode())).toList();
         String digest = Digests.sha256Hex(Json.write(new ScanItemReport(database, table, status,
-                report.columnsScanned(), report.errorMessage(), normalized)));
+                report.columnsScanned(), report.errorMessage(), normalized, report.version())));
         var previous = receipts.findById(keyHash);
         if (previous.isPresent()) {
             if (!previous.get().getDigest().equals(digest)) {
@@ -457,6 +530,7 @@ public class SensitivityScanService {
         if (!ScanStatus.RUNNING.name().equals(scan.getStatus())) {
             throw ApiException.conflict("Scan is not running");
         }
+        validateItem(scan, database, table, report, findings, failed);
         receipts.save(new ScanReceiptEntity(keyHash, scanId, digest));
 
         long now = clock.millis();
@@ -510,8 +584,8 @@ public class SensitivityScanService {
             RequestContext.clear();
         }
         if (failed) {
-            log.info("sensitivity scan {} reported table {}.{}.{} as failed: {}", scanId,
-                    catalogName, database, table, report.errorMessage());
+            log.info("sensitivity scan {} reported table {}.{}.{} as failed", scanId,
+                    catalogName, database, table);
         }
     }
 
@@ -558,20 +632,15 @@ public class SensitivityScanService {
         return toDto(require(scanId));
     }
 
-    /**
-     * B 路线收尾时的血缘传播。
-     *
-     * <p>与 A 路线同一个动作、同一个理由（传播不改计数、不该让已成功的扫描变失败），
-     * 只是入口不同：A 路线在 {@code start} 里手上有 {@code tables}，B 路线收尾发生在
-     * {@code SensitivityScanDispatcher} 里，那时只有库里的那一行。因此这里按范围重新
-     * resolve 一次——只查 {@code lakehouse_database} / {@code lakehouse_table}，
-     * 不读任何存储。
-     */
+    /** 只传播申请时已纳入且字段身份仍有效的表，避免包含后建的同名资产。 */
     public void propagateAfterPush(SensitivityScanEntity scan) {
         try {
-            CatalogEntity catalog = settingsService.requireCatalog(scan.getCatalogName());
-            List<ResolvedTable> tables = resolveTables(catalog.getId(), parseScope(scan.getScope()),
-                    scan.getDatabaseName(), scan.getTableName(), databaseNames(catalog.getId()));
+            List<ResolvedTable> tables = new ArrayList<>();
+            for (Target target : plan(scan).tables()) {
+                verifyTarget(scan, target);
+                var spec = target.spec();
+                tables.add(new ResolvedTable(spec.database(), spec.table(), null));
+            }
             propagate(scan, tables);
         } catch (RuntimeException exception) {
             log.warn("pushed scan {} finished but propagation failed: {}",
