@@ -2,7 +2,7 @@
 
 [需求台账](../../FRS.md) · [正式规格](../../openspec/specs) · [接入指南](../integration/README.md) · [验收记录](acceptance.md)
 
-按 [39ce955](https://github.com/melin/lakehouse-rest-catalog/commit/39ce9550cd2e78121cbc8622106f9accc399f620) 的实现、测试断言和已有验收记录复核，补入[原生 Lance 本地实表验收](lance-preview.md)及[三格式字段身份复验](schema-governance.md)。未访问云资源。已补入 [Spark 远程扫描验收](spark-remote-scan.md)。183 项中 171 项已完成，7 项待验收，1 项待规划，4 项已取消。正式场景通过 312/319。下表按用户操作拆分，编号链接直达验收记录或规划决策。
+按 [39ce955](https://github.com/melin/lakehouse-rest-catalog/commit/39ce9550cd2e78121cbc8622106f9accc399f620) 的实现、测试断言和已有验收记录复核，补入[原生 Lance 本地实表验收](lance-preview.md)及[三格式字段身份复验](schema-governance.md)。未访问云资源。已补入 [Spark 远程扫描验收](spark-remote-scan.md)。183 项中 171 项已完成，7 项待验收，1 项待规划，4 项已取消。正式场景通过 315/322。下表按用户操作拆分，编号链接直达验收记录或规划决策。
 
 **选型结论**　三个格式都已有 Spark 实表读写、受管 Spark 策略、批量质量、运行血缘和资产检索。本地服务端预览覆盖三格式。需要 Flink 血缘时选 Paimon 或 Iceberg。需要 Lance 数据集时使用原生 Namespace，客户端负责数据文件和清单。Paimon 内的 `lance-table` 不计作原生 Lance 验收。
 
@@ -123,13 +123,14 @@ Flink 需通过 `FlinkLineage` 提交并确认成功或流式提交。Spark 视�
 
 ## 维护、运行与交付
 
-[维护验收](p1-maintenance-acceptance.md)实测本地文件合并或分片合并均为 4 → 1。Paimon、Iceberg 各清理一个孤儿文件。Lance 保留旧版本。三者都缺少已到期历史数据实际删除的证明。
+[维护验收](p1-maintenance-acceptance.md)实测本地文件合并或分片合并均为 4 → 1。Paimon、Iceberg 各清理一个孤儿文件。[第三批复验](maintenance-cleanup.md)覆盖两版 Spark，逐个检查旧文件删除、有效文件保留、并发追加、重复清理和回报重试。
 
 | 能力 | Paimon | Iceberg | Lance | FRS |
 | --- | --- | --- | --- | --- |
 | 执行集群配置、并发与参数 | 共享 | 共享 | 共享 | [0024](acceptance.md#frs-0024) [0025](acceptance.md#frs-0025) [0131](acceptance.md#frs-0131) |
 | 外部集群探活、优化任务执行 | 待验收 | 待验收 | 待验收 | [0130](acceptance.md#frs-0130) [0134](acceptance.md#frs-0134) |
 | 策略继承、批次重试、终态保护与调度 | 共享 | 共享 | 共享 | [0032](acceptance.md#frs-0032) [0033](acceptance.md#frs-0033) [0034](acceptance.md#frs-0034) [0133](acceptance.md#frs-0133) |
+| 历史数据清理及并发写入 | 到期快照实测 | 到期快照实测 | 到期版本实测 | [0034](acceptance.md#frs-0034) [0132](acceptance.md#frs-0132) [0135](acceptance.md#frs-0135) |
 | 维护动作 | 合并、快照过期、孤儿清理 | 重写、快照过期、孤儿清理 | OPTIMIZE、VACUUM，无单独孤儿清理 | [0132](acceptance.md#frs-0132) [0135](acceptance.md#frs-0135) |
 | 租约、接管、外部副作用去重 | 共享 | 共享 | 共享 | [0136](acceptance.md#frs-0136) [0137](acceptance.md#frs-0137) [0138](acceptance.md#frs-0138) |
 | 事件、审计、增量分页、指标与告警 | 共享 | 共享 | 共享 | [0139](acceptance.md#frs-0139) [0140](acceptance.md#frs-0140) [0141](acceptance.md#frs-0141) [0142](acceptance.md#frs-0142) [0143](acceptance.md#frs-0143) |
@@ -148,5 +149,5 @@ Flink 需通过 `FlinkLineage` 提交并确认成功或流式提交。Spark 视�
 
 1. **P0 先核对访问边界。** 有隔离云资源后，对三格式用同一主体执行取票、加策略、再次取票、旧票直读和过期重试。按后端记录拒绝原因与到期时间。对独立存储身份另做负例。交付环境五项沿用原验收条件。
 2. **P1 核对远端读路径。** 本地预览和进程内采样已通过。对象存储接入前先验证服务端凭据范围与到期行为，另行验收集群调度与云端取数。
-3. **P1 补充跨格式回归。** 字段绑定与同名复用已复验，后续补并发结构变更及存量血缘身份核对。对维护构造真正到期与仍被引用的文件。对搜索记录大目录下的耗时、内存及 Lance 清单读取次数。
+3. **P1 补充跨格式回归。** 字段绑定与同名复用已复验，后续补并发结构变更及存量血缘身份核对。维护后续可补分支与标签引用保护、对象存储删除异常。对搜索记录大目录下的耗时、内存及 Lance 清单读取次数。
 4. **按实际客户端需求启动。** Lance 批量建版本保留 FRS-0059。Flink 接入 Lance、自动续票、指标扫描分别以连接器能力和真实业务用例评估，暂不承诺交付。

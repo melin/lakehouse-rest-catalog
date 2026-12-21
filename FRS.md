@@ -45,7 +45,7 @@
 | FRS-0031 | sensitive-data | [多格式元数据扫描和标签迁移](openspec/specs/sensitive-data/spec.md#requirement-多格式元数据扫描和标签迁移) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0031) |
 | FRS-0032 | table-optimization | [策略解析](openspec/specs/table-optimization/spec.md#requirement-策略解析) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0032) |
 | FRS-0033 | table-optimization | [批次重试](openspec/specs/table-optimization/spec.md#requirement-批次重试) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0033) |
-| FRS-0034 | table-optimization | [终态保护](openspec/specs/table-optimization/spec.md#requirement-终态保护) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0034) |
+| FRS-0034 | table-optimization | [终态保护](openspec/specs/table-optimization/spec.md#requirement-终态保护) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0034) |
 | FRS-0035 | catalog-admin | [目录生命周期](openspec/specs/catalog-admin/spec.md#requirement-目录生命周期) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0035) |
 | FRS-0036 | catalog-admin | [目录属性与默认值](openspec/specs/catalog-admin/spec.md#requirement-目录属性与默认值) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0036) |
 | FRS-0037 | catalog-admin | [主体管理与密钥轮换](openspec/specs/catalog-admin/spec.md#requirement-主体管理与密钥轮换) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0037) |
@@ -140,10 +140,10 @@
 | FRS-0129 | data-quality | [质量告警](openspec/specs/data-quality/spec.md#requirement-质量告警) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0129) |
 | FRS-0130 | execution-cluster | [集群类型与探活](openspec/specs/execution-cluster/spec.md#requirement-集群类型与探活) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0130) |
 | FRS-0131 | execution-cluster | [扫描策略与参数控制](openspec/specs/execution-cluster/spec.md#requirement-扫描策略与参数控制) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0131) |
-| FRS-0132 | table-optimization | [维护动作与格式适配](openspec/specs/table-optimization/spec.md#requirement-维护动作与格式适配) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0132) |
+| FRS-0132 | table-optimization | [维护动作与格式适配](openspec/specs/table-optimization/spec.md#requirement-维护动作与格式适配) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0132) |
 | FRS-0133 | table-optimization | [手动与定时批次](openspec/specs/table-optimization/spec.md#requirement-手动与定时批次) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0133) |
 | FRS-0134 | table-optimization | [优化任务执行](openspec/specs/table-optimization/spec.md#requirement-优化任务执行) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0134) |
-| FRS-0135 | table-optimization | [Lance 维护](openspec/specs/table-optimization/spec.md#requirement-lance-维护) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0135) |
+| FRS-0135 | table-optimization | [Lance 维护](openspec/specs/table-optimization/spec.md#requirement-lance-维护) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0135) |
 | FRS-0136 | coordination | [多实例调度](openspec/specs/coordination/spec.md#requirement-多实例调度) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0136) |
 | FRS-0137 | coordination | [租约与失效接管](openspec/specs/coordination/spec.md#requirement-租约与失效接管) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0137) |
 | FRS-0138 | coordination | [外部副作用幂等](openspec/specs/coordination/spec.md#requirement-外部副作用幂等) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0138) |
