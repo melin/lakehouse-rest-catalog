@@ -4,6 +4,8 @@ import static io.github.melin.lakehouse.rest.service.BusinessSemanticService.che
 import static io.github.melin.lakehouse.rest.service.BusinessSemanticService.user;
 
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
+import io.github.melin.lakehouse.rest.domain.entity.ColumnTagEntity;
+import org.springframework.data.domain.PageRequest;
 import io.github.melin.lakehouse.rest.domain.entity.TableEntity;
 import io.github.melin.lakehouse.rest.domain.repo.CatalogRepository;
 import io.github.melin.lakehouse.rest.domain.repo.ColumnTagRepository;
@@ -61,6 +63,9 @@ public class AssetSearchService {
             .thenComparing(r -> Objects.toString(r.hit().column(), ""))
             .thenComparing(r -> Objects.toString(r.hit().domain(), ""))
             .thenComparing(r -> Objects.toString(r.hit().key(), ""));
+
+    private static final int BATCH = 512;
+    private record Key(String database, String table) {}
 
     /** 堆顶为当前窗口最差结果。总数独立累加，超大偏移不会预分配数组或整数溢出。 */
     private static final class Window {
@@ -131,53 +136,82 @@ public class AssetSearchService {
 
     private void collect(Query q, CatalogEntity catalog, KeywordRank rank, Window matches) {
         String prefix = catalog.getPrefix();
+        boolean showTags = q.accepts(Kind.TAG)
+                && authorization.allows(prefix, ResourceType.CATALOG, List.of(), null, Access.DESCRIBE);
+        if (!showTags && q.kind() == Kind.TAG) return;
+        var selector = authorization.tableSelector(prefix);
+        var scope = showTags || q.accepts(Kind.COLUMN) ? policies.searchPolicies(prefix) : null;
+        var byTable = new HashMap<Key, List<ColumnTagEntity>>();
+        if (showTags || scope != null && scope.needsTags()) {
+            for (var tag : tags.findByCatalogName(prefix)) {
+                if (!tag.isEnabled()) continue;
+                var key = new Key(tag.getDatabaseName(), tag.getTableName());
+                byTable.computeIfAbsent(key, k -> new ArrayList<>()).add(tag);
+            }
+        }
+        if (q.kind() == Kind.TAG && byTable.isEmpty()) return;
         var namespaces = new HashMap<String, String>();
         for (var db : databases.findAllByCatalogIdOrderByNameAsc(catalog.getId())) {
             namespaces.put(db.getId(), db.getName());
         }
-        boolean showTags = q.accepts(Kind.TAG)
-                && authorization.allows(prefix, ResourceType.CATALOG, List.of(), null, Access.DESCRIBE);
-        if (!showTags && q.kind() == Kind.TAG) return;
-        for (var table : tables.findAllByCatalogIdOrderByDatabaseIdAscNameAsc(catalog.getId())) {
-            String db = namespaces.get(table.getDatabaseId());
-            if (db == null || !q.matches(q.owner(), table.getOwner())
-                    || !authorization.allows(prefix, ResourceType.TABLE, List.of(db.split("\\.")),
-                            table.getName(), Access.SELECT)) continue;
-            var asset = new Asset(catalog, db, table);
-            if (q.accepts(Kind.TABLE)) {
-                asset.add(matches, rank, Kind.TABLE, table.getName(), null, BusinessSemanticService.commentOf(table));
-            }
-            if (!showTags && !q.accepts(Kind.COLUMN)) continue;
-            var visible = new HashSet<String>();
-            try {
-                var policy = policies.previewPolicyOf(prefix, db, table.getName());
-                for (var col : schemas.scanColumns(table)) {
-                    if (policy != null && (policy.hiddenColumns().contains(col.name())
-                            || policy.masks().containsKey(col.name()))) continue;
-                    visible.add(col.name());
-                    if (q.accepts(Kind.COLUMN)) {
-                        asset.add(matches, rank, Kind.COLUMN, col.name(), col.name(), col.comment());
-                    }
+        var page = PageRequest.of(0, BATCH);
+        String after = "";
+        while (true) {
+            var rows = tables.searchRows(catalog.getId(), after, page);
+            for (var row : rows) {
+                String db = namespaces.get(row.databaseId());
+                if (db == null || !q.matches(q.owner(), row.owner()) || !selector.test(db, row.name())) continue;
+                var asset = new Asset(catalog, db, row.table());
+                if (q.accepts(Kind.TABLE)) {
+                    asset.add(matches, rank, Kind.TABLE, row.name(), null, BusinessSemanticService.commentOf(asset.table()));
                 }
-            } catch (ApiException | LanceException unavailable) {
-                // 无法解析列或策略时，不回退到原始 schema 或未校验的标签。
-                continue;
+                if (scope == null) continue;
+                var labels = byTable.getOrDefault(new Key(db, row.name()), List.of());
+                if (q.kind() == Kind.TAG && labels.isEmpty()) continue;
+                columns(q, rank, matches, asset, scope, labels, showTags);
             }
-            if (!showTags) continue;
-            for (var tag : tags.findByCatalogNameAndDatabaseNameAndTableName(prefix, db, table.getName())) {
-                String column = tag.getColumnName();
-                if (!tag.isEnabled() || !ColumnRefs.isTableLevel(column) && !visible.contains(column)) continue;
-                if (!ColumnRefs.hash(prefix, db, table.getName(), column).equals(tag.getColumnRefHash())) continue;
-                asset.add(matches, rank, Kind.TAG, tag.getTagKey(), column, tag.getTagValue());
+            if (rows.size() < BATCH) break;
+            after = rows.get(rows.size() - 1).id();
+        }
+    }
+
+    private void columns(Query q, KeywordRank rank, Window matches, Asset asset, DataPolicyService.SearchPolicies scope,
+                         List<ColumnTagEntity> labels, boolean showTags) {
+        var table = asset.table();
+        var visible = new HashSet<String>();
+        try {
+            var schema = schemas.searchSchema(table);
+            var policy = scope.preview(asset.database(), table, schema, TagMaskExpander.loaded(labels, schema));
+            for (var col : schema.columns()) {
+                if (policy != null && (policy.hiddenColumns().contains(col.name())
+                        || policy.masks().containsKey(col.name()))) continue;
+                if (showTags && !labels.isEmpty()) visible.add(col.name());
+                if (q.accepts(Kind.COLUMN)) {
+                    asset.add(matches, rank, Kind.COLUMN, col.name(), col.name(), col.comment());
+                }
             }
+        } catch (ApiException | LanceException unavailable) {
+            // 无法解析列或策略时，不回退到原始 schema 或未校验的标签。
+            return;
+        }
+        if (!showTags) return;
+        for (var tag : labels) {
+            String column = tag.getColumnName();
+            if (!ColumnRefs.isTableLevel(column) && !visible.contains(column)) continue;
+            if (!ColumnRefs.hash(asset.catalog().getPrefix(), asset.database(), table.getName(), column)
+                    .equals(tag.getColumnRefHash())) continue;
+            asset.add(matches, rank, Kind.TAG, tag.getTagKey(), column, tag.getTagValue());
         }
     }
 
     private record Asset(CatalogEntity catalog, String database, TableEntity table) {
         void add(Window matches, KeywordRank rank, Kind kind, String name, String column, String text) {
-            String path = catalog.getPrefix() + "." + database + "." + table.getName();
-            if (!ColumnRefs.isTableLevel(column)) path += "." + column;
-            int score = rank.score(name, kind != Kind.TAG && rank.qualified() ? path : null, List.of(), text);
+            String path = null;
+            if (kind != Kind.TAG && rank.qualified()) {
+                path = catalog.getPrefix() + "." + database + "." + table.getName();
+                if (!ColumnRefs.isTableLevel(column)) path += "." + column;
+            }
+            int score = rank.score(name, path, List.of(), text);
             if (score > 0) {
                 matches.add(new Ranked(score, new Hit(kind, name, text, table.getOwner(), catalog.getPrefix(),
                         catalog.getCatalogFormat(), database, table.getName(), column, null, null, null)));

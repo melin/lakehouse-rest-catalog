@@ -131,7 +131,11 @@ public class DataPolicyService {
     }
 
     private PreviewPolicy restrict(String catalog, String db, String name, String principal, PreviewPolicy base) {
-        var decision = decision(catalog, db, name, principal);
+        return restrict(catalog, db, name, decision(catalog, db, name, principal), base);
+    }
+
+    private PreviewPolicy restrict(String catalog, String db, String name, AttributePolicies.Decision decision,
+                                   PreviewPolicy base) {
         if (base == null) base = new PreviewPolicy(sha256(fullName(catalog, db, name)), 0,
                 null, Map.of(), List.of(), List.of());
         if (!base.conflicts().isEmpty()) throw ApiException.forbidden("Conflicting column policies");
@@ -468,6 +472,56 @@ public class DataPolicyService {
                 ? restrict(catalogName, databaseName, tableName, RequestContext.principal(), base) : base;
     }
 
+    /** 搜索只在当前请求内复用策略，字段绑定和主体判定仍在逐表授权后执行。 */
+    public SearchPolicies searchPolicies(String catalog) {
+        return new SearchPolicies(catalog);
+    }
+
+    public final class SearchPolicies {
+        private final String catalog;
+        private final List<TagMaskBindingEntity> bindings;
+        private final Map<TableRef, DataPolicyEntity> enabled = new HashMap<>();
+        private final Map<Long, List<ColumnMaskEntity>> masks = new HashMap<>();
+
+        private SearchPolicies(String catalog) {
+            this.catalog = catalog;
+            bindings = tagExpander.bindingsOf(catalog);
+            for (var p : policyRepository.findByCatalogName(catalog)) {
+                if (p.isEnabled()) enabled.put(new TableRef(p.getDatabaseName(), p.getTableName()), p);
+            }
+            var ids = enabled.values().stream().map(DataPolicyEntity::getId).toList();
+            for (int i = 0; i < ids.size(); i += 512) {
+                for (var m : maskRepository.findByPolicyIdIn(ids.subList(i, Math.min(ids.size(), i + 512)))) {
+                    masks.computeIfAbsent(m.getPolicyId(), k -> new ArrayList<>()).add(m);
+                }
+            }
+        }
+
+        public boolean needsTags() { return !bindings.isEmpty(); }
+
+        public PreviewPolicy preview(String db, TableEntity table, GovernanceSchemaService.SearchSchema schema,
+                                     TagMaskExpander.Loaded tags) {
+            var name = table.getName();
+            var policy = enabled.get(new TableRef(db, name));
+            var inputs = new SearchInputs(bindings, tags,
+                    policy == null ? List.of() : masks.getOrDefault(policy.getId(), List.of()));
+            PreviewPolicy base = null;
+            if (policy != null) {
+                schema.snapshot().verify(policy.getFieldBinding());
+                base = previewPolicyOfEntity(policy, RequestContext.auditPrincipal(), inputs);
+            } else if (!bindings.isEmpty()) {
+                base = previewPolicyOfTags(catalog, db, name, inputs);
+            }
+            if (!attributes.protects(table.getId())) return base;
+            var decision = attributes.decide(table.getId(), RequestContext.principal(), schema.snapshot(), false);
+            decision.check();
+            return restrict(catalog, db, name, decision, base);
+        }
+    }
+
+    private record SearchInputs(List<TagMaskBindingEntity> bindings, TagMaskExpander.Loaded tags,
+                                List<ColumnMaskEntity> masks) {}
+
     private void verifyBinding(DataPolicyEntity policy) {
         var table = requireTableExists(policy.getCatalogName(), policy.getDatabaseName(), policy.getTableName());
         schemas.snapshot(table).verify(policy.getFieldBinding());
@@ -542,6 +596,10 @@ public class DataPolicyService {
      * 再把显式 mask 与标签展开的 mask 合并。
      */
     private PreviewPolicy previewPolicyOfEntity(DataPolicyEntity policy, String principal) {
+        return previewPolicyOfEntity(policy, principal, null);
+    }
+
+    private PreviewPolicy previewPolicyOfEntity(DataPolicyEntity policy, String principal, SearchInputs inputs) {
         if (exemptOf(policy).contains(principal)) {
             return null;
         }
@@ -555,7 +613,7 @@ public class DataPolicyService {
                         Json.read(policy.getRowFilterJson(), Map.class), principal,
                         authorizationService.principalRoleNames(principal));
         TableRef ref = new TableRef(policy.getDatabaseName(), policy.getTableName());
-        MergedMasks merged = mergedMasks(policy.getCatalogName(), ref, policy, null);
+        MergedMasks merged = mergedMasks(policy.getCatalogName(), ref, policy, null, inputs);
         return new PreviewPolicy(policy.getFullNameHash(), policy.getEntityVersion(),
                 rowFilter, indexByColumn(merged.masks()), hiddenOf(policy), merged.conflicts());
     }
@@ -568,8 +626,13 @@ public class DataPolicyService {
      */
     private PreviewPolicy previewPolicyOfTags(String catalogName, String databaseName,
                                               String tableName) {
+        return previewPolicyOfTags(catalogName, databaseName, tableName, null);
+    }
+
+    private PreviewPolicy previewPolicyOfTags(String catalogName, String databaseName, String tableName,
+                                              SearchInputs inputs) {
         TableRef ref = new TableRef(databaseName, tableName);
-        MergedMasks merged = mergedMasks(catalogName, ref, null, null);
+        MergedMasks merged = mergedMasks(catalogName, ref, null, null, inputs);
         if (merged.masks().isEmpty()) {
             return null;
         }
@@ -597,11 +660,16 @@ public class DataPolicyService {
      */
     private MergedMasks mergedMasks(String catalogName, TableRef ref, DataPolicyEntity policy,
                                     List<TagMaskBindingEntity> tagBindings) {
+        return mergedMasks(catalogName, ref, policy, tagBindings, null);
+    }
+
+    private MergedMasks mergedMasks(String catalogName, TableRef ref, DataPolicyEntity policy,
+                                    List<TagMaskBindingEntity> tagBindings, SearchInputs inputs) {
         List<MaskBinding> masks = new ArrayList<>();
         Set<String> explicitColumns = new LinkedHashSet<>();
         List<String> hidden = List.of();
         if (policy != null) {
-            for (ColumnMaskEntity mask : maskRepository.findByPolicyId(policy.getId())) {
+            for (ColumnMaskEntity mask : inputs == null ? maskRepository.findByPolicyId(policy.getId()) : inputs.masks()) {
                 explicitColumns.add(mask.getColumnName());
                 masks.add(new MaskBinding(mask.getColumnName(),
                         Json.read(mask.getMaskJson(), Map.class), mask.isAllowNullOnRequired(),
@@ -609,8 +677,9 @@ public class DataPolicyService {
             }
             hidden = hiddenOf(policy);
         }
-        TagMaskExpander.Expansion expansion = tagExpander.expand(catalogName, ref.database(),
-                ref.table(), tagBindings, explicitColumns, hidden);
+        TagMaskExpander.Expansion expansion = inputs == null
+                ? tagExpander.expand(catalogName, ref.database(), ref.table(), tagBindings, explicitColumns, hidden)
+                : inputs.tags().apply(inputs.bindings(), explicitColumns, hidden);
         for (TagMaskExpander.TagMask tagMask : expansion.masks().values()) {
             // allowNullOnRequired 恒 false：绑定表没有这一列（§4.5），而它表达的是
             // 「我知道这个 mask 可能置空、仍要对非空列应用」。绑定要在未知的列上生效，

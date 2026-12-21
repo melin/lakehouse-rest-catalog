@@ -37,7 +37,10 @@ public class GovernanceSchemaService {
     }
 
     public Snapshot snapshot(TableEntity table) {
-        var columns = identifiedColumns(table);
+        return snapshot(table, identifiedColumns(table));
+    }
+
+    private Snapshot snapshot(TableEntity table, List<SchemaView.Column> columns) {
         var view = SchemaView.fromColumns(columns);
         Map<String, SchemaView.Column> indexed = new LinkedHashMap<>();
         for (var column : columns) indexed.put(column.name(), column);
@@ -133,6 +136,34 @@ public class GovernanceSchemaService {
         var columns = externalColumns(table);
         SchemaView.fromColumns(columns);
         return columns.stream().map(c -> new ScanColumn(c.name(), String.valueOf(c.type()), null)).toList();
+    }
+
+    /** 一张表的一次搜索共享同一份外部清单，避免校验字段和展示列之间发生版本漂移。 */
+    public SearchSchema searchSchema(TableEntity table) {
+        return new SearchSchema(table);
+    }
+
+    public final class SearchSchema {
+        private final TableEntity table;
+        private Snapshot checked;
+        private List<SchemaView.Column> external;
+
+        private SearchSchema(TableEntity table) { this.table = table; }
+
+        public Snapshot snapshot() {
+            if (checked == null) {
+                var fields = identifiedColumns(table);
+                checked = GovernanceSchemaService.this.snapshot(table, fields);
+                if (table.getSchemaDoc() == null || table.getSchemaDoc().isBlank()) external = fields;
+            }
+            return checked;
+        }
+
+        public List<ScanColumn> columns() {
+            if (table.getSchemaDoc() != null && !table.getSchemaDoc().isBlank()) return scanColumns(table);
+            snapshot();
+            return external.stream().map(c -> new ScanColumn(c.name(), String.valueOf(c.type()), null)).toList();
+        }
     }
 
     private List<SchemaView.Column> externalColumns(TableEntity table) {

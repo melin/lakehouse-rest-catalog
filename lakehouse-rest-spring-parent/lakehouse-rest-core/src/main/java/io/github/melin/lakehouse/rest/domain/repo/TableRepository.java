@@ -12,6 +12,31 @@ import org.springframework.data.repository.query.Param;
 
 public interface TableRepository extends JpaRepository<TableEntity, String> {
 
+    /** 搜索按主键游标分批投影，不加载 Iceberg 历史元数据，也不在一级缓存中保留整库实体。 */
+    record SearchRow(String id, String catalogId, String databaseId, String name, String owner,
+                     String path, String schemaDoc, java.util.Map<String, String> properties) {
+        public TableEntity table() {
+            var row = new TableEntity();
+            row.setId(id);
+            row.setCatalogId(catalogId);
+            row.setDatabaseId(databaseId);
+            row.setName(name);
+            row.setOwner(owner);
+            row.setPath(path);
+            row.setSchemaDoc(schemaDoc);
+            row.setPropertiesJson(properties);
+            return row;
+        }
+    }
+
+    @Query("""
+            select new io.github.melin.lakehouse.rest.domain.repo.TableRepository$SearchRow(
+                t.id,t.catalogId,t.databaseId,t.name,t.owner,t.path,t.schemaDoc,t.propertiesJson)
+            from TableEntity t where t.catalogId = :catalog and t.id > :after order by t.id
+            """)
+    List<SearchRow> searchRows(@Param("catalog") String catalog, @Param("after") String after,
+                               org.springframework.data.domain.Pageable page);
+
     Optional<TableEntity> findByCatalogIdAndDatabaseIdAndName(String catalogId, String databaseId, String name);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
