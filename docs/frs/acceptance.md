@@ -1935,3 +1935,39 @@ FRS-0177 通过
 - 场景验收 FRS-0178 · 敏感识别证据保护 · 通过 · 201 行含一个空值，核对扫描记录与数据库样本，无完整手机号。
 
 FRS-0178 通过
+
+## FRS-0179
+
+[治理字段身份校验](../../openspec/specs/data-policy/spec.md#requirement-治理字段身份校验) · [复验记录与升级说明](schema-governance.md)
+
+- 场景验收 FRS-0179 · 字段改名和原名复用 · 通过 · 两版 Spark 三格式实表核对冲突、重新发布、原列不可见和新列可见。
+- 场景验收 FRS-0179 · 属性策略字段约束 · 通过 · Iceberg 与 Lance 不匹配 ID 被拒绝，匹配时核对引擎和预览，下发回归覆盖 Paimon。
+- 场景验收 FRS-0179 · 存量绑定升级 · 通过 · 临时 MySQL 和 PostgreSQL 库核对旧行未回填、新列可写、二次迁移为零。
+
+FRS-0179 通过
+
+## FRS-0180
+
+[敏感列绑定与传播隔离](../../openspec/specs/sensitive-data/spec.md#requirement-敏感列绑定与传播隔离) · [复验记录与升级说明](schema-governance.md)
+
+- 场景验收 FRS-0180 · 同名标签保护 · 通过 · Lance 清单替换列 ID 后已重发显式策略，命中旧标签仍被拒绝。
+- 场景验收 FRS-0180 · 传播校验 · 通过 · 传播用例覆盖原链路及失效身份隔离。
+
+FRS-0180 通过
+
+## FRS-0181
+
+[质量规则字段身份校验](../../openspec/specs/data-quality/spec.md#requirement-质量规则字段身份校验) · [复验记录与升级说明](schema-governance.md)
+
+- 场景验收 FRS-0181 · 质量运行遇到字段漂移 · 通过 · 两版 Spark 三格式核对 202、409、重新发布后 202，另测类型与比较字段变化。
+
+FRS-0181 通过
+
+## FRS-0182
+
+[血缘资产身份隔离](../../openspec/specs/lineage/spec.md#requirement-血缘资产身份隔离) · [复验记录与升级说明](schema-governance.md)
+
+- 场景验收 FRS-0182 · 同名重建隔离运行 · 通过 · Iceberg 和 Lance 验证同名新表的运行列表与详情。
+- 场景验收 FRS-0182 · 复用列名隔离列边 · 通过 · 双版本三格式核对显式上报的列映射，清单夹具核对恢复原身份后快照仍在。
+
+FRS-0182 通过

@@ -2,7 +2,7 @@
 
 [需求台账](../../FRS.md) · [正式规格](../../openspec/specs) · [接入指南](../integration/README.md) · [验收记录](acceptance.md)
 
-按 [39ce955](https://github.com/melin/lakehouse-rest-catalog/commit/39ce9550cd2e78121cbc8622106f9accc399f620) 的实现、测试断言和已有验收记录复核，补入[原生 Lance 本地实表验收](lance-preview.md)。未访问云资源。178 项中 166 项已完成，7 项待验收，1 项待规划，4 项已取消。正式场景通过 302/309。下表按用户操作拆分，编号链接直达验收记录或规划决策。
+按 [39ce955](https://github.com/melin/lakehouse-rest-catalog/commit/39ce9550cd2e78121cbc8622106f9accc399f620) 的实现、测试断言和已有验收记录复核，补入[原生 Lance 本地实表验收](lance-preview.md)及[三格式字段身份复验](schema-governance.md)。未访问云资源。182 项中 170 项已完成，7 项待验收，1 项待规划，4 项已取消。正式场景通过 310/317。下表按用户操作拆分，编号链接直达验收记录或规划决策。
 
 **选型结论**　三个格式都已有 Spark 实表读写、受管 Spark 策略、批量质量、运行血缘和资产检索。本地服务端预览覆盖三格式。需要 Flink 血缘时选 Paimon 或 Iceberg。需要 Lance 数据集时使用原生 Namespace，客户端负责数据文件和清单。Paimon 内的 `lance-table` 不计作原生 Lance 验收。
 
@@ -29,6 +29,20 @@
 | 协议语义视图 | 实验性定义存储 | 无 | 无 | [0046](acceptance.md#frs-0046) |
 
 [Lance 版本入口](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-lance/src/main/java/io/github/melin/lakehouse/rest/lance/web/LanceVersionController.java)与[未支持操作处理](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-lance/src/main/java/io/github/melin/lakehouse/rest/lance/web/LanceUnsupportedController.java)分开。FRS-0059 等真实客户端需要 batch-create 后，再验证逐表授权、整批冲突回滚和重试。现有单表建版本、批删版本均不能证明跨表原子创建。
+
+## Schema 演进与治理
+
+[复验方法与 V20 升级要求](schema-governance.md)。下表的实测均使用 Spark 3.5.9、4.1.2 和本地 FILE 表。列改名需人工复核表达式，不自动把旧列名替换成新列名。
+
+| 能力 | Paimon | Iceberg | Lance | FRS |
+| --- | --- | --- | --- | --- |
+| 改名并复用原列名 | Spark SQL 实测 | Spark SQL 实测 | Spark 写入，原生客户端改清单 | [0179](acceptance.md#frs-0179) |
+| 旧策略、旧标签与历史预览 | 实测拒绝，复核后恢复当前预览 | 同左 | 同左 | [0179](acceptance.md#frs-0179) [0180](acceptance.md#frs-0180) |
+| 启用规则申请新质量运行 | 实测冲突与重发 | 同左 | 同左 | [0181](acceptance.md#frs-0181) |
+| 旧列映射与新字段隔离 | 显式上报实测 | 同左 | 同左 | [0182](acceptance.md#frs-0182) |
+| ABAC 行条件和隐藏列绑定 | 服务端用例 | REST 用例 | 清单夹具 | [0179](acceptance.md#frs-0179) |
+| 敏感标签不沿失效列边传播 | 服务端更换目标字段 ID | 共享，未单独验收 | 共享，未单独验收 | [0180](acceptance.md#frs-0180) |
+| 同名新表隔离旧运行详情 | 共享，未单独验收 | REST 注销、重建 | REST 注销、重建 | [0182](acceptance.md#frs-0182) |
 
 ## 引擎与血缘
 
@@ -133,5 +147,5 @@ Flink 需通过 `FlinkLineage` 提交并确认成功或流式提交。Spark 视�
 
 1. **P0 先核对访问边界。** 有隔离云资源后，对三格式用同一主体执行取票、加策略、再次取票、旧票直读和过期重试。按后端记录拒绝原因与到期时间。对独立存储身份另做负例。交付环境五项沿用原验收条件。
 2. **P1 核对远端读路径。** 本地预览和进程内采样已通过。对象存储接入前先验证服务端凭据范围与到期行为，另行验收远端 Spark 值扫描。
-3. **P1 补充跨格式回归。** 对结构变更后的标签、策略、质量规则和历史血缘逐项检查稳定身份。对维护构造真正到期与仍被引用的文件。对搜索记录大目录下的耗时、内存及 Lance 清单读取次数。
+3. **P1 补充跨格式回归。** 字段绑定与同名复用已复验，后续补并发结构变更及存量血缘身份核对。对维护构造真正到期与仍被引用的文件。对搜索记录大目录下的耗时、内存及 Lance 清单读取次数。
 4. **按实际客户端需求启动。** Lance 批量建版本保留 FRS-0059。Flink 接入 Lance、自动续票、指标扫描分别以连接器能力和真实业务用例评估，暂不承诺交付。

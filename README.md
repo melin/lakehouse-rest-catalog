@@ -102,6 +102,8 @@ mysql -h 127.0.0.1 -u root -p -e "create database if not exists lakehouse_catalo
 ```
 
 库名与 `application.yml` 里的 `spring.datasource.url` 必须一致。表结构由启动时的
+**升级 V20 前请先阅读[治理字段身份迁移说明](docs/frs/schema-governance.md)**。存量策略、列标签、质量规则需重新确认字段身份，引用列的 ABAC 规则需配置 field-ids。未确认时相关访问或新运行会被拒绝。
+
 **Flyway 自动应用**：迁移脚本在 jar 里的 `classpath:db/migration/{vendor}/V1__baseline.sql`，
 `{vendor}` 由 Spring Boot 按数据源驱动解析成 `mysql` / `postgresql`，因此三套数据源共用同一行配置。
 首次启动的日志里会看到 `Migrating schema ... to version "1 - baseline"`，之后是
