@@ -359,6 +359,8 @@ EXTENSION_ENDPOINTS = {
     # 而 catalog API 的每个端点都必须在 CatalogAccessRules 登记权限映射。
     # 服务端实现见 LineageController；三条都只读，写入口（POST /lineage/runs）
     # 只给引擎侧上报器用，控制台不登记。
+    ("POST", "/api/management/v1/asset-search/query"): "统一资产搜索",
+    ("POST", "/api/management/v1/asset-search/click"): "资产搜索点击统计",
     ("POST", "/api/management/v1/business-domains/analytics/search"): "检索及请求登记",
     ("POST", "/api/management/v1/business-domains/{id}/issues"): "报告口径问题",
     ("GET", "/api/management/v1/business-domains/{id}/issues"): "工单列表",

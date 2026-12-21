@@ -1881,6 +1881,15 @@ FRS-0170 通过
 
 FRS-0171 通过
 
+## FRS-0173
+
+[统一资产搜索](../../openspec/specs/asset-search/spec.md#requirement-统一资产搜索) · [真实表与浏览器](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/BusinessMetricTests.java) · [搜索回归](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AssetSearchTests.java)
+
+- 场景验收 FRS-0173 · 多格式资产与业务定义 · 通过 · 真实三格式字段与指标的可见结果逐项对比，草稿未进入搜索。
+- 场景验收 FRS-0173 · 筛选与详情导航 · 通过 · 控制台空结果、指标跳转与表路由测试通过。
+
+FRS-0173 通过
+
 ## FRS-0174
 
 [关键词与相关性排序](../../openspec/specs/asset-search/spec.md#requirement-关键词与相关性排序) · [业务检索](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) · [搜索回归](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AssetSearchTests.java)

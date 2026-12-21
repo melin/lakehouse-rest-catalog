@@ -10,7 +10,22 @@ async function main() {
     const page = await browser.newPage()
     page.setDefaultTimeout(12000)
     await page.addInitScript(() => localStorage.setItem('lakehouse.console.token','A'))
-    await page.goto('http://127.0.0.1:'+port+'/console/business?domain=sales&key=paid')
+    if (expected !== 'blocked') {
+      await page.goto('http://127.0.0.1:'+port+'/console/search')
+      const input = page.getByLabel('搜索关键词')
+      await input.fill('没有此业务定义')
+      await input.press('Enter')
+      await page.getByText('找到 0 项资产').waitFor()
+      await input.fill('支付客户数')
+      await input.press('Enter')
+      const click = page.waitForResponse(r => r.url().endsWith('/asset-search/click'))
+      await page.locator('.asset-search .el-link').filter({hasText:'支付客户数'}).click()
+      assert.ok((await click).ok())
+      await page.waitForURL('**/business?domain=sales&key=paid')
+      console.log('PASS 资产搜索、空结果与指标跳转')
+    } else {
+      await page.goto('http://127.0.0.1:'+port+'/console/business?domain=sales&key=paid')
+    }
     const response = page.waitForResponse(r => r.url().endsWith('/sales/metrics/paid/versions/1/execute'))
     await page.getByRole('button',{name:'计算上月'}).first().click()
     const result = await (await response).json()

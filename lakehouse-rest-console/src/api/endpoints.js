@@ -340,6 +340,8 @@ export const ENDPOINTS = {
   //
   // 有意**不**包含的三条：`POST /lineage/runs` 是引擎侧上报入口（控制台手工上报等于
   // 让人写一条假依赖），`GET /lineage/runs` 与 `/runs/{runId}` 目前没有界面在用它们。
+  assetSearch: { method: 'POST', path: '/api/management/v1/asset-search/query' },
+  assetSearchClick: { method: 'POST', path: '/api/management/v1/asset-search/click' },
   ontologySearch: { method: 'POST', path: '/api/management/v1/business-domains/analytics/search' },
   ontologyReport: { method: 'POST', path: '/api/management/v1/business-domains/{id}/issues' },
   ontologyTickets: { method: 'GET', path: '/api/management/v1/business-domains/{id}/issues' },

@@ -19,7 +19,7 @@
           <el-radio-button :value="false">当前生效</el-radio-button>
           <el-radio-button v-if="can('CONTRIBUTE') || can('PUBLISH')" :value="true">全部版本与评审</el-radio-button>
         </el-radio-group>
-        <el-input v-model="query" clearable placeholder="按业务名称或别名搜索" @keyup.enter="load" @clear="load" style="width:240px" />
+        <el-input v-model="query" clearable placeholder="按标识、名称、别名或描述搜索" @keyup.enter="load" @clear="load" style="width:240px" />
         <el-button @click="load">查询</el-button>
         <el-checkbox v-model="pending">待审 {{ counts.pending }}</el-checkbox>
         <el-checkbox v-model="broken">断链 {{ counts.broken }}</el-checkbox>
