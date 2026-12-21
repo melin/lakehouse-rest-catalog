@@ -42,6 +42,8 @@ import tools.jackson.databind.json.JsonMapper;
  * 用本地文件系统跑，一个用例不到一秒，测的还是同一段代码。
  */
 @SpringBootTest(properties = {
+        // 取票测试使用虚构的存储地址，建表只登记元数据，避免向外部仓库发起写入。
+        "lakehouse.rest.table-metadata.enabled=false",
         "lakehouse.rest.storage.credential-secret-key=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
         "spring.datasource.url=jdbc:h2:mem:paimon-cred-revoke;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
 })

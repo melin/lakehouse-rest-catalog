@@ -67,6 +67,8 @@ import tools.jackson.databind.node.JsonNodeFactory;
  * {@code StaticCredentialDisabledApiTests} 单独覆盖。
  */
 @SpringBootTest(properties = {
+        // 取票测试使用虚构的存储地址，建表只登记元数据，避免向外部仓库发起写入。
+        "lakehouse.rest.table-metadata.enabled=false",
         "lakehouse.rest.storage.credential-secret-key=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
         // 控制台端点默认要求先登录（console.required=true），元数据也不例外；
         // 登记一个静态令牌，省得在一条「顺便验一下元数据」的用例里走一遍登录

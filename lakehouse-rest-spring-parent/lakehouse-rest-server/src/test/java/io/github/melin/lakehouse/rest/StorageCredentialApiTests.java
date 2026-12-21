@@ -41,6 +41,8 @@ import tools.jackson.databind.node.JsonNodeFactory;
  * 凭据解析不发出网请求，这一点是被测行为的一部分。
  */
 @SpringBootTest(properties = {
+        // 取票测试使用虚构的存储地址，建表只登记元数据，避免向外部仓库发起写入。
+        "lakehouse.rest.table-metadata.enabled=false",
         "lakehouse.rest.storage.credential-secret-key=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
         // 本类测的是「原样转发 / 只发定位元数据」这一层的解析，不测签发。缺省已开
         // 三家签发器，那样 Azure 那条用例会真的去要 AAD token（tenant 是假的 → 503），
