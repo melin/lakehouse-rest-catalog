@@ -52,7 +52,7 @@ public class BusinessSemanticService {
     public record Item(Version version, Source source, boolean valid, Set<String> impact, List<String> changes) {}
     public record Board(Domain domain, List<Item> items, Map<String, Set<Right>> grants) {}
 
-    private static String user() {
+    static String user() {
         String actor = RequestContext.principal();
         if (actor == null || actor.isBlank() || "anonymous".equalsIgnoreCase(actor)) {
             throw ApiException.forbidden("An identified principal is required");
@@ -60,7 +60,7 @@ public class BusinessSemanticService {
         return actor;
     }
 
-    private static void check(boolean ok, String error) {
+    static void check(boolean ok, String error) {
         if (!ok) throw ApiException.badRequest(error);
     }
 
@@ -115,6 +115,31 @@ public class BusinessSemanticService {
 
     private static void require(Domain domain, Right right) {
         if (!domain.rights().contains(right)) throw ApiException.forbidden("Missing business domain permission");
+    }
+
+    void sourceAccess(String id, Right right, boolean lock) {
+        var entity = (lock ? domains.findLockedById(id) : domains.findById(id))
+                .orElseThrow(() -> ApiException.forbidden("Unknown domain"));
+        require(describe(entity, permissions(entity)), right);
+    }
+
+    String tableDescription(Binding binding) {
+        check(binding.tableId() != null && binding.catalogId() != null && binding.fieldId() == null,
+                "Table binding required");
+        var table = tables.findById(binding.tableId())
+                .filter(t -> binding.catalogId().equals(t.getCatalogId()))
+                .orElseThrow(() -> ApiException.forbidden("Source unavailable"));
+        var prefix = catalogs.findById(binding.catalogId()).orElseThrow().getPrefix();
+        var db = databases.findById(table.getDatabaseId()).orElseThrow().getName();
+        authorization.require(prefix, ResourceType.TABLE, List.of(db.split("\\.")), table.getName(),
+                Access.SELECT, "read knowledge source");
+        policies.previewPolicyOf(prefix, db, table.getName());
+        String comment = table.getPropertiesJson().get("comment");
+        if (comment == null && table.getSchemaDoc() != null && !table.getSchemaDoc().isBlank()) {
+            var value = Json.readTree(table.getSchemaDoc()).get("comment");
+            if (value != null && value.isString()) comment = value.asString();
+        }
+        return comment == null ? "" : comment;
     }
 
     public List<Domain> list() {

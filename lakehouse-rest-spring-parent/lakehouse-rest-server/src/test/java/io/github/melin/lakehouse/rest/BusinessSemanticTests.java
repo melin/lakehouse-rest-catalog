@@ -6,6 +6,8 @@ import io.github.melin.lakehouse.rest.service.BusinessSemanticService;
 import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.Json;
+import io.github.melin.lakehouse.rest.service.BusinessKnowledgeService;
+import io.github.melin.lakehouse.rest.service.BusinessKnowledgeService.*;
 import java.util.*;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.*;
@@ -21,7 +23,48 @@ class BusinessSemanticTests {
     @Autowired BusinessSemanticService service;
     @Autowired io.github.melin.lakehouse.rest.domain.repo.BusinessDomainRepository domains;
     @Autowired io.github.melin.lakehouse.rest.domain.repo.BusinessVersionRepository snapshots;
+    @Autowired BusinessKnowledgeService knowledge;
     String id;
+
+    @Test void atomicSourceReplacementAndRevocation() {
+        var request = new Sync(0,null,"一\n\n二",Set.of("alice","bob"));
+        assertEquals(1,knowledge.sync(id,"guide",request));
+        var retry = new Sync(1,null,request.markdown(),request.readers());
+        assertEquals(1,knowledge.sync(id,"guide",retry));
+        assertThrows(ApiException.class, () -> knowledge.sync(id,"guide",
+                new Sync(1,null,"新行\n" + "x".repeat(4097),request.readers())));
+        actor("bob");
+        var view = knowledge.read(id,"guide");
+        assertEquals(1,view.generation());
+        assertEquals(List.of("一","二"),view.fragments().stream().map(Fragment::text).toList());
+        assertThrows(ApiException.class, () -> knowledge.sync(id,"guide",retry));
+        actor("alice");
+        assertEquals(2,knowledge.sync(id,"guide",new Sync(1,null,"一",Set.of("alice"))));
+        assertEquals(1,knowledge.read(id,"guide").fragments().size());
+        assertThrows(ApiException.class, () -> knowledge.sync(id,"guide",retry));
+        actor("bob");
+        assertThrows(ApiException.class, () -> knowledge.read(id,"guide"));
+    }
+
+    @Test void promotionRetainsEvidenceWithoutCopyingSourceText() {
+        knowledge.sync(id,"guide",new Sync(0,null,"内部原文",Set.of("alice")));
+        var fragment = knowledge.read(id,"guide").fragments().get(0);
+        var request = new Promote(history().domain().revision(),1,1,fragment.digest(),"order","公开订单");
+        var evidence = knowledge.promote(id,"guide",request);
+        assertEquals(evidence,knowledge.promote(id,"guide",request));
+        assertEquals("alice",evidence.actor());
+        assertEquals(1,history().items().size());
+        assertEquals(State.DRAFT,history().items().get(0).version().state());
+        assertEquals(evidence.reference(),history().items().get(0).version().definition().evidence());
+        publish("order",1);
+        knowledge.sync(id,"guide",new Sync(1,null,"",Set.of("alice")));
+        assertThrows(ApiException.class, () -> knowledge.promote(id,"guide",request));
+        assertTrue(knowledge.read(id,"guide").references().get(0).needsReview());
+        actor("bob");
+        assertThrows(ApiException.class, () -> knowledge.read(id,"guide"));
+        assertFalse(Json.write(history()).contains("内部原文"));
+        assertEquals(State.PUBLISHED,history().items().get(0).version().state());
+    }
 
     @Test void splitLegacyVersionsAndKeepHistoryBeyondOneTextColumn() {
         var old = domains.findById(id).orElseThrow();
@@ -111,6 +154,23 @@ class BusinessSemanticTests {
     }
 
     @Autowired org.springframework.test.web.servlet.MockMvc mvc;
+
+    @Test void knowledgeApiContract() throws Exception {
+        String path = "/api/management/v1/business-domains/" + id + "/sources/guide";
+        var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(path)
+                .header("Authorization","Bearer alice").contentType("application/json")
+                .content(Json.write(new Sync(0,null,"private",Set.of("alice"))))).andReturn().getResponse();
+        assertEquals(200,response.getStatus(),response.getContentAsString());
+        var view = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path)
+                .header("Authorization","Bearer alice")).andReturn().getResponse();
+        assertEquals(200,view.getStatus(),view.getContentAsString());
+        var digest = Json.readTree(view.getContentAsString()).get("fragments").get(0).get("digest").asString();
+        var promoted = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path + "/promotions")
+                .header("Authorization","Bearer alice").contentType("application/json")
+                .content(Json.write(new Promote(1,1,1,digest,"order","Orders")))).andReturn().getResponse();
+        assertEquals(200,promoted.getStatus(),promoted.getContentAsString());
+        assertEquals("alice", Json.readTree(promoted.getContentAsString()).get("actor").asString());
+    }
 
     @Test void managementContract() throws Exception {
         String path = "/api/management/v1/business-domains/" + id;

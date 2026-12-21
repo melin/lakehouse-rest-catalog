@@ -62,6 +62,24 @@ class BusinessAccessTests {
         shape(1,"amount","BIGINT");
     }
 
+    @Test void catalogSourceRechecksSelect() {
+        prepare();
+        RequestContext.setPrincipal("owner");
+        table.setSchemaDoc("{\"comment\":\"订单目录说明\"}");
+        var binding = new Binding("c","t",null);
+        var domain = domain("orders");
+        when(domains.findLockedById("orders")).thenReturn(Optional.of(domain));
+        var sources = mock(BusinessSourceRepository.class);
+        var knowledge = new BusinessKnowledgeService(service,sources);
+        knowledge.sync("orders","guide",new BusinessKnowledgeService.Sync(0,binding,null,Set.of("owner")));
+        var captor = org.mockito.ArgumentCaptor.forClass(BusinessSourceEntity.class);
+        verify(sources).save(captor.capture());
+        when(sources.findById("orders/guide")).thenReturn(Optional.of(captor.getValue()));
+        assertEquals("订单目录说明",knowledge.read("orders","guide").fragments().get(0).text());
+        doThrow(ApiException.forbidden("denied")).when(auth).require(any(),any(),any(),any(),any(),any());
+        assertThrows(ApiException.class, () -> knowledge.read("orders","guide"));
+    }
+
     private void shape(int id, String field, String type) {
         when(schemas.identifiedColumns(table)).thenReturn(List.of(
                 new PolicyExpressions.SchemaView.Column(field,type,false,id)));
