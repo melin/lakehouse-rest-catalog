@@ -358,7 +358,7 @@ public final class TableOptimizerJob {
      * 一个批次里混着三种格式的表时，页面不需要知道每张表是什么格式。
      *
      * <p>{@code VACUUM} 不可逆且没有干跑：这里不回「nothing to do 也报 SUCCESS」那种话。
-     * 一个旧版本都没删时 {@code changed=false}，上报的是 {@code SKIPPED}，与另两种格式一致。
+     * 未删除任何版本或文件时上报 {@code SKIPPED}。部分删除失败时按步骤失败处理。
      */
     private static StepResult runLanceStep(SparkSession session, Step step) {
         Map<String, String> metrics = new LinkedHashMap<>();
@@ -378,19 +378,34 @@ public final class TableOptimizerJob {
             }
             case LanceProcedures.EXPIRE -> {
                 Row row = session.sql(step.statement()).head();
-                long versions = asLong(row, "old_versions");
-                long bytes = asLong(row, "bytes_removed");
-                metrics.put("old-versions", Long.toString(versions));
-                // 与 Paimon 的 released-size 同一口径：采集侧就转成人类可读，
-                // 控制台不为了「字节怎么显示」再实现一遍（table-optimization.md §6）
-                metrics.put("bytes-removed", humanSize(bytes));
-                return new StepResult(versions > 0, metrics);
+                return new StepResult(lanceVacuumChanged(row, metrics), metrics);
             }
             default -> {
                 log.error("unsupported Lance action '{}'", step.action());
                 throw new IllegalArgumentException("unsupported lance action: " + step.action());
             }
         }
+    }
+
+    /** 0.9.0 的七列均为 BIGINT。按名读取，缺列时不能把首列的字节数当成失败数。 */
+    static boolean lanceVacuumChanged(Row row, Map<String, String> metrics) {
+        long failed = row.getAs("failed_deletes");
+        if (failed != 0) {
+            throw new IllegalStateException("Lance VACUUM failed_deletes=" + failed);
+        }
+        long versions = row.getAs("old_versions");
+        long bytes = row.getAs("bytes_removed");
+        metrics.put("old-versions", Long.toString(versions));
+        metrics.put("bytes-removed", humanSize(bytes));
+        metrics.put("failed-deletes", Long.toString(failed));
+        boolean changed = versions > 0 || bytes > 0;
+        for (String key : List.of("data_files_removed", "transaction_files_removed",
+                "index_files_removed", "deletion_files_removed")) {
+            long count = row.getAs(key);
+            metrics.put(key.replace('_', '-'), Long.toString(count));
+            changed |= count > 0;
+        }
+        return changed;
     }
 
     /**

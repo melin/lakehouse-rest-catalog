@@ -21,7 +21,7 @@
 #
 # 前置：
 #   - 已执行过 mvn -o -pl :lakehouse-rest-server -am package -DskipTests -Dfrontend.skip=true（需要 lakehouse-rest-server 的 jar）
-#   - 两个版本的 bundle 已在本地仓库（0.8.0 的 3.5 与 4.1 各约 300 MB，
+#   - 两个版本的 bundle 已在本地仓库（3.5 与 4.1 均使用 0.9.0，
 #     首次联网构建会自己下；离线跑之前先 mvn dependency:get 一次）
 #
 # 说明：
@@ -147,9 +147,9 @@ if [ -z "${DOC_VERIFIED:-}" ]; then
 fi
 
 echo "== 运行 ${TEST_CLASS} 端到端验收 =="
-# 一个类、一个会话：`LanceCatalogLiveTests` 的 7 个用例覆盖建命名空间、建表 + 写入读回、
+# 一个类、一个会话：`LanceCatalogLiveTests` 的 9 个用例覆盖建命名空间、建表 + 写入读回、
 # SHOW TABLES 的完整 id、OPTIMIZE / VACUUM 两条维护语句、schema 不存在时报错、
-# declare 之后「只有登记」那一态、以及只读令牌被拒。
+# declare 后仅登记的状态、原生标签、写入血缘及只读令牌拒绝。
 # 每个版本的 4 个 `-De2e.*` 里前两个是地址与身份，后两个打开 Lance：
 #   e2e.lance.enabled        装 Lance catalog + parser 扩展（默认不装，见脚本头注释）
 #   e2e.lance.limited-token  无授权令牌，用来验 403

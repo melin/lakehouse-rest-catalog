@@ -142,6 +142,8 @@ class MaintenanceLiveTests {
                 assertEquals(before - after, metrics.path("compact.fragments-removed").asLong()
                         - metrics.path("compact.fragments-added").asLong());
                 assertEquals("0", metrics.path("expire.old-versions").asText());
+                assertEquals("0", metrics.path("expire.failed-deletes").asText());
+                assertTrue(metrics.has("expire.data-files-removed"));
             }
         } finally {
             spark.stop();

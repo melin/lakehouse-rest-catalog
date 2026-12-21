@@ -1130,8 +1130,8 @@ docker run -d --name kc-dev -p 8081:8080 \
 
 `e2e-lance-spark.sh` 单独一批，不并进上面那条：Lance 的 parser 扩展会在原生解析器失败后
 **再抛一次自己语法的解析失败**，上面那批判例守的正是报文本身，同批跑等于让两条互不相干的
-约束互相污染。它跑 `LanceCatalogLiveTests` 七个用例，用的是**真的** Lance Spark connector
-（`lance-spark-bundle-3.5_2.12:0.8.0` 与 `lance-spark-bundle-4.1_2.13:0.8.0`，**两个 Spark
+约束互相污染。它跑 `LanceCatalogLiveTests` 九个用例，用的是**真的** Lance Spark connector
+（`lance-spark-bundle-3.5_2.12:0.9.0` 与 `lance-spark-bundle-4.1_2.13:0.9.0`，**两个 Spark
 版本各跑一遍**，用例源码在 `shared/` 里共用），因此这一面第一次跑起来就抓到三处「只做
 MockMvc 永远看不见」的报文错位（请求体 `id` 是数组、`ListNamespaces` 回名字数组、
 `DropNamespace` 的 `behavior` 在 body 里）——契约与部署清单见

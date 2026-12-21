@@ -130,6 +130,8 @@ expire 其实也能用 `older_than` 表达同一件事（我们算好 `now - N �
 | expire | `deleted-snapshots` | `deleted-data-files` / `deleted-manifest-files` / `deleted-manifest-lists`（`+ deleted-statistics-files`，>0 时才报） | `old-versions` / `bytes-removed`（人类可读，采集侧就转好） |
 | orphan | `deleted-files` / `released-size` | `deleted-files`（输出是「一行一个孤儿路径」，取 `count()`；干跑时就是候选条数） | —（`VACUUM` 已包含，这一项在 Lance 上不存在） |
 
+Lance Spark Bundle 0.9.0 的 `VACUUM` 返回七列。优化任务保留 `expire.old-versions` 和 `expire.bytes-removed`，并按 `expire.<类别>-files-removed` 记录 data、transaction、index、deletion 四类计数。即使版本数未变，实际清理文件也计作有变化。成功时 `expire.failed-deletes` 为 0。若 `failed_deletes` 非零，该步骤报错并带上失败数，已执行的删除不会回滚。
+
 控制台侧 `metricSummary()` 因此**不判格式、只判键存在**——三套键在同一动作下互不重叠，
 批次页（一批里可能混着三种格式的表）也就不需要知道每张表的格式。
 

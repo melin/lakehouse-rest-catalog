@@ -6,7 +6,7 @@
 
 ## 依赖选择
 
-| Spark | Paimon 2.1.0 | Iceberg 1.11.0 | Lance 0.8.0 |
+| Spark | Paimon 2.1.0 | Iceberg 1.11.0 | Lance 0.9.0 |
 | --- | --- | --- | --- |
 | 3.5.9 | paimon-spark-3.5_2.12 | iceberg-spark-runtime-3.5_2.12 | lance-spark-bundle-3.5_2.12 |
 | 4.1.2 | paimon-spark-4.1_2.13 | iceberg-spark-runtime-4.1_2.13 | lance-spark-bundle-4.1_2.13 |

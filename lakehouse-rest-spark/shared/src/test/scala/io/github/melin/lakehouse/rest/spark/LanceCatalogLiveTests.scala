@@ -231,6 +231,19 @@ class LanceCatalogLiveTests {
     assertTrue(detailed.get("version").asLong() >= 1,
       "写入之后应有版本号，实际: " + detailed.get("version"))
     val version = detailed.get("version").asLong()
+    // Spark bundle 自带旧版 Lance，跨进程验证服务端新版读取器能按同一版本读取实际数据。
+    val (lookupCode, lookup) = rest("GET",
+      s"/api/console/v1/tables/lookup?prefix=$catalog&database=$database&table=$table")
+    assertEquals(200, lookupCode, lookup.toString)
+    val tableId = lookup.get("id").asText()
+    val (previewCode, preview) = rest("POST", s"/api/console/v1/tables/$tableId/preview",
+      s"""{"snapshotId":$version,"columns":["name","id"]}""")
+    assertEquals(200, previewCode, preview.toString)
+    assertEquals(version, preview.get("snapshotId").asLong())
+    val result = preview.get("rows").elements().asScala.map(row =>
+      (row.get(0).asText(), row.get(1).asLong())).toList.sortBy(_._2)
+    assertEquals(List(("a", 1L), ("b", 2L)), result)
+
     val native = org.lance.Dataset.open(location)
     try {
       assertEquals(version, native.version())
@@ -358,9 +371,12 @@ class LanceCatalogLiveTests {
       s"""VACUUM %s WITH (before_timestamp_millis = ${System.currentTimeMillis()},
          |delete_unverified = FALSE, error_if_tagged_old_versions = TRUE)""".stripMargin.format(qualified))
     val vacuumed = frame(vacuum)
-    assertEquals(List("bytes_removed", "old_versions"), vacuumed.columns.toList,
-      "VACUUM 的输出列由 connector 的 VacuumOutputType 定")
-    val version = vacuumed.collect()(0).getLong(1)
+    assertEquals(List("bytes_removed", "old_versions", "data_files_removed",
+      "transaction_files_removed", "index_files_removed", "deletion_files_removed", "failed_deletes"),
+      vacuumed.columns.toList, "核对 Lance Spark Bundle 0.9.0 的 VACUUM 输出契约")
+    val stats = vacuumed.head()
+    assertEquals(0L, stats.getAs[Long]("failed_deletes"), "测试仓库不应有删除失败")
+    val version = stats.getAs[Long]("old_versions")
     assertTrue(version >= 1, "三次写入留下的历史版本应被清掉，实际清掉: " + version)
 
     // 维护动作不该动数据——这也是 VACUUM 唯一能验的安全网（它不可逆）

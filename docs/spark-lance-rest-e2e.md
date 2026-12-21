@@ -14,21 +14,21 @@ SQL，在**谁负责建表**——这一面是唯一「服务端不建表」的�
 
 | 项 | 值 |
 | --- | --- |
-| connector | `org.lance:lance-spark-bundle-3.5_2.12:0.8.0` 与 `org.lance:lance-spark-bundle-4.1_2.13:0.8.0`（bundle 里 shade 了 `lance-core` 12.0.0 与原生库） |
-| Spark / Scala | 3.5.9 / 2.12 与 4.1.2 / 2.13，JDK 21 |
-| 用例 | `LanceCatalogLiveTests`，7 个（源码在 `lakehouse-rest-spark/shared`，两个模块各跑一遍） |
+| connector | `org.lance:lance-spark-bundle-3.5_2.12:0.9.0` 与 `org.lance:lance-spark-bundle-4.1_2.13:0.9.0`（集群侧内置 Lance 14.0.3，服务端预览使用 lance-core 15.0.0） |
+| Spark / Scala | 3.5.9 / 2.12 与 4.1.2 / 2.13，JDK 17 |
+| 用例 | `LanceCatalogLiveTests`，9 个（源码在 `lakehouse-rest-spark/shared`，两个模块各跑一遍） |
 | 脚本 | `./scripts/e2e-lance-spark.sh`（起服务端 → 台账校验 → 3.5 与 4.1 各跑一批 → 停服务端） |
 
-验过的七件事：建命名空间（两侧列举一致）、建表 + 写入 + 逐行读回、`SHOW TABLES` 的
+验收覆盖建命名空间（两侧列举一致）、建表 + 写入 + 逐行读回、`SHOW TABLES` 的
 完整 id 形状、`OPTIMIZE` / `VACUUM` 两条维护语句、schema 不存在时建表失败、
-只读令牌被这一面拒掉、以及 `declare` 之后 `is_only_declared=true` 那个状态。
+只读令牌拒绝、仅声明状态、原生标签和写入血缘。服务端还按 Spark 提交的版本号预览并核对字段顺序和行值。
 
 **两个 Spark 版本都是真跑过的**（0.8.0 起），而且用的是同一份用例源码：
 
 | | 3.5 | 4.1 |
 | --- | --- | --- |
 | connector 构件 | `lance-spark-bundle-3.5_2.12` | `lance-spark-bundle-4.1_2.13` |
-| 结果 | 7/7 | 7/7 |
+| 结果 | 9/9 | 9/9 |
 | 额外处置 | 给 `spark-catalyst` 排除 arrow（§5.1） | 不用排除（Spark 4.1 自带 arrow 18.3.0，实测不冲突） |
 
 **没验的**，别当成验过：
@@ -164,7 +164,8 @@ OPTIMIZE `lance_catalog`.`sales`.`orders` WITH (
 VACUUM `lance_catalog`.`sales`.`orders` WITH (
   before_timestamp_millis = 1793198845963,
   delete_unverified = FALSE, error_if_tagged_old_versions = TRUE);
--- 输出列：bytes_removed, old_versions
+-- 输出列：bytes_removed, old_versions, data_files_removed, transaction_files_removed,
+--         index_files_removed, deletion_files_removed, failed_deletes
 ```
 
 三条语法规则，违反时都是**解析期的语法错误**，看不出是「差一个小数点」：
@@ -197,7 +198,7 @@ CREATE TABLE lance_catalog.no_such_ns.t (id BIGINT);
 declare（登记一行元数据 + 分配 location） → 客户端在 location 上写数据集
 ```
 
-**Spark 的 DROP TABLE 只解除登记，底层数据集仍保留。** 本项目使用的 Lance Spark 连接器 0.8.0 在 Spark 3.5 和 4.1 上调用 DeregisterTable。直接请求 REST DropTable 仍返回 HTTP 406、业务码 0。直接使用 REST 解除登记可执行以下命令。
+**Spark 的 DROP TABLE 只解除登记，底层数据集仍保留。** 本项目使用的 Lance Spark 连接器 0.9.0 在 Spark 3.5 和 4.1 上调用 DeregisterTable。直接请求 REST DropTable 仍返回 HTTP 406、业务码 0。直接使用 REST 解除登记可执行以下命令。
 
 ```bash
 curl -X POST http://host:18081/lance/v1/table/lance_catalog%24sales%24orders/deregister \
@@ -214,7 +215,9 @@ curl -X POST http://host:18081/lance/v1/table/lance_catalog%24sales%24orders/der
 [`lance-rest-catalog-design.md`](lance-rest-catalog-design.md) §3.1。索引只读、标签只读
 这两条也记在那儿。
 
-### 3.1 凭据：`storage_options` 只被读一次，长作业会过期
+### 3.1 凭据与长作业续期
+
+0.9.0 的实表测试使用本地 FILE 仓库。云端票据仍按[显式重取](frs/p0-credential-refresh.md)安排，未验证 0.9.0 自动续期。以下记录 0.8.0 的行为。
 
 服务端在 `describe?vend_credentials=true` 时把凭据摊进 `storage_options` 并给 `expires_at_millis`。
 但 connector **0.8.0 的 `BaseLanceNamespaceSparkCatalog` 只读一次**：它把
@@ -292,7 +295,7 @@ curl -X POST http://host:18081/lance/v1/table/lance_catalog%24sales%24orders/der
 ### 5.1 arrow 两份
 
 3.5 侧：`spark-catalyst` 传递依赖 `arrow-vector` / `arrow-memory-core` 12.0.1，
-Lance 的 bundle 里 shade 了另一批 arrow（`org.apache.arrow.*`，未 relocate；0.8.0 里是
+Lance 的 bundle 里 shade 了另一批 arrow（`org.apache.arrow.*`，未 relocate；0.9.0 里是
 **15.0.2**）。谁先加载取决于 jar 顺序：12 在前时，Lance 打开数据集走的是 12 的
 `MemoryUtil.directBuffer`，报
 
@@ -305,27 +308,15 @@ java.nio.DirectByteBuffer.<init>(long, int) not available
 arrow 构件（测试期不用 pandas UDF），优化任务的镜像则用 `spark.driver.extraClassPath`
 把 bundle 前置——两个做法同一目的：**让第一个命中的是 bundle 里那份 arrow**。
 
-「只剩一份」得加个限定：排除掉 12 之后类路径上仍有两个 arrow 版本，只是都排在 bundle
-自身之后、不会被加载。`dependency:tree -Dincludes=org.apache.arrow` 在 0.8.0 上的实测：
+排除 Spark 3.5 的旧版 Arrow 后仍需保留 bundle 的加载顺序。Maven 依赖树无法展示已经打入 bundle 的类。可用以下命令核对实际构件，两个版本分别输出 15.0.2 和 18.3.0。
 
-```
-\- org.lance:lance-spark-bundle-3.5_2.12:jar:0.8.0:test
-   +- org.lance:lance-core:jar:12.0.0:test
-   |  +- org.apache.arrow:arrow-vector:jar:18.3.0:test
-   |  +- org.apache.arrow:arrow-memory-netty:jar:18.3.0:test
-   |  \- org.apache.arrow:arrow-dataset:jar:18.3.0:test
-   \- org.lance:lance-namespace-core:jar:0.11.1:test
-      \- org.apache.arrow:arrow-memory-core:jar:15.0.0:test
-```
+~~~bash
+for jar in ~/.m2/repository/org/lance/lance-spark-bundle-{3.5_2.12,4.1_2.13}/0.9.0/*-0.9.0.jar; do
+  unzip -p "$jar" META-INF/maven/org.apache.arrow/arrow-vector/pom.properties | grep '^version='
+done
+~~~
 
-（bundle shade 的是 15.0.2，`lance-core` 12.0.0 的 POM 又带进 18.3.0。18 与 15 混搭没炸，
-只因为谁先加载已定；换 connector 版本要重跑一遍再下同样的结论。）
-
-4.1 侧是另一种情况：Spark 4.1.2 自带 arrow **18.3.0**（`provided` 作用域，本来就排在
-bundle 前面），而 0.8.0 的 bundle 里是 15.0.2。**这一版没有加排除，7 个用例全绿**
-（含写入与 `OPTIMIZE`，都真的走 arrow）。不加的理由：4.1 的 `ArrowConverters` 还在用
-Spark 自己那份，摘掉的破坏面比 3.5 大；既然不炸就不动它。这条是**实测结论**，不是
-推断——换 connector 版本时要重跑一遍再下同样的结论。
+Spark 4.1.2 和 4.1 bundle 0.9.0 都使用 Arrow 18.3.0，保留 Spark 的 provided 依赖。升级时要重新验证写入和 `OPTIMIZE`。
 
 ### 5.2 `NamedArgument` 两份（0.8.0 起不再发生）
 
@@ -363,7 +354,7 @@ NoSuchMethodError: 'void org.apache.spark.sql.catalyst.plans.logical
 
 ## 7. 怎么验证
 
-一个命令，它会自己起服务端、跑台账校验与两批用例（3.5 与 4.1 各 7 个）、然后停掉服务端：
+一个命令，它会自己起服务端、跑台账校验与两批用例（3.5 与 4.1 各 9 个）、然后停掉服务端：
 
 ```bash
 mvn -o install -DskipTests      # 脚本用 server 的 jar，先打出来

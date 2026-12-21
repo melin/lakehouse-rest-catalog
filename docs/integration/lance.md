@@ -6,7 +6,7 @@
 
 ## 配置
 
-先创建 LANCE 类型的 lance_catalog，按[Spark 版本表](spark.md)选择 bundle 0.8.0。驱动和执行器需支持其原生库。以下放在 properties 文件中，保留分隔符字面量。
+先创建 LANCE 类型的 lance_catalog，按[Spark 版本表](spark.md)选择 bundle 0.9.0。驱动和执行器需支持其原生库。以下放在 properties 文件中，保留分隔符字面量。
 
 ~~~properties
 spark.sql.extensions=org.lance.spark.extensions.LanceSparkSessionExtensions
@@ -38,7 +38,7 @@ SELECT id, name FROM lance_catalog.shop.labels ORDER BY id;
 
 敏感数据页面选择采样扫描，对应 `SAMPLED` 和 `IN_PROCESS`。按列取最新版本头部样本，发现记录只保存打码样本。此扫描使用受控服务端读取权限，独立于普通用户预览。采样失败计入失败表，请检查清单、路径和预算。Spark 远程扫描使用独立链路。
 
-服务端的 `lakehouse-rest-native-preview` 模块引入 [lance-core 15.0.0](https://github.com/lance-format/lance/releases/tag/v15.0.0)。Spark 3.5、4.1 和优化任务沿用独立发布的 [Spark bundle 0.8.0](https://repo.maven.apache.org/maven2/org/lance/lance-spark-root/0.8.0/lance-spark-root-0.8.0.pom)，内置 Lance 12.0.0。不要把服务端的 JNI 包额外放进 Spark 类路径。JDK 17 的可执行 jar 在清单里开放 java.nio。IDE 直接运行主类时添加 `--add-opens=java.base/java.nio=ALL-UNNAMED`。运行主机需支持对应 JNI 库并允许加载临时目录中的原生库。
+服务端的 `lakehouse-rest-native-preview` 模块引入 [lance-core 15.0.0](https://github.com/lance-format/lance/releases/tag/v15.0.0)。Spark 3.5、4.1 和优化任务沿用独立发布的 [Spark bundle 0.9.0](https://repo.maven.apache.org/maven2/org/lance/lance-spark-root/0.9.0/lance-spark-root-0.9.0.pom)，内置 Lance 14.0.3。不要把服务端的 JNI 包额外放进 Spark 类路径。JDK 17 的可执行 jar 在清单里开放 java.nio。IDE 直接运行主类时添加 `--add-opens=java.base/java.nio=ALL-UNNAMED`。运行主机需支持对应 JNI 库并允许加载临时目录中的原生库。
 
 ## 常见失败
 

@@ -5,7 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.LinkedHashMap;
+import org.apache.spark.sql.catalyst.expressions.GenericRowWithSchema;
 import org.apache.spark.sql.catalyst.parser.ParseException;
+import org.apache.spark.sql.types.DataTypes;
+import org.apache.spark.sql.types.StructType;
 import org.apache.spark.sql.execution.SparkSqlParser;
 import org.junit.jupiter.api.Test;
 
@@ -26,6 +30,25 @@ import org.junit.jupiter.api.Test;
 class TableOptimizerJobTests {
 
     private final SparkSqlParser parser = new SparkSqlParser();
+
+    @Test
+    void lanceVacuumDistinguishesEmptyCleanupFilesAndFailures() {
+        var schema = new StructType();
+        for (String key : new String[]{"bytes_removed", "old_versions", "data_files_removed",
+                "transaction_files_removed", "index_files_removed", "deletion_files_removed", "failed_deletes"}) {
+            schema = schema.add(key, DataTypes.LongType, false);
+        }
+        var metrics = new LinkedHashMap<String, String>();
+        var empty = new GenericRowWithSchema(new Object[]{0L, 0L, 0L, 0L, 0L, 0L, 0L}, schema);
+        assertFalse(TableOptimizerJob.lanceVacuumChanged(empty, metrics));
+        var files = new GenericRowWithSchema(new Object[]{0L, 0L, 1L, 2L, 3L, 4L, 0L}, schema);
+        assertTrue(TableOptimizerJob.lanceVacuumChanged(files, metrics));
+        assertEquals("3", metrics.get("index-files-removed"));
+        var partial = new GenericRowWithSchema(new Object[]{128L, 2L, 1L, 0L, 0L, 0L, 1L}, schema);
+        var failure = assertThrows(IllegalStateException.class,
+                () -> TableOptimizerJob.lanceVacuumChanged(partial, metrics));
+        assertTrue(failure.getMessage().contains("failed_deletes=1"));
+    }
 
     @Test
     void systemTableSuffixIsQuotedAndCatalogQualified() {

@@ -8,8 +8,8 @@
 
 | 引擎 | Paimon | Iceberg | 原生 Lance |
 | --- | --- | --- | --- |
-| Spark 3.5.9 / Scala 2.12 | 2.1.0 | 1.11.0 | bundle 0.8.0 |
-| Spark 4.1.2 / Scala 2.13 | 2.1.0 | 1.11.0 | bundle 0.8.0 |
+| Spark 3.5.9 / Scala 2.12 | 2.1.0 | 1.11.0 | bundle 0.9.0 |
+| Spark 4.1.2 / Scala 2.13 | 2.1.0 | 1.11.0 | bundle 0.9.0 |
 | Flink 1.20.1 | paimon-flink-1.20 | iceberg-flink-runtime-1.20 | 未纳入本项目实表验收 |
 | Flink 2.3.0 | paimon-flink-2.2 | iceberg-flink-runtime-2.3 | 未纳入本项目实表验收 |
 

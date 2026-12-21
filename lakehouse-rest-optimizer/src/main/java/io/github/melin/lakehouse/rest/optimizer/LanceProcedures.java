@@ -38,7 +38,7 @@ import java.util.Map;
  *       （见 {@code LanceOptimizationOptions} 的类注释）。</li>
  *   <li>输出列名：{@code OPTIMIZE} 给 {@code fragments_removed} / {@code fragments_added} /
  *       {@code files_removed} / {@code files_added}，{@code VACUUM} 给
- *       {@code bytes_removed} / {@code old_versions}。</li>
+ *       {@code bytes_removed} / {@code old_versions}、四类文件删除数和 {@code failed_deletes}。</li>
  * </ol>
  *
  * <p><b>为什么仍然走 SQL 而不是 Java API。</b>与另两种格式同一条理由：connector 的版本由

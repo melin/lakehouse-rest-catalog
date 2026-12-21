@@ -147,7 +147,7 @@
 			     这个类名，0.4.0 起才是 `org.lance.*`（0.0.x 是 `com.lancedb.lance.*`），
 			     升到 0.4 以下会让建会话直接失败。
 		-->
-		<lance.version>0.8.0</lance.version>
+		<lance.version>0.9.0</lance.version>
 		<!--
 			用哪个 Spark 版本的 bundle。默认值给 3.5 模块与 optimizer（都跑在 3.5 上），
 			`lakehouse-rest-spark-4.1` 覆盖成 `lance-spark-bundle-4.1_2.13`。

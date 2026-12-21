@@ -53,7 +53,7 @@
 
 				spark-catalyst 传递依赖 arrow-vector / arrow-memory-core / arrow-memory-netty
 				12.0.1（Spark 3.5 的版本），而 Lance 的 bundle 里 shade 了另一份 arrow
-				（`org.apache.arrow.*`，未 relocate；0.8.0 里是 15.0.2，0.4.0 也是）。
+				（`org.apache.arrow.*`，未 relocate；0.9.0 里是 15.0.2）。
 				同名类谁加载取决于 jar 顺序——按声明顺序 arrow 12 在前，
 				于是 Lance 打开数据集时走的是 12 的 `MemoryUtil.directBuffer`，报
 				`UnsupportedOperationException: sun.misc.Unsafe or
@@ -67,14 +67,8 @@
 				本模块的测试不用 Spark 的 pandas UDF / ArrowConverters，遮住 Spark 的 arrow
 				不影响任何现有用例）。
 
-				**「只剩一份」是就加载顺序说的，不是说类路径上只有一个 arrow jar。**
-				`dependency:tree -Dincludes=org.apache.arrow` 实测（0.8.0）：
-				bundle 自己的 POM 以普通依赖带进 `arrow-vector/format/memory-netty/c-data/
-				dataset:18.3.0`，`lance-namespace-core:0.11.1` 又带进
-				`arrow-memory-core:15.0.0`。这些 jar 都排在 bundle 自身**之后**，
-				类加载先命中 shade 进去的 15.0.2，它们只多一次解析、不改变结果
-				——7 个 Lance 用例里写入与 `OPTIMIZE` 都真的走 arrow，全绿。
-				换 connector 版本时要重新跑一遍再下这个结论。
+				bundle 里的 Arrow 类不会完整反映在 Maven 依赖树中。升级时核对
+				jar 内的 arrow-vector/pom.properties，并复验数据写入和 OPTIMIZE。
 			-->
 			<exclusions>
 				<exclusion>
