@@ -1132,7 +1132,11 @@ public class LineageService {
                 || (!edge.getSourceRef().isEmpty() && !visibility.allows(edge.getSourceRef()))) {
             return false;
         }
-        if (edge.getFieldDigest() != null && !edge.getFieldDigest().equals(visibility.assets.digest(edge))) {
+        // 旧边只有名字，无法证明它属于当前受管表。保留原始审计记录，不向同名新列投影。
+        if (edge.getFieldDigest() == null) {
+            if (!visibility.assets.id(edge.getTargetRef()).isEmpty()
+                    || !visibility.assets.id(edge.getSourceRef()).isEmpty()) return false;
+        } else if (!visibility.assets.matches(edge)) {
             return false;
         }
         return !concealed.computeIfAbsent(edge.getTargetRef(), this::hiddenLineageColumns)
@@ -1255,7 +1259,8 @@ public class LineageService {
         var fields = Identities.parse(run.getColumnIdentities()).values();
         java.util.function.BiPredicate<String, String> current = (ref, name) -> {
             var expected = fields.get(columnKey(ref, name));
-            return expected == null || expected.equals(visibility.assets.field(ref, name));
+            return expected == null ? visibility.assets.id(ref).isEmpty()
+                    : expected.equals(visibility.assets.field(ref, name));
         };
         if (splitTargetRefs(run.getTargetRefs()).stream().noneMatch(visibility::allows)) {
             throw ApiException.managementNotExist(

@@ -44,6 +44,8 @@ class MultiFormatGovernanceTests {
 
     @Autowired io.github.melin.lakehouse.rest.service.DataPolicyService service;
     @Autowired MockMvc mvc;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+
     @Autowired CatalogRepository catalogs;
     @Autowired TableRepository tables;
     @TempDir Path warehouse;
@@ -209,7 +211,7 @@ class MultiFormatGovernanceTests {
     }
 
     @Test
-    void concurrentPublish() throws Exception {
+    void concurrentPublishAndLegacyLineage() throws Exception {
         catalog("race", "ICEBERG");
         call(200, post("/v1/race/namespaces"), "{\"namespace\":[\"src\"]}");
         call(200, post("/v1/race/namespaces/src/tables"), """
@@ -242,6 +244,15 @@ class MultiFormatGovernanceTests {
             pool.shutdownNow();
         }
 
+        String ref = "race.src.orders";
+        var old = capture(ref, "legacy-race");
+        assertEquals(1, jdbc.update("update lakehouse_lineage_run set asset_ids=null, column_identities=null where run_id=?", "legacy-race"));
+        assertEquals(1, jdbc.update("update lakehouse_lineage_column_edge set field_digest=null where target_ref=?", ref));
+        assertEquals(0, call(200, get(old), null).at("/targets/0/columns").size());
+        assertEquals(0, call(200, get(M + "/lineage/columns?direction=upstream&ref=" + ref), null).get("columns").size());
+        capture(ref, "fresh-race");
+        assertEquals(0, call(200, get(old), null).at("/targets/0/columns").size());
+        assertEquals(1, call(200, get(M + "/lineage/columns?direction=upstream&ref=" + ref), null).get("columns").size());
     }
 
     @Test
@@ -318,7 +329,7 @@ class MultiFormatGovernanceTests {
         // 重新发布策略并不能让历史列边绑定新字段。独立核对标签展开也拒绝漂移。
         call(200, put(policy), MASK.replace("{\"masks\"", "{\"baseVersion\":1,\"masks\""));
         assertEquals(0, call(200, get(run), null).at("/targets/0/columns").size());
-        assertEquals(0, call(200, get(M + "/lineage/columns?ref=gov-lance.src.orders"), null)
+        assertEquals(0, call(200, get(M + "/lineage/columns?direction=upstream&ref=gov-lance.src.orders"), null)
                 .get("columns").size());
         call(200, put(M + "/tag-mask-bindings"), """
                 {"catalog":"gov-lance","tagKey":"owner.team","mask":{"fn":"hash","args":["MD5"]}}
