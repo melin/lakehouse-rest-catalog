@@ -259,10 +259,7 @@ public class ExecutionClusterProbeService {
     /**
      * dry-run 建一个 Job（{@code fieldValidation=Strict}）+ 查 serviceAccount 是否存在。
      *
-     * <p>准入层能拦的都在这一步暴露：配额、PodSecurity、SA 不存在、镜像策略名字非法。
-     * 有一件事它**看不出来**：镜像拉不下来（dry-run 不会真的拉）。因此当镜像是私有仓库
-     * （含 {@code .} 的 registry 主机）而没配 {@code imagePullSecrets} 时，主动降级成警告——
-     * 这条提示比等用户看到 {@code ErrImagePull} 有价值。
+     * <p>Job 预演不会创建 Pod，也不能通过 registry 域名判断仓库是否公开。
      */
     private ProbeStep admissionStep(KubernetesClient client, ResolvedCluster cluster) {
         String serviceAccount = cluster.serviceAccount();
@@ -289,19 +286,22 @@ public class ExecutionClusterProbeService {
             String detail = classified.getMessage() + "（dry-run 不落库，只走准入链路）";
             return failed("4", "准入预演", detail, classified.fix(), ProbeReason.ADMISSION);
         }
-        if (cluster.imagePullSecrets().isEmpty() && looksPrivate(cluster.image())) {
-            return new ProbeStep("4", "准入预演", "WARN",
-                    "准入链路通过（配额与 PodSecurity 都没问题），但镜像是私有仓库且没配 imagePullSecrets",
-                    "补上 imagePullSecrets 的名字，或确认该命名空间已有默认拉取凭据。"
-                            + "dry-run 不会真的拉镜像，这一项它看不出来——漏了的表现是 Pod 起来后 ErrImagePull",
-                    null);
-        }
-        return new ProbeStep("4", "准入预演", "PASS", "dry-run 建 Job 通过（准入链路、配额、PodSecurity 都没问题）",
-                null, "ns " + cluster.namespace() + " · image " + cluster.image());
+        return admissionResult(cluster.namespace(), cluster.image(), cluster.imagePullSecrets());
     }
 
-    /** 判定「这看起来是个私有仓库」：镜像的第一段含 {@code .} 或 {@code :}（registry 主机），且不是常见公共库。 */
-    private static boolean looksPrivate(String image) {
+    static ProbeStep admissionResult(String namespace, String image, List<String> pullSecrets) {
+        if (pullSecrets.isEmpty() && usesCustomRegistry(image)) {
+            return new ProbeStep("4", "准入预演", "WARN",
+                    "Job 准入通过，未配置 imagePullSecrets。预演不会拉取镜像，仓库访问权限尚未验证。",
+                    "公开镜像无需配置凭据。私有镜像请确认节点或服务账号已有拉取权限，或配置 imagePullSecrets。"
+                            + "实际拉取结果请查看 Pod 事件。",
+                    null);
+        }
+        return new ProbeStep("4", "准入预演", "PASS", "Job 准入通过，尚未验证 Pod 创建和镜像拉取。",
+                null, "ns " + namespace + " · image " + image);
+    }
+
+    private static boolean usesCustomRegistry(String image) {
         if (image == null) {
             return false;
         }
