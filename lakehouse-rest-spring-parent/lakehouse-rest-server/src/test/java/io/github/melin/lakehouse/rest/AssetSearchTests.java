@@ -96,10 +96,22 @@ class AssetSearchTests {
         return tag;
     }
 
+    @Test void tagPruningKeepsUnmatchedMaskInputsAndSkipsUnrelatedSchemas() {
+        when(tags.findByCatalogNameAndEnabledTrue("paimon"))
+                .thenReturn(List.of(tag("phone", "contact"), tag("phone", "restricted")));
+        var miss = new Query("unrelated", Kind.TAG, null, null, null, 0, 20);
+        assertEquals(0, search.search(miss).total());
+        verifyNoInteractions(schemas, tables);
+        when(scope.preview(any(), any(), any(), any())).thenReturn(new DataPolicyService.PreviewPolicy(
+                "hash", 1, null, Map.of("phone", Map.of()), List.of(), List.of()));
+        assertEquals(0, search.search(new Query("contact", Kind.TAG, null, null, null, 0, 20)).total());
+        verify(schemas, times(1)).searchSchema(any());
+    }
+
     @Test void policyAndRevocationPrecedeMatchingAndCounts() {
         var disabled = tag("", "disabled");
         disabled.setEnabled(false);
-        when(tags.findByCatalogName("paimon"))
+        when(tags.findByCatalogNameAndEnabledTrue("paimon"))
                 .thenReturn(List.of(tag("", "team"), tag("amount", "money"),tag("phone", "private"),
                         tag("email", "masked"), tag("dropped", "stale"), disabled));
         when(scope.preview(any(),any(),any(),any())).thenReturn(new DataPolicyService.PreviewPolicy(

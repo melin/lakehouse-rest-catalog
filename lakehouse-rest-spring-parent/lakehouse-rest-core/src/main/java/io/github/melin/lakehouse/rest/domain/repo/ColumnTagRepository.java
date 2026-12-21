@@ -33,6 +33,8 @@ public interface ColumnTagRepository extends JpaRepository<ColumnTagEntity, Long
     /** 按 catalog 过滤的全量列表（量级「几十到几百」，内存切页）。 */
     List<ColumnTagEntity> findByCatalogName(String catalogName);
 
+    List<ColumnTagEntity> findByCatalogNameAndEnabledTrue(String catalogName);
+
     /** 取某张表的全部标签（**含表级标签**，其 {@code column_name} 是空串）。 */
     List<ColumnTagEntity> findByCatalogNameAndDatabaseNameAndTableName(
             String catalogName, String databaseName, String tableName);

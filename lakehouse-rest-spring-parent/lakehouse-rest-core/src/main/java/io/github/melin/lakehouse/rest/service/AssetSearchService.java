@@ -135,13 +135,18 @@ public class AssetSearchService {
         var scope = showTags || q.accepts(Kind.COLUMN) ? policies.searchPolicies(prefix) : null;
         var byTable = new HashMap<Key, List<ColumnTagEntity>>();
         if (showTags || scope != null && scope.needsTags()) {
-            for (var tag : tags.findByCatalogName(prefix)) {
+            for (var tag : tags.findByCatalogNameAndEnabledTrue(prefix)) {
                 if (!tag.isEnabled()) continue;
                 var key = new Key(tag.getDatabaseName(), tag.getTableName());
                 byTable.computeIfAbsent(key, k -> new ArrayList<>()).add(tag);
             }
         }
-        if (q.kind() == Kind.TAG && byTable.isEmpty()) return;
+        if (q.kind() == Kind.TAG) {
+            // 只淘汰不可能命中的整张表。候选表仍保留全部标签，防止漏算非命中标签触发的脱敏。
+            byTable.values().removeIf(labels -> labels.stream().noneMatch(
+                    tag -> rank.score(tag.getTagKey(), null, tag.getTagValue()) > 0));
+            if (byTable.isEmpty()) return;
+        }
         var namespaces = new HashMap<String, String>();
         for (var db : databases.findAllByCatalogIdOrderByNameAsc(catalog.getId())) {
             namespaces.put(db.getId(), db.getName());

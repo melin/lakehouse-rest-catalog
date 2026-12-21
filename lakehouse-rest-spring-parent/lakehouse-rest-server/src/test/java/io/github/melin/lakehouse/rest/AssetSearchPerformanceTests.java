@@ -31,6 +31,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 @ActiveProfiles("test")
 @EnabledIfSystemProperty(named = "search.benchmark", matches = "true")
 class AssetSearchPerformanceTests {
+    @Autowired ColumnTagRepository tags;
     @Autowired CatalogRepository catalogs;
     @Autowired DatabaseRepository databases;
     @Autowired TableRepository tables;
@@ -103,6 +104,27 @@ class AssetSearchPerformanceTests {
         measure("reader", Kind.COLUMN, "amount", 0, 3);
         measure("root", Kind.TAG, "none", 0, 0);
         measure("root", null, "amount", 0, 4100);
+        var labels = new ArrayList<ColumnTagEntity>();
+        for (int i = 0; i < 100; i++) {
+            for (int j = 0; j < 10; j++) {
+                var label = new ColumnTagEntity();
+                label.setCatalogName("bench_lance");
+                label.setDatabaseName("dw");
+                label.setTableName("orders_" + i);
+                label.setColumnName("amount");
+                label.setColumnRefHash(io.github.melin.lakehouse.rest.scan.ColumnRefs.hash(
+                        "bench_lance", "dw", label.getTableName(), "amount"));
+                label.setTagKey("classification_" + j);
+                label.setTagValue("batch_" + i + "_end");
+                label.markCreated("root", 1L);
+                labels.add(label);
+            }
+        }
+        tags.saveAll(labels);
+        measure("root", Kind.TAG, "nonexistent", 0, 0);
+        assertEquals(0, reads.get());
+        measure("root", Kind.TAG, "batch_42_end", 0, 10);
+        assertEquals(1, reads.get());
     }
 
     private void measure(String user, Kind kind, String keyword, int offset, int expected) {
