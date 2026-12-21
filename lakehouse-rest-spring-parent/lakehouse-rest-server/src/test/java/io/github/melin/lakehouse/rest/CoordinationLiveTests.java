@@ -42,6 +42,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -310,6 +311,9 @@ class CoordinationLiveTests {
         Path dir = Path.of(args[1]);
         try (var app = boot(store(args[0]), dir, true)) {
             Files.createFile(dir.resolve("ready"));
+            await(() -> Files.exists(dir.resolve("schema")), 90);
+            addColumn(app, "child_note");
+            Files.createFile(dir.resolve("altered"));
             await(() -> Files.exists(dir.resolve("scan")), 90);
             app.getBean(OptimizationDispatcher.class).scan();
             Files.createFile(dir.resolve("scanned"));
@@ -360,6 +364,11 @@ class CoordinationLiveTests {
                 new OptimizationDtos.UpdateTablePolicyRequest(true, 3600, null), "test");
     }
 
+    private static void addColumn(ConfigurableApplicationContext app, String name) {
+        app.getBean(TableService.class).alter("jobs", "db", "first", new TableDtos.AlterTableRequest(
+                List.of(Map.of("action", "addColumn", "fieldNames", List.of(name), "dataType", "BIGINT"))));
+    }
+
     private static void replicas(Store store, Path dir) throws Exception {
         var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-Xmx600m", "-cp", System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")),
@@ -374,6 +383,16 @@ class CoordinationLiveTests {
             seed(app, dir);
             await(() -> !process.isAlive() || Files.exists(dir.resolve("ready")), 90);
             assertTrue(process.isAlive());
+            Files.createFile(dir.resolve("schema"));
+            addColumn(app, "parent_note");
+            await(() -> Files.exists(dir.resolve("altered")), 30);
+            var current = app.getBean(TableService.class).get("jobs", "db", "first");
+            var fields = current.schema().getFields();
+            assertEquals(3, fields.size());
+            assertEquals(List.of("child_note", "id", "parent_note"),
+                    fields.stream().map(TypeDtos.DataField::getName).sorted().toList());
+            assertEquals(3L, fields.stream().map(TypeDtos.DataField::getId).distinct().count());
+            System.out.println("SCHEMA_RACE_OK " + store.vendor);
             Files.createFile(dir.resolve("scan"));
             dispatcher.scan();
             await(() -> Files.exists(dir.resolve("scanned")), 15);
