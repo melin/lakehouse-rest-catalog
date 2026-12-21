@@ -71,6 +71,16 @@ USE `lakehouse_catalog`;
         primary key (id)
     ) comment='业务知识来源' engine=InnoDB;
 
+    create table lakehouse_business_source_event (
+        checked_at bigint not null comment '检查时间',
+        generation bigint comment '操作代次',
+        id bigint not null auto_increment comment '事件编号',
+        action varchar(40) not null comment '操作或失败类别',
+        source_id varchar(129) not null comment '来源',
+        actor varchar(255) not null comment '操作者',
+        primary key (id)
+    ) comment='来源访问审计' engine=InnoDB;
+
     create table lakehouse_business_version (
         version_no integer not null comment '定义版本',
         domain_revision bigint not null comment '提交时业务域修订号',
@@ -830,6 +840,9 @@ USE `lakehouse_catalog`;
 
     alter table lakehouse_branch 
        add constraint uk_branch unique (table_id, name);
+
+    create index idx_source_event
+       on lakehouse_business_source_event (source_id, id);
 
     create index idx_business_revision
        on lakehouse_business_version (domain_id, domain_revision, id);
