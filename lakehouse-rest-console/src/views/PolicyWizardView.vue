@@ -275,7 +275,7 @@
       <div class="pc-wizard-rail">
         <PanelCard title="这份策略能挡住什么" class="pc-gap">
           <p v-if="format === LANCE" class="pc-wizard-note">
-            原生 Lance 支持发布策略，受保护表的存储凭据请求会受限。控制台未提供数据预览。
+            原生 Lance 支持发布策略，受保护表的存储凭据请求会受限。本地 FILE 数据集可在表详情按当前身份预览。
             Spark 读取时是否执行策略需在对应连接器上验证，直接读取文件不受策略约束。
           </p>
           <ul v-else class="pc-wizard-impact">

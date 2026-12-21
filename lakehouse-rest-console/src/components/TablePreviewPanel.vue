@@ -2,7 +2,7 @@
   <div class="tp">
     <!-- ------------------------------- 工具行 -------------------------------->
     <div class="tp-tools">
-      <el-input v-model.trim="snapshotInput" size="small" clearable placeholder="快照 ID（默认最新）"
+      <el-input v-model.trim="snapshotInput" size="small" clearable :placeholder="lance ? 'Lance 版本号（默认最新）' : '快照 ID（默认最新）'"
                 style="width: 220px" :disabled="loading" @change="selectSnapshot" />
       <el-popover
         v-if="partitionFields.length"
@@ -219,6 +219,7 @@ import { describeError } from '@/api/client.js'
 import { previewApi } from '@/api/preview.js'
 
 const props = defineProps({
+  lance: Boolean,
   /** 表的内部 id（表详情响应里的 `id`） */
   tableId: { type: String, required: true },
   /** 全量列名 `[{ name, type }]`：投影多选框的选项来源（响应里只有被投影的那几列） */
@@ -334,7 +335,7 @@ const emptyText = computed(() => {
     return '本页尚无匹配行，可加载更多继续读取'
   }
   if (scanned.filesInTable === 0) {
-    return '这张表还没有数据文件（还没有成功提交过写快照）'
+    return props.lance ? '当前版本没有可预览的行' : '这张表还没有数据文件（还没有成功提交过写快照）'
   }
   if (filters.value.length) {
     return '没有匹配的行，换一个条件或清空过滤条'
@@ -593,8 +594,8 @@ function describePreviewError(failure) {
   if (status === 404) {
     return {
       type: 'error',
-      message: '表或快照不存在（快照可能已被清理）',
-      hint: '切回最新快照，或到「快照」页确认这个版本还在。',
+      message: props.lance ? '表或 Lance 版本不存在' : '表或快照不存在（快照可能已被清理）',
+      hint: props.lance ? '清空版本号，或在「版本」页确认版本仍可读取。' : '切回最新快照，或到「快照」页确认这个版本还在。',
     }
   }
   if (status === 409) {

@@ -1389,7 +1389,7 @@ check("建命名空间的名字校验与服务端 id 段白名单一致，且挡
 #  · id 各自拼 → 命名空间那一段用了叶子名还是整串，只有请求发出去才知道，而 404 会被
 #    渲染成「这张表不存在」，表明明在列表里；
 #  · 存储优化面板不传 format → 面板按 Paimon 的键名渲染，Lance 表上每一项都点不动；
-#  · 原生 Lance 的策略列依赖详细 manifest，数据预览仍没有对应工厂。
+#  · 原生 Lance 的策略列依赖详细 manifest，数据预览须按名称解析受权表 ID。
 LANCE_TABLE_VIEW = os.path.join(CONSOLE_DIR, "src/views/LanceTableView.vue")
 ROUTER_SOURCE = read(os.path.join(CONSOLE_DIR, "src/router/index.js"))
 lance_table_view = read(LANCE_TABLE_VIEW)
@@ -1401,12 +1401,15 @@ lance_table_wiring = {
         and lance_table_view.count("lanceId(") == 1,
     "存储优化面板显式传 format=\"LANCE\"（缺省会落回 Paimon 的键名）":
         'format="LANCE"' in lance_table_view,
-    "Lance 保持无预览，策略编辑使用 manifest 的顶层字段":
-        'label="数据预览"' not in lance_table_view and 'label="数据策略"' in lance_table_view
+    "Lance 按表 ID 预览，策略编辑使用 manifest 的顶层字段":
+        'label="数据预览"' in lance_table_view
+        and 'previewApi.lookupTable(prefix.value, namespace.value, table.value)' in lance_table_view
+        and '<TablePreviewPanel' in lance_table_view and ':table-id="preview.id"' in lance_table_view
+        and 'label="数据策略"' in lance_table_view
         and '<TablePolicyPanel' in lance_table_view and 'schema?.fields' in lance_table_view
         and ':columns="governanceColumns"' in lance_table_view,
 }
-check("Lance 表详情页自成一个页面（路由 / id 拼接 / 优化面板格式 / 不给的页签）",
+check("Lance 表详情页自成一个页面（路由 / id 拼接 / 优化面板格式 / 预览与策略）",
       all(lance_table_wiring.values()),
       "\n".join(name for name, ok in lance_table_wiring.items() if not ok))
 

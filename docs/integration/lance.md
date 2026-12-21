@@ -30,6 +30,16 @@ SELECT id, name FROM lance_catalog.shop.labels ORDER BY id;
 
 预期两行。表 ID 为 lance_catalog$shop$labels。除了核对返回行，检查描述中的 location、schema、version，并通过数据集重新打开验证。仅有 declare 记录不能证明数据文件已提交。
 
+## 数据预览和敏感值采样
+
+在原生 Lance 表详情打开「数据预览」。需要表级 SELECT。版本号留空读取最新版本，输入正整数后切换版本。首次预览按行列策略返回可见列，追加数据后默认游标遇到 409 时刷新页面。需要稳定翻页时从第一页起指定同一版本。接口沿用 `snapshotId`，在 Lance 目录中表示版本号。
+
+服务端只读本机可见的 FILE 数据集。使用允许位置，未配置时限仓库内。仅声明位置而没有 manifest 的表不可读。远端 URI、外部基址文件、不能安全映射策略的历史结构不支持。文件数和字节预算按完整分片计算，超大首分片会被拒绝。列表和二进制值只展示大小，结构体展示类型。当前不提供分区选择或统计裁剪。
+
+敏感数据页面选择采样扫描，对应 `SAMPLED` 和 `IN_PROCESS`。按列取最新版本头部样本，发现记录只保存打码样本。此扫描使用受控服务端读取权限，独立于普通用户预览。采样失败计入失败表，请检查清单、路径和预算。Spark 远程扫描使用独立链路。
+
+服务端的 `lakehouse-rest-native-preview` 模块引入 [lance-core 15.0.0](https://github.com/lance-format/lance/releases/tag/v15.0.0)。Spark 3.5、4.1 和优化任务沿用独立发布的 [Spark bundle 0.8.0](https://repo.maven.apache.org/maven2/org/lance/lance-spark-root/0.8.0/lance-spark-root-0.8.0.pom)，内置 Lance 12.0.0。不要把服务端的 JNI 包额外放进 Spark 类路径。JDK 17 的可执行 jar 在清单里开放 java.nio。IDE 直接运行主类时添加 `--add-opens=java.base/java.nio=ALL-UNNAMED`。运行主机需支持对应 JNI 库并允许加载临时目录中的原生库。
+
 ## 常见失败
 
 - 找不到命名空间时检查 parent 和 single_level_ns。URI 只写到 /lance，连接器会追加 /v1。

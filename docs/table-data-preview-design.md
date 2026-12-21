@@ -494,7 +494,7 @@ GET /api/console/v1/tables/{tableId}/partitions?page=1&pageSize=50&keyword=&snap
 
 「详细信息」之后、「快照」之前——它是详情页里第二个"第一眼要看"的东西。两个表详情页（`TableView` 的 Paimon 侧、`IcebergTableView`）挂**同一个组件** `TablePreviewPanel`，只传 `tableId` 与 `format`；组件内部不判断格式（格式差异全在服务端）。
 
-表格式伸缩：Paimon / Iceberg 表有；Format / Object / Lance 表**没有这个页签**（它们不是快照托管表，数据文件也不是 parquet 格式族），不显示比显示一个"不支持"更干净——这与现有「快照/标签/分支」的伸缩规则同一条。
+原生 Lance 目录支持[本地版本预览](integration/lance.md)。Paimon / Iceberg 快照表可预览，Paimon 内的 Format / Object / Lance 表**没有这个页签**（它们不是快照托管表，数据文件也不是 parquet 格式族），不显示比显示一个"不支持"更干净——这与现有「快照/标签/分支」的伸缩规则同一条。
 
 ### 12.2 工具行（面板顶部）
 

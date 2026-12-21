@@ -14,7 +14,7 @@ export const previewApi = {
   /**
    * 按名字换内部 id。
    *
-   * <p>Iceberg 数据预览及 Iceberg、Lance 质量历史需要用内部 ID 定位表。
+   * <p>Iceberg、Lance 的数据预览及质量历史需要用内部 ID 定位表。
    * 此接口只做名称解析，仍需表级 SELECT 权限。
    *
    * @param {string} prefix catalog 的 prefix

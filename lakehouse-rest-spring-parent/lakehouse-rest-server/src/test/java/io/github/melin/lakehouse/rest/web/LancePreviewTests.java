@@ -130,6 +130,13 @@ class LancePreviewTests {
                 new PreviewRequest(null, null, null, 1, null, 99L))).getStatus());
         assertThrows(ApiException.class, () -> previews.preview(target,
                 new PreviewRequest(null, null, null, 1, page.cursor(), 2L)));
+        if ("true".equals(System.getenv("LANCE_PREVIEW_BROWSER"))) {
+            var script = Path.of("..", "..", "scripts", "test-lance-preview.cjs").toAbsolutePath().normalize();
+            var process = new ProcessBuilder("node", script.toString(), String.valueOf(port))
+                    .redirectErrorStream(true).start();
+            process.getInputStream().transferTo(System.out);
+            assertEquals(0, process.waitFor());
+        }
         for (String who : List.of("alice", "other")) {
             var response = mvc.perform(post("/api/console/v1/tables/orders/preview")
                     .header("Authorization","Bearer " + who).contentType("application/json")

@@ -54,6 +54,7 @@
     <PanelCard v-else flush>
       <el-tabs v-model="tab" class="pc-tabs" @tab-change="onTabChange">
         <el-tab-pane label="详细信息" name="details" />
+        <el-tab-pane label="数据预览" name="preview" />
         <el-tab-pane label="版本" name="versions" />
         <el-tab-pane label="标签" name="tags" />
         <el-tab-pane v-if="warehouseFilesAllowed" label="文件列表" name="files" />
@@ -391,6 +392,11 @@
             </template>
           </template>
 
+          <template v-else-if="tab === 'preview'">
+            <ResourceState :loading="preview.loading" :error="preview.error" />
+            <TablePreviewPanel v-if="preview.id" :key="preview.id" :table-id="preview.id" lance />
+          </template>
+
           <TableQualityPanel
             format="LANCE"
             v-else-if="tab === 'quality'"
@@ -410,7 +416,7 @@
               />
               <template v-else>
                 <TipAlert type="info" title="当前列定义来自 Lance manifest" class="pc-hint">
-                  当前版本 {{ detailed.data.version }}。请在查询引擎中验证策略是否生效。直接读取存储文件不受引擎策略约束。
+                  当前版本 {{ detailed.data.version }}。本地 FILE 数据集可在数据预览页查看当前身份的结果。直接读取存储文件不受引擎策略约束。
                 </TipAlert>
                 <TablePolicyPanel
                   v-if="tab === 'policy'"
@@ -469,6 +475,8 @@
 import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
+import TablePreviewPanel from '@/components/TablePreviewPanel.vue'
+import { previewApi } from '@/api/preview.js'
 import CopyText from '@/components/CopyText.vue'
 import IconAction from '@/components/IconAction.vue'
 import JsonBlock from '@/components/JsonBlock.vue'
@@ -513,9 +521,7 @@ import { formatBytes, formatNumber } from '@/utils/format.js'
  *       回收无引用文件）两条语句；`orphan` 在这张格式上恒不可用。</li>
  * </ul>
  *
- * <p><b>为什么没有「数据预览」页签。</b>服务端的预览工厂只有 Paimon 与 Iceberg 两个实现
- * （<code>TablePreviewFactory</code> 的两个 `*PreviewTableFactory`），Lance 没有——挂一个
- * 点开就 400 的页签比不给更糟。这条差距要等服务端补上 Lance 的预览实现再填。
+ * <p>预览按 SELECT 权限解析表 ID，版本号由服务端固定。
  */
 
 const route = useRoute()
@@ -816,6 +822,23 @@ function onTabChange(name) {
 }
 
 const governanceRefresh = ref(0)
+const preview = reactive({ id: null, loading: false, error: '' })
+watch([tab, prefix, namespace, table, governanceRefresh, lanceCatalog], async (_, __, onCleanup) => {
+  Object.assign(preview, { id: null, loading: false, error: '' })
+  if (tab.value !== 'preview' || !lanceCatalog.value) return
+  let active = true
+  onCleanup(() => { active = false })
+  preview.loading = true
+  try {
+    const result = await previewApi.lookupTable(prefix.value, namespace.value, table.value)
+    if (active) preview.id = result.id
+  } catch (error) {
+    if (active) preview.error = describeError(error)
+  } finally {
+    if (active) preview.loading = false
+  }
+}, { immediate: true })
+
 function reloadAll() {
   governanceRefresh.value++
   overview.load()
@@ -846,7 +869,7 @@ watch([prefix, namespace, table], () => {
 }, { immediate: true })
 
 watch(() => route.query.tab, requested => {
-  if (['policy', 'sensitivity', 'quality'].includes(requested)) {
+  if (['policy', 'sensitivity', 'quality', 'preview'].includes(requested)) {
     tab.value = requested
     onTabChange(requested)
   }
