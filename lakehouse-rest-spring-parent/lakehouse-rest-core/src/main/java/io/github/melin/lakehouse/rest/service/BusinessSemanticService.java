@@ -236,6 +236,8 @@ public class BusinessSemanticService {
                 throw ApiException.forbidden("Restricted binding");
             }
             if (id.equals(d.timeField()) && !Set.of("DATE", "TIMESTAMP").contains(types.get(col))) return null;
+            if (id.equals(d.timeField()) && "PAID_CUSTOMERS".equals(d.aggregate())
+                    && !"TIMESTAMP".equals(types.get(col))) return null;
             if (id.equals(b.fieldId())) field = col;
         }
         return new Source(name, field, field == null ? "TABLE" : types.get(field));
@@ -277,7 +279,12 @@ public class BusinessSemanticService {
                 && s != null && s.column() != null, "Unsupported filter");
         if (d.kind() == Kind.METRIC) {
             check(filled(d.grain()) && filled(d.aggregate())
-                    && Set.of("SUM","AVG","COUNT","MIN","MAX").contains(d.aggregate()), "Invalid grain or aggregate");
+                    && Set.of("SUM","AVG","COUNT","MIN","MAX","PAID_CUSTOMERS").contains(d.aggregate()), "Invalid grain or aggregate");
+            if ("PAID_CUSTOMERS".equals(d.aggregate())) {
+                check(d.timeField() != null && d.dependencies().size()==3 && d.filter()==null
+                        && "STRING".equals(s.type()), "Payment metric needs customer key, time, relation, status and test flag");
+                return;
+            }
             check("COUNT".equals(d.aggregate()) || Set.of("INTEGER","DECIMAL","FLOAT").contains(s.type()),
                     "Numeric field required");
         } else check(d.aggregate() == null, "Only metrics may aggregate");
@@ -454,9 +461,18 @@ public class BusinessSemanticService {
                 check(d.kind() != Kind.RELATION || target.definition().kind() == Kind.ENTITY, "Expect entity endpoints");
                 pins.put(dep, target.number());
             }
-            versions.add(new Version(key, own.size()+1, State.DRAFT, d, user(), now, null, null,
+            var draft = new Version(key, own.size()+1, State.DRAFT, d, user(), now, null, null,
                     cmd.action() == Action.ROLLBACK ? "Rollback v" + cmd.number() : null,
-                    pins, src == null ? null : src.type()));
+                    pins, src == null ? null : src.type());
+            if ("PAID_CUSTOMERS".equals(d.aggregate())) {
+                Map<String,Version> live = new HashMap<>();
+                for (var v : b.versions()) live.computeIfAbsent(v.key(),name -> active(b,name,now));
+                var plan = PaymentMetricPlan.compile(draft,live);
+                check("ICEBERG".equals(catalogs.findById(plan.orders().catalogId()).orElseThrow().getCatalogFormat())
+                        && "PAIMON".equals(catalogs.findById(plan.customers().catalogId()).orElseThrow().getCatalogFormat()),
+                        "Expected Iceberg orders and Paimon customers");
+            }
+            versions.add(draft);
             return;
         }
         if (last == null || !Objects.equals(cmd.number(), last.number())) throw ApiException.conflict("Stale version");

@@ -1,5 +1,6 @@
 package io.github.melin.lakehouse.rest.web;
 
+import io.github.melin.lakehouse.rest.service.BusinessMetricService;
 import io.github.melin.lakehouse.rest.service.BusinessSemanticService;
 import io.github.melin.lakehouse.rest.service.BusinessSemanticService.*;
 import java.time.Clock;
@@ -13,6 +14,13 @@ import org.springframework.web.bind.annotation.*;
 public class BusinessDomainController {
     private final BusinessSemanticService service;
     private final Clock clock;
+    private final BusinessMetricService metrics;
+
+    @PostMapping("/{id}/metrics/{key}/versions/{number}/execute")
+    public BusinessMetricService.Result execute(
+            @PathVariable String id, @PathVariable String key, @PathVariable int number) {
+        return metrics.execute(id,key,number);
+    }
 
     public record Create(String id, String owner) {}
 
