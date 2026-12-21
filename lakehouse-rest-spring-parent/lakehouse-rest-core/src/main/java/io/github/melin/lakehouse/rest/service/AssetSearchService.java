@@ -143,6 +143,8 @@ public class AssetSearchService {
                 && authorization.allows(prefix, ResourceType.CATALOG, List.of(), null, Access.DESCRIBE);
         if (!showTags && q.kind() == Kind.TAG) return;
         var selector = authorization.tableSelector(prefix);
+        var explicit = selector.explicitDatabases();
+        if (explicit.isPresent() && explicit.get().isEmpty()) return;
         var scope = showTags || q.accepts(Kind.COLUMN) ? policies.searchPolicies(prefix) : null;
         var byTable = new HashMap<Key, List<ColumnTagEntity>>();
         if (showTags || scope != null && scope.needsTags()) {
@@ -157,24 +159,50 @@ public class AssetSearchService {
         for (var db : databases.findAllByCatalogIdOrderByNameAsc(catalog.getId())) {
             namespaces.put(db.getId(), db.getName());
         }
+        java.util.function.Consumer<TableRepository.SearchRow> collect = row -> {
+            String db = namespaces.get(row.databaseId());
+            if (db == null || !q.matches(q.owner(), row.owner()) || !selector.test(db, row.name())) return;
+            var asset = new Asset(catalog, db, row.table());
+            if (q.accepts(Kind.TABLE)) {
+                asset.add(matches, rank, Kind.TABLE, row.name(), null, BusinessSemanticService.commentOf(asset.table()));
+            }
+            if (scope == null) return;
+            var labels = byTable.getOrDefault(new Key(db, row.name()), List.of());
+            if (q.kind() == Kind.TAG && labels.isEmpty()) return;
+            columns(q, rank, matches, asset, scope, labels, showTags);
+        };
+        if (explicit.isPresent()) {
+            namespaces.forEach((id, db) -> {
+                if (explicit.get().contains(db)) {
+                    collectExplicit(catalog.getId(), id, db, selector, collect);
+                }
+            });
+            return;
+        }
         var page = PageRequest.of(0, BATCH);
         String after = "";
         while (true) {
             var rows = tables.searchRows(catalog.getId(), after, page);
-            for (var row : rows) {
-                String db = namespaces.get(row.databaseId());
-                if (db == null || !q.matches(q.owner(), row.owner()) || !selector.test(db, row.name())) continue;
-                var asset = new Asset(catalog, db, row.table());
-                if (q.accepts(Kind.TABLE)) {
-                    asset.add(matches, rank, Kind.TABLE, row.name(), null, BusinessSemanticService.commentOf(asset.table()));
-                }
-                if (scope == null) continue;
-                var labels = byTable.getOrDefault(new Key(db, row.name()), List.of());
-                if (q.kind() == Kind.TAG && labels.isEmpty()) continue;
-                columns(q, rank, matches, asset, scope, labels, showTags);
-            }
+            rows.forEach(collect);
             if (rows.size() < BATCH) break;
             after = rows.get(rows.size() - 1).id();
+        }
+    }
+
+    /** 先按唯一索引读取表名，再用原始名称取回可见表。数据库排序规则不能替代 Java 的权限判定。 */
+    private void collectExplicit(String catalog, String id, String db, AuthorizationService.TableSelector selector,
+                                 java.util.function.Consumer<TableRepository.SearchRow> collect) {
+        var page = PageRequest.of(0, 2048);
+        String after = "";
+        while (true) {
+            var names = tables.searchNames(catalog, id, after, page);
+            var allowed = names.stream().filter(name -> selector.test(db, name)).toList();
+            for (int i = 0; i < allowed.size(); i += BATCH) {
+                tables.searchNamedRows(catalog, id, allowed.subList(i, Math.min(i + BATCH, allowed.size())))
+                        .forEach(collect);
+            }
+            if (names.size() < page.getPageSize()) return;
+            after = names.get(names.size() - 1);
         }
     }
 

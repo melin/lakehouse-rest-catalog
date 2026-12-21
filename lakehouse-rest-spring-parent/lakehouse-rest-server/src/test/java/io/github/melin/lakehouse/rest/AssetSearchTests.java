@@ -57,7 +57,7 @@ class AssetSearchTests {
                     new ScanColumn("phone", "STRING", "机密"), new ScanColumn("email", "STRING", "机密")));
         }
         when(policy.searchPolicies(any())).thenReturn(scope);
-        when(auth.tableSelector(any())).thenReturn((db, name) -> true);
+        when(auth.tableSelector(any())).thenReturn(new AuthorizationService.TableSelector((db, name) -> true, Optional.empty()));
         when(catalogs.findAll()).thenReturn(list);
         when(auth.allows(any(),any(),any(),any(),any())).thenReturn(true);
     }
@@ -111,7 +111,7 @@ class AssetSearchTests {
         assertEquals(List.of("money","team"), result.hits().stream().map(Hit::name).toList());
         when(auth.allows("paimon", ResourceType.CATALOG, List.of(), null, Access.DESCRIBE)).thenReturn(false);
         assertEquals(0, lookup("治理").total());
-        when(auth.tableSelector("paimon")).thenReturn((db, name) -> false);
+        when(auth.tableSelector("paimon")).thenReturn(new AuthorizationService.TableSelector((db, name) -> false, Optional.of(Set.of())));
         var page = lookup("orders");
         assertFalse(Json.write(page).contains("paimon"));
         assertEquals(2, page.total());
@@ -169,6 +169,31 @@ class AssetSearchTests {
             finish.countDown();
             pool.shutdownNow();
         }
+    }
+
+    @Test void noSelectableTablesSkipsMetadataAndPolicies() {
+        when(auth.tableSelector("paimon")).thenReturn(
+                new AuthorizationService.TableSelector((db, name) -> false, Optional.of(Set.of())));
+        var q = new Query("amount", Kind.COLUMN, "paimon", null, null, null, 0, 20);
+        assertEquals(new Result(List.of(), 0), search.search(q));
+        verifyNoInteractions(tables, databases, tags, policy, schemas);
+    }
+
+    @Test void explicitGrantsUseActualCaseAndRecheckRowsAcrossNamePages() {
+        when(auth.tableSelector("paimon")).thenReturn(new AuthorizationService.TableSelector(
+                (db, name) -> "orders".equalsIgnoreCase(name), Optional.of(Set.of("dw"))));
+        var names = java.util.stream.IntStream.range(0, 2048).mapToObj(i -> "blocked" + (10000 + i)).toList();
+        when(tables.searchNames(eq("paimon"), eq("paimon"), eq(""), any())).thenReturn(names);
+        when(tables.searchNames(eq("paimon"), eq("paimon"), eq("blocked12047"), any()))
+                .thenReturn(List.of("ORDERS", "orders_private"));
+        when(tables.searchNamedRows("paimon", "paimon", List.of("ORDERS"))).thenReturn(List.of(
+                new TableRepository.SearchRow("a", "paimon", "paimon", "ORDERS", "ops", null, null, Map.of()),
+                new TableRepository.SearchRow("b", "paimon", "paimon", "orders_private", "ops", null, null, Map.of())));
+        var result = search.search(new Query("orders", Kind.TABLE, "paimon", null, null, null, 0, 20));
+        assertEquals(1, result.total());
+        assertEquals("ORDERS", result.hits().get(0).name());
+        verify(tables, never()).searchRows(any(), any(), any());
+        verify(tables, times(1)).searchNamedRows(any(), any(), any());
     }
 
     @Test void laterBatchCanDisplaceEarlierHitsAndOffsetsCannotOverflow() {

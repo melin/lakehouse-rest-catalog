@@ -29,11 +29,24 @@ public interface TableRepository extends JpaRepository<TableEntity, String> {
         }
     }
 
-    @Query("""
+    String SEARCH_FIELDS = """
             select new io.github.melin.lakehouse.rest.domain.repo.TableRepository$SearchRow(
                 t.id,t.catalogId,t.databaseId,t.name,t.owner,t.path,t.schemaDoc,t.propertiesJson)
-            from TableEntity t where t.catalogId = :catalog and t.id > :after order by t.id
+            from TableEntity t where t.catalogId = :catalog
+            """;
+
+    @Query("""
+            select t.name from TableEntity t where t.catalogId = :catalog and t.databaseId = :db
+                and t.name > :after order by t.name
             """)
+    List<String> searchNames(@Param("catalog") String catalog, @Param("db") String database,
+                             @Param("after") String after, org.springframework.data.domain.Pageable page);
+
+    @Query(SEARCH_FIELDS + " and t.databaseId = :db and t.name in :names")
+    List<SearchRow> searchNamedRows(@Param("catalog") String catalog, @Param("db") String database,
+                                    @Param("names") List<String> names);
+
+    @Query(SEARCH_FIELDS + " and t.id > :after order by t.id")
     List<SearchRow> searchRows(@Param("catalog") String catalog, @Param("after") String after,
                                org.springframework.data.domain.Pageable page);
 

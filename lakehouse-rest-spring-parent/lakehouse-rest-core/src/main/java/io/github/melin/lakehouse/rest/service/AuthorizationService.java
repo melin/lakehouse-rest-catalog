@@ -246,19 +246,28 @@ public class AuthorizationService {
 
     // ------------------------------------------------------------------ 判定内部
 
+    public record TableSelector(java.util.function.BiPredicate<String, String> allowed,
+                                Optional<Set<String>> explicitDatabases) {
+        private static final TableSelector ALL = new TableSelector((db, table) -> true, Optional.empty());
+
+        public boolean test(String database, String table) {
+            return allowed.test(database, table);
+        }
+    }
+
     /** 每次搜索重新读取有效授权。表授权按库和表名索引，列授权不能放大为整表 SELECT。 */
-    public java.util.function.BiPredicate<String, String> tableSelector(String catalog) {
+    public TableSelector tableSelector(String catalog) {
         String principal = RequestContext.principal();
-        if (!enabled() || isServiceAdmin(principal)) return (db, table) -> true;
+        if (!enabled() || isServiceAdmin(principal)) return TableSelector.ALL;
         var tables = new java.util.HashMap<String, Set<String>>();
         var inherited = new java.util.HashSet<String>();
         for (var grant : effectiveAssignments(principal, catalog)) {
             if (!grantsAccess(grant.getAccess(), Access.SELECT)) continue;
             var scope = ResourceType.parse(grant.getResourceType()).orElse(null);
-            if (scope == ResourceType.CATALOG_ALL) return (db, table) -> true;
+            if (scope == ResourceType.CATALOG_ALL) return TableSelector.ALL;
             if (scope == ResourceType.DATABASE_ALL) {
                 String path = grant.getDatabaseName();
-                if (path == null || path.isEmpty()) return (db, table) -> true;
+                if (path == null || path.isEmpty()) return TableSelector.ALL;
                 inherited.add(path);
             }
             if (scope == ResourceType.TABLE && grant.getObjectName() != null) {
@@ -266,7 +275,10 @@ public class AuthorizationService {
                         .add(grant.getObjectName());
             }
         }
-        return (db, table) -> {
+        // 仅少量显式授权时可按库走名称索引，继承授权或大量授权仍按目录分批遍历。
+        boolean sparse = inherited.isEmpty() && tables.size() <= 8
+                && tables.values().stream().mapToInt(Set::size).sum() <= 128;
+        return new TableSelector((db, table) -> {
             String path = db.indexOf('.') < 0 ? db : joinNamespace(List.of(db.split("\\.")));
             if (tables.getOrDefault(path, Set.of()).contains(table)) return true;
             while (!inherited.contains(path)) {
@@ -275,7 +287,7 @@ public class AuthorizationService {
                 path = path.substring(0, boundary);
             }
             return true;
-        };
+        }, sparse ? Optional.of(Set.copyOf(tables.keySet())) : Optional.empty());
     }
 
     private boolean satisfies(String principalName, String catalogId, ResourceType resourceType,
