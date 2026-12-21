@@ -46,7 +46,15 @@ PYTHON
     case "$format" in PAIMON|ICEBERG|LANCE) ;; *) exit 2 ;; esac
     kill -0 "$pid"
     echo "Testing $v $format"
-    (cd "$tmp" && "$JAVA_HOME/bin/java" -Dmaintenance.port="$port" @"$args" "$format") || failed=1
+    run_dir=$(mktemp -d "$tmp/run.XXXXXX")
+    code=0
+    (cd "$run_dir" && "$JAVA_HOME/bin/java" -Dmaintenance.port="$port" -Dmaintenance.crash=true @"$args" "$format") || code=$?
+    if [[ "$code" != 73 || ! -s "$run_dir/checkpoint.json" ]]; then
+      echo "Missing post-cleanup crash checkpoint for $v $format (exit $code)" >&2
+      failed=1
+      continue
+    fi
+    (cd "$run_dir" && "$JAVA_HOME/bin/java" -Dmaintenance.port="$port" @"$args" "$format" recover) || failed=1
   done
 done
 exit "$failed"

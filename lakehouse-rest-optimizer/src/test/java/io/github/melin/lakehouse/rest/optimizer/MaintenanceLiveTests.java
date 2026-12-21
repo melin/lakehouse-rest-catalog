@@ -33,9 +33,9 @@ import org.junit.jupiter.api.io.TempDir;
 class MaintenanceLiveTests {
     private final ObjectMapper json = new ObjectMapper();
     private final String base = "http://127.0.0.1:" + System.getProperty("maintenance.port");
-    private final String catalog = "opt" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
-    private final String target = catalog + ".shop.orders";
-    private final String control = catalog + ".shop.control";
+    private String catalog = "opt" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+    private String target;
+    private String control;
     @TempDir Path root;
     private boolean lifecycle;
 
@@ -44,8 +44,72 @@ class MaintenanceLiveTests {
         var test = new MaintenanceLiveTests();
         test.lifecycle = true;
         test.root = Files.createTempDirectory(Path.of("").toAbsolutePath(), "warehouse-");
-        test.verify(Format.valueOf(args[0]));
+        Format format = Format.valueOf(args[0]);
+        if (args.length == 2) {
+            test.recover(format);
+        } else {
+            test.verify(format);
+        }
         System.out.println("LIFECYCLE_OK " + args[0]);
+    }
+
+    record Checkpoint(String catalog, String directory, String sql, List<String> files, List<String> control) {}
+
+    private void recover(Format format) throws Exception {
+        var checkpoint = json.readValue(Path.of("checkpoint.json").toFile(), Checkpoint.class);
+        catalog = checkpoint.catalog();
+        root = Path.of(checkpoint.directory());
+        // 故障前已提交但未确认，再次执行同一条语句。
+        var spark = open(format);
+        try {
+            spark.sql(checkpoint.sql()).collect();
+            partialDeletion(spark, format, checkpoint);
+            assertEquals(checkpoint.files(), dataFiles());
+            assertEquals(checkpoint.control(), listing("control"));
+            assertEquals(List.of(1L, 2L, 3L, 4L, 5L, 6L, 7L), ids(spark, catalog + ".shop.orders"));
+            assertEquals(List.of(99L), ids(spark, catalog + ".shop.control"));
+            Files.delete(Path.of("checkpoint.json"));
+            System.out.println("RECOVERY_OK " + format);
+        } finally {
+            spark.stop();
+        }
+    }
+
+    // 在本地文件系统复现两次删除只完成一次。恢复时由各引擎自己判断剩余文件能否回收。
+    private void partialDeletion(SparkSession spark, Format format, Checkpoint checkpoint) throws Exception {
+        Path sample = Path.of(checkpoint.files().get(0));
+        Path dir = sample.getParent().toRealPath();
+        assertTrue(dir.startsWith(root.toRealPath()));
+        String suffix = format == Format.LANCE ? ".lance" : "-0.parquet";
+        Path removed = Files.copy(sample, dir.resolve("data-" + UUID.randomUUID() + suffix));
+        Path leftover = Files.copy(sample, dir.resolve("data-" + UUID.randomUUID() + suffix));
+        if (format != Format.LANCE) {
+            Files.setLastModifiedTime(leftover, FileTime.from(Instant.now().minusSeconds(7 * 86400L)));
+        }
+        Files.delete(removed);
+        var original = Files.getPosixFilePermissions(dir);
+        try {
+            Files.setPosixFilePermissions(dir, java.nio.file.attribute.PosixFilePermissions.fromString("r-xr-xr-x"));
+            assertThrows(java.nio.file.AccessDeniedException.class, () -> Files.delete(leftover));
+        } finally {
+            Files.setPosixFilePermissions(dir, original);
+        }
+        assertTrue(Files.exists(leftover));
+        var options = Map.of("older-than-hours", "96", "dry-run", "false");
+        String cleanup = switch (format) {
+            case PAIMON -> PaimonProcedures.statement(catalog, "orphan", "shop.orders", options, Instant.now());
+            case ICEBERG -> IcebergProcedures.statement(catalog, "orphan", "shop.orders", options, Instant.now());
+            case LANCE -> checkpoint.sql();
+        };
+        for (int i = 0; i < 2; i++) {
+            spark.sql(cleanup).collect();
+            assertFalse(Files.exists(removed));
+            assertEquals(format == Format.LANCE, Files.exists(leftover));
+            assertTrue(dataFiles().containsAll(checkpoint.files()));
+        }
+        // Lance 的未验证文件受保护，只由创建它的夹具清理。
+        if (format == Format.LANCE) Files.delete(leftover);
+        System.out.println("PARTIAL_DELETE_OK " + format);
     }
 
     @Test void paimon() throws Exception { verify(Format.PAIMON); }
@@ -63,6 +127,8 @@ class MaintenanceLiveTests {
     }
 
     private void verify(Format format, boolean cancel) throws Exception {
+        target = catalog + ".shop.orders";
+        control = catalog + ".shop.control";
         boolean lance = format == Format.LANCE;
         var request = HttpRequest.newBuilder(URI.create(base + "/api/management/v1/catalogs"))
                 .header("Authorization", "Bearer root").header("Content-Type", "application/json")
@@ -119,6 +185,14 @@ class MaintenanceLiveTests {
                 assertEquals(untouched, listing("control"));
                 return;
             }
+            Path pending = null;
+            if (lifecycle) {
+                pin(spark, format, true);
+                // 新写入尚未登记的文件不能被当作过期孤儿。Lance 不清除未验证文件。
+                var sample = Path.of(original.get(0));
+                pending = Files.writeString(sample.resolveSibling("data-" + UUID.randomUUID()
+                        + (lance ? ".lance" : "-0.parquet")), "pending");
+            }
             var report = runBatch(format, false);
             System.out.println("MAINTENANCE " + format + " " + report);
             assertEquals("SUCCESS", report.path("status").asText(), report.toString());
@@ -156,7 +230,11 @@ class MaintenanceLiveTests {
                 assertEquals("0", metrics.path("expire.failed-deletes").asText());
                 assertTrue(metrics.has("expire.data-files-removed"));
             }
-            if (lifecycle) verifyCleanup(spark, format, original, snapshots, untouched);
+            if (lifecycle) {
+                assertEquals("pending", Files.readString(pending));
+                Files.delete(pending);
+                verifyCleanup(spark, format, original, snapshots, untouched);
+            }
         } finally {
             spark.stop();
         }
@@ -165,6 +243,46 @@ class MaintenanceLiveTests {
     private List<String> dataFiles() throws Exception {
         return listing("orders").stream().filter(f -> f.endsWith(".parquet") || f.endsWith(".orc")
                 || f.endsWith(".lance")).toList();
+    }
+
+    private void pin(SparkSession spark, Format format, boolean create) throws Exception {
+        String verb = create ? "CREATE" : "DROP";
+        switch (format) {
+            case ICEBERG -> {
+                spark.sql("ALTER TABLE " + target + " " + verb + " TAG frozen").collect();
+                spark.sql("ALTER TABLE " + target + " " + verb + " BRANCH review").collect();
+            }
+            case PAIMON -> {
+                String call = "CALL " + catalog + ".sys." + (create ? "create" : "delete");
+                if (create) {
+                    spark.sql(call + "_tag('shop.orders','frozen')").collect();
+                    spark.sql(call + "_branch('shop.orders','review')").collect();
+                    // REST 分支未物化 schema 时清理必须拒绝，主表数据不能受影响。
+                    var before = dataFiles();
+                    String orphan = PaimonProcedures.statement(catalog, "orphan", "shop.orders",
+                            Map.of("older-than-hours", "96", "dry-run", "false"), Instant.now());
+                    var failure = assertThrows(Exception.class, () -> spark.sql(orphan).collect());
+                    assertTrue(failure.toString().contains("review"), failure.toString());
+                    assertEquals(before, dataFiles());
+                    spark.sql("CALL " + catalog + ".sys.delete_branch('shop.orders','review')").collect();
+                } else {
+                    spark.sql(call + "_tag('shop.orders','frozen')").collect();
+                }
+            }
+            case LANCE -> {
+                var dir = Path.of(dataFiles().get(0)).getParent().getParent();
+                var dataset = Class.forName("org.lance.Dataset");
+                try (var handle = (AutoCloseable) dataset.getMethod("open", String.class).invoke(null, dir.toString())) {
+                    var tags = dataset.getMethod("tags").invoke(handle);
+                    if (create) {
+                        var version = dataset.getMethod("version").invoke(handle);
+                        tags.getClass().getMethod("create", String.class, long.class).invoke(tags, "frozen", version);
+                    } else {
+                        tags.getClass().getMethod("delete", String.class).invoke(tags, "frozen");
+                    }
+                }
+            }
+        }
     }
 
     private void verifyCleanup(SparkSession spark, Format format, List<String> old, List<String> snapshots,
@@ -192,6 +310,20 @@ class MaintenanceLiveTests {
         };
         System.out.println("EXPIRY " + sql);
         Thread.sleep(1200);
+        var rows = spark.sql("SELECT id FROM " + target).toLocalIterator();
+        var observed = new java.util.ArrayList<Long>();
+        observed.add(rows.next().getLong(0));
+        Path pinned = Path.of(old.get(0));
+        var digest = java.security.MessageDigest.getInstance("SHA-256");
+        var expected = digest.digest(Files.readAllBytes(pinned));
+        try (var reader = Files.newInputStream(pinned)) {
+            digest.update((byte) reader.read());
+            verifyPinned(spark, format, sql, old);
+            digest.update(reader.readAllBytes());
+            assertArrayEquals(expected, digest.digest());
+        }
+        pin(spark, format, false);
+        System.out.println("PIN_OK " + format);
         var writer = spark.newSession();
         var barrier = new java.util.concurrent.CyclicBarrier(2);
         var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -206,6 +338,9 @@ class MaintenanceLiveTests {
         } finally {
             pool.shutdownNow();
         }
+        rows.forEachRemaining(row -> observed.add(row.getLong(0)));
+        assertEquals(List.of(1L, 2L, 3L, 4L, 5L, 6L), observed.stream().sorted().toList());
+        System.out.println("READER_OK " + format);
         spark.catalog().refreshTable(target);
         var current = dataFiles();
         var remaining = versions(spark, format);
@@ -222,6 +357,21 @@ class MaintenanceLiveTests {
         assertEquals(List.of(1L, 2L, 3L, 4L, 5L, 6L, 7L), ids(spark, target));
         assertEquals(List.of(99L), ids(spark, control));
         assertEquals(controlFiles, listing("control"));
+        if (Boolean.getBoolean("maintenance.crash")) {
+            json.writeValue(Path.of("checkpoint.json").toFile(),
+                    new Checkpoint(catalog, root.toString(), sql, current, controlFiles));
+            Runtime.getRuntime().halt(73);
+        }
+    }
+
+    private void verifyPinned(SparkSession spark, Format format, String sql, List<String> old) throws Exception {
+        if (format == Format.LANCE) {
+            var failure = assertThrows(Exception.class, () -> spark.sql(sql).collect());
+            assertTrue(failure.toString().toLowerCase(java.util.Locale.ROOT).contains("tag"), failure.toString());
+        } else {
+            spark.sql(sql).collect();
+        }
+        assertTrue(dataFiles().containsAll(old), "lost pinned files: " + dataFiles());
     }
 
     private List<Long> ids(SparkSession spark, String table) {
