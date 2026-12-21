@@ -68,6 +68,7 @@ public class Fabric8JobSubmitter implements OptimizationJobSubmitter {
         }
 
         // fence 写进 Job 注解：这一代由服务端抢占时定下，随回调传回后用于「旧代的上报一律丢弃」
+        clusters.requireCatalogAuthentication(cluster);
         Job job = OptimizerJob.build(request.jobId(), cluster, request.callbackToken(), request.fence());
         try {
             client.batch().v1().jobs().inNamespace(namespace).resource(job).create();

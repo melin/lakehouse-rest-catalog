@@ -95,10 +95,11 @@ public class ExecutionClusterProbeService {
         KubernetesClient client = null;
         try {
             cluster = clusterService.resolve(catalog.getId());
+            clusterService.requireCatalogAuthentication(cluster);
             steps.add(credentialStep(cluster));
             client = clientFactory.clientFor(cluster, entity.getConfigHash());
         } catch (ExecutionProbeException failure) {
-            steps.add(failed("1", "凭据可用", failure.getMessage(), failure.fix()));
+            steps.add(failed("1", "凭据可用", failure.getMessage(), failure.fix(), failure.reason()));
         } catch (RuntimeException failure) {
             ExecutionProbeException classified = ExecutionProbeException.classify(failure, "构建执行客户端");
             steps.add(failed("1", "凭据可用", classified.getMessage(), classified.fix()));

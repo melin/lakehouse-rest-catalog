@@ -1,6 +1,7 @@
 package io.github.melin.lakehouse.rest.service.exec;
 
 import io.fabric8.kubernetes.client.KubernetesClient;
+import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogExecutionClusterEntity;
 import io.github.melin.lakehouse.rest.domain.repo.CatalogExecutionClusterRepository;
@@ -15,6 +16,7 @@ import io.github.melin.lakehouse.rest.dto.ExecutionClusterDtos.KubeconfigParseRe
 import io.github.melin.lakehouse.rest.dto.ExecutionClusterDtos.ProbeResult;
 import io.github.melin.lakehouse.rest.dto.ExecutionClusterDtos.Summary;
 import io.github.melin.lakehouse.rest.dto.ExecutionClusterDtos.UpdateExecutionClusterRequest;
+import io.github.melin.lakehouse.rest.service.TokenAuthenticationService;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.ClusterType;
 import io.github.melin.lakehouse.rest.support.CredentialCipher;
@@ -98,6 +100,29 @@ public class ExecutionClusterService {
     private final CredentialCipher cipher;
     private final ExecutionClientFactory clientFactory;
     private final Clock clock;
+    private final RestServerProperties properties;
+    private final TokenAuthenticationService tokens;
+
+    /**
+     * 派发身份与数据面身份独立。只在探活和新建任务前检查，避免令牌过期阻断旧任务的查询、取消和接管。
+     * 权限和存储取票仍由每个数据面请求独立校验。
+     */
+    public void requireCatalogAuthentication(ResolvedCluster cluster) {
+        if (!properties.getAuth().isEnabled()) {
+            return;
+        }
+        String token = cluster.catalogToken();
+        if (token == null || token.isBlank()) {
+            throw ExecutionProbeException.of(ProbeReason.CREDENTIAL_UNAVAILABLE,
+                    "缺少执行器 Catalog 数据面令牌或密文无法读取", "请配置执行主体的 Catalog 令牌");
+        }
+        if (tokens.authenticate(token).isEmpty()) {
+            boolean expired = tokens.rejectionOf(token) == TokenAuthenticationService.Rejection.EXPIRED;
+            throw ExecutionProbeException.of(ProbeReason.CREDENTIAL_INVALID,
+                    expired ? "执行器 Catalog 数据面令牌已过期" : "执行器 Catalog 数据面令牌无效或主体已停用",
+                    "请核对执行主体并通过原认证渠道获取新令牌，更新执行集群配置后重新验证");
+        }
+    }
 
     // ------------------------------------------------------------------ 读
 
