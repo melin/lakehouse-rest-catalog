@@ -185,12 +185,12 @@
 
 | ID | 能力 | 需求与验收场景 | 状态 | 任务数 | 验收证据 |
 | --- | --- | --- | --- | ---: | --- |
-| FRS-0059 | lance | [批量创建表版本](docs/lance-rest-catalog-design.md) · 定义批量提交、冲突和重试语义后再启用 BatchCreateTableVersions · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0059) | 待规划 | 0/0 | — |
-| FRS-0060 | generic-table | [通用表注册与格式识别](docs/generic-table-design.md) · 分别定义 Parquet、ORC、Lance、Vortex 的只读范围与注册校验 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0060) | 待规划 | 0/0 | — |
-| FRS-0061 | generic-table | [通用表引擎与控制台](docs/generic-table-design.md) · 按格式声明 Spark 操作和页面入口，验证注销、审计与数据保留 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0061) | 待规划 | 0/0 | — |
-| FRS-0119 | lineage | [Flink 血缘采集](docs/lineage-design.md) · 明确定义支持的语句、字段映射和降级边界 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0119) | 待规划 | 0/0 | — |
-| FRS-0154 | ontology | [开放格式与混合检索](docs/unity-ontology-design.md) · 按需核验 RDF、OWL、Ossie、OKF 交换损耗和关键词与向量召回 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0154) | 待规划 | 0/0 | — |
-| FRS-0172 | job-recovery | [Spark 作业故障诊断](docs/README.md) · 仅索引保留目标，原设计稿缺失，补齐故障观测、归因和人工确认边界后再评审 · [P4 第6批](docs/frs/backlog-review-plan.md#frs-0172) | 待规划 | 0/0 | — |
+| FRS-0059 | lance | [批量创建表版本](docs/lance-rest-catalog-design.md) · 按协议实现整批原子创建，补齐逐表授权、冲突与重试后再启用 · [P4 顺序 5](docs/frs/backlog-review-plan.md#frs-0059) | 待规划 | 0/0 | — |
+| FRS-0060 | generic-table | [通用表注册与格式识别](docs/generic-table-design.md) · 分别定义 Parquet、ORC、Lance、Vortex 的只读范围与注册校验 · [P4 顺序 3](docs/frs/backlog-review-plan.md#frs-0060) | 待规划 | 0/0 | — |
+| FRS-0061 | generic-table | [通用表引擎与控制台](docs/generic-table-design.md) · 按格式声明 Spark 操作和页面入口，验证注销、审计与数据保留 · [P4 顺序 4](docs/frs/backlog-review-plan.md#frs-0061) | 待规划 | 0/0 | — |
+| FRS-0119 | lineage | [Flink 血缘采集](docs/lineage-design.md) · 明确定义支持的语句、字段映射和降级边界 · [P4 顺序 1](docs/frs/backlog-review-plan.md#frs-0119) | 待规划 | 0/0 | — |
+| FRS-0154 | ontology | [开放格式与混合检索](docs/unity-ontology-design.md) · 按需核验 RDF、OWL、Ossie、OKF 交换损耗和关键词与向量召回 · [P4 顺序 2](docs/frs/backlog-review-plan.md#frs-0154) | 待规划 | 0/0 | — |
+| FRS-0172 | job-recovery | [Spark 作业故障诊断](docs/README.md) · 仅索引保留目标，原设计稿缺失，补齐故障观测、归因和人工确认边界后再评审 · [P4 顺序 6](docs/frs/backlog-review-plan.md#frs-0172) | 待规划 | 0/0 | — |
 
 ## 待验收复核
 

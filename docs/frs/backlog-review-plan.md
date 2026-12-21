@@ -1,6 +1,6 @@
 # Lakehouse Catalog 待规划需求复核与开发验收计划
 
-基于 [dbd55cf](https://github.com/melin/lakehouse-rest-catalog/commit/dbd55cfe6b5f683c3b3daf5e62b0d863fc919d40) 复核 [FRS 台账](../../FRS.md) 的 31 项文档补录。以下是建议范围与预期结果。代码链接指向可复用入口或现有限制，设计链接说明目标。第一批 5 项已进入正式规格，见[复验说明](p2-preview-monitoring.md)。第二批 5 项已进入正式规格，见[第二批复验说明](p2-governance.md)。P3 第一批 8 项已进入正式规格，见[业务语义复验](p3-business.md)。其余 13 项保留待规划和 0/0。
+基于 [dbd55cf](https://github.com/melin/lakehouse-rest-catalog/commit/dbd55cfe6b5f683c3b3daf5e62b0d863fc919d40) 复核 [FRS 台账](../../FRS.md) 的 31 项文档补录。以下是建议范围与预期结果。代码链接指向可复用入口或现有限制，设计链接说明目标。第一批 5 项已进入正式规格，见[复验说明](p2-preview-monitoring.md)。第二批 5 项已进入正式规格，见[第二批复验说明](p2-governance.md)。P3 第一批 8 项已进入正式规格，见[业务语义复验](p3-business.md)。P3 第二批 6 项见[治理复验](p3-governance.md)，第三批 1 项见[指标执行复验](p3-metric.md)。剩余 6 项见[第六批复核](#p4)，保留待规划和 0/0。
 
 优先补现有读写链路的正确性与可观测性，再用一个业务域验证语义能力。P2、P3、P4 仅表示本计划的建议顺序。三格式指 Paimon、Iceberg、Lance，按各自已有协议能力验证，单一格式通过不能外推。
 
@@ -245,52 +245,79 @@
 - 开发范围　依赖 0146、0148、0149 和受控引擎。首个指标为上海时区上个自然月支付客户数。Iceberg 成功订单多对一关联 Paimon 客户，排除测试客户、空键，按客户去重。Lance 工单仅作上下文。
 - 验收条件　左闭右开窗口内 A 两单、B 一单，另加测试、空键和边界数据，期望 2。增加五条工单仍为 2，仅见 A 时为 1。客户键重复、质量证据失效或引擎无法执行策略时仅返回定义与原因，不返回数字。
 
+<a id="p4"></a>
+
 ## 第6批 · 按需扩展（P4）
 
-### FRS-0059
+按 [b0e76ab](https://github.com/melin/lakehouse-rest-catalog/commit/b0e76ab34f986e745c501552bbc647b6a360ede2) 复核。172 项中已完成 159 项，另有 7 项等待外部环境。以下 6 项均有实现缺口，不能仅补验收报告。序号表示建议启动顺序，前提不足时继续下一项。试验通过只决定是否开发，正式验收仍按各 ID 的 OpenSpec 场景逐项记录。
 
-**批量创建表版本** · [设计来源](../../docs/lance-rest-catalog-design.md) · [LanceVersionApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/lance/LanceVersionApiTests.java)
-
-- 复核依据　BatchCreateTableVersions 当前明确返回 406。单表创建和批量删除不代表批量创建可用。
-- 开发范围　有客户端需求并确认协议响应后再启用。建议限制批量大小，逐表授权、校验预期版本，整批元数据原子提交，按请求键和内容摘要重放。
-- 验收条件　任一项无权或冲突时整批无新增版本。并发争写仅一方成功，同键同载荷返回原结果，不同载荷拒绝。协议未确认时保留 406 回归。
-
-### FRS-0060
-
-**通用表注册与格式识别** · [设计来源](../../docs/generic-table-design.md) · [CatalogFormat.java](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/support/CatalogFormat.java)
-
-- 复核依据　原生 Lance 接口不能证明通用文件表已支持。
-- 开发范围　以外部只读注册需求为前提，先做受管根目录下的 Parquet、ORC，校验路径、格式及 schema。Lance 单独验证只读适配，Vortex 等待读取器验证。
-- 验收条件　按四格式分别记录可用或明确拒绝。验证混合格式、越界位置、重复注册、类型冲突和空目录。失败无残留，注册不修改源文件。
-
-### FRS-0061
-
-**通用表引擎与控制台** · [设计来源](../../docs/generic-table-design.md)
-
-- 复核依据　依赖 0060 的逐格式能力声明。
-- 开发范围　控制台按声明显示注册、浏览与注销。Spark 3.5、4.1 先支持元数据、投影与过滤，禁用 CTAS、写入及物理删除。
-- 验收条件　两版本逐格式验证查询结果或明确拒绝。直接调用写接口也应拒绝，注销后源文件校验和不变，操作者和结果可查。
+| 顺序 | 需求 | 优先理由与首个交付物 | 继续开发的条件 |
+| ---: | --- | --- | --- |
+| 1 | [0119 Flink 血缘](#frs-0119) | 已有真实读写链路，先补齐跨引擎影响分析。交付一条可追溯到列的真实批作业。 | 从现有 Flink 测试开始，先验证能稳定解析资产身份。 |
+| 2 | [0154 混合检索与交换](#frs-0154) | 已有受控检索，先量化业务问法漏召回。交付关键词基线和对照报告。 | 有召回收益才接向量服务。交换单独等待消费方样例。 |
+| 3 | [0060 通用表注册](#frs-0060) | 先解决外部文件的归属和授权。交付只读注册接口及格式能力清单。 | 确认首个外部数据集、允许根目录和授权主体。 |
+| 4 | [0061 引擎与控制台](#frs-0061) | 让已注册数据可查询。逐格式交付 Spark 读取和控制台入口。 | 对应格式通过 0060，且引擎能执行访问限制。 |
+| 5 | [0059 Lance 批量建版本](#frs-0059) | 涉及多表写入，先交付真实客户端请求样例和事务测试。 | 客户端确实调用 batch-create，且能在同一元数据库提交。 |
+| 6 | [0172 Spark 故障诊断](#frs-0172) | 尚缺设计和案例。先交付脱敏样本、分类规则与离线回放报告。 | 有可授权读取的业务作业证据及人工核定的原因。 |
 
 ### FRS-0119
 
 **Flink 血缘采集** · [设计来源](../../docs/lineage-design.md) · [p1-warehouse-acceptance.md](../../docs/frs/p1-warehouse-acceptance.md)
 
-- 复核依据　Flink 读写记录不能代替采集器验收。
-- 开发范围　确认目标 Flink 版本后先支持 Paimon 和 Iceberg 的 INSERT SELECT、别名与直接字段映射。复杂表达式保留表边并注明列级缺失，Lance 单独评估。
-- 验收条件　真实作业核对字段方向、表身份、检查点恢复和重复上报。重启不累计重复边，不支持的语句明确降级，隐藏列不可见。
+**现状。** [PaimonFlinkSqlTests.java](../../lakehouse-rest-flink/shared/src/test/java/io/github/melin/lakehouse/rest/flink/PaimonFlinkSqlTests.java)、[IcebergFlinkSqlTests.java](../../lakehouse-rest-flink/shared/src/test/java/io/github/melin/lakehouse/rest/flink/IcebergFlinkSqlTests.java) 可提供真实输入输出。现有 [LakehouseLineageListener.scala](../../lakehouse-rest-spark/shared/src/main/scala/io/github/melin/lakehouse/rest/spark/lineage/LakehouseLineageListener.scala) 依赖 Spark 计划。Flink 侧需独立采集，复用 [LineageService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/LineageService.java) 的 runId 去重和冲突检查。
+
+**开发。** 先在 Flink 1.20.1 上从有界 INSERT SELECT 提取已解析的源表、目标表、投影顺序和别名，写入成功后上报单次运行快照，再适配 2.3.0。无法证明字段对应关系的表达式只记录可信表边和降级原因，资产身份不明时跳过并告警。单独开发流式恢复，以作业、目标和已提交检查点生成稳定运行标识，尝试号只作诊断。Lance、任意 UDF 内部依赖暂不承诺。
+
+**验收。** 两版本各跑 Paimon、Iceberg，保存 SQL、真实输出、上报事件和详情响应。逐列比对重排及别名，随后再写入并核对旧快照不变。验证失败写入无成功边、隐藏列和无权资产不可见、同 ID 同载荷去重、不同载荷返回 409。流式另测提交前失败与提交后丢响应，恢复后每次成功提交只计一次。
 
 ### FRS-0154
 
 **开放格式与混合检索** · [设计来源](../../docs/unity-ontology-design.md)
 
-- 复核依据　格式交换和向量检索可以独立决定是否引入。
-- 开发范围　有交换方时对 RDF、OWL、Ossie、OKF 逐个建立映射及损耗报告。有召回缺口时对比关键词、pgvector 混合检索，保留 ES 适配接口。
-- 验收条件　往返核对 ID、关系、版本及不支持字段，禁止静默丢失。用同一组至少 20 条标注问题比较 Top-3 命中率和 P95 延迟。无召回收益保留关键词，越权结果必须为零。
+**现状。** [BusinessSearchService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/service/BusinessSearchService.java) 按用户和应用同时可见的对象版本取交集，按键排序。[BusinessMcpTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessMcpTests.java) 可复验工具边界。现有检索结果不能证明语义召回或外部格式往返保真。
+
+**A · 先做检索评测。** 固定发布版本和身份，至少准备 20 条带期望对象的业务问题，覆盖简称、同义问法、歧义和无答案。以关键词为对照，试验关键词与向量候选合并、按对象版本去重、实时授权后排序分页。先用可替换的 pgvector 适配器，保留其他实现接口。无向量库或超时仍走关键词。
+
+**验收。** 在同一数据、权限和负载下记录有答案问题的 Top-3 命中率、无答案误报和 P95。建议门槛为命中率提升至少 10 个百分点、误报不增且 P95 不超过基线的 1.5 倍。撤权、下架、应用权限收窄和索引滞后时，结果、摘要、计数均不得泄露。未达标保留关键词默认路径。
+
+**B · 独立评审交换。** 获取消费方格式版本与样例后，从 RDF、OWL、Ossie、OKF 中选择一种，先导出授权范围内的术语、指标、关系和来源引用。逐项记录可逆、损失和拒绝字段。回读仅生成待审草稿。验收按 ID、版本、依赖与固定引用比对，未知必填字段、冲突或越权时不得覆盖已发布对象。无样例的格式不声明兼容。
+
+### FRS-0060
+
+**通用表注册与格式识别** · [设计来源](../../docs/generic-table-design.md) · [CatalogFormat.java](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/support/CatalogFormat.java)
+
+**现状。** [TableKinds.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/support/TableKinds.java) 的表类型和原生 Lance 接口不能证明已有通用表注册协议。沿用设计 §5.3，服务端保存可选 schema 快照和来源，文件内容由读取引擎验证。
+
+**开发。** 先为外部 Parquet、再为 ORC 实现注册、列举、详情和仅注销元数据。按目录声明可注册格式，校验声明、属性、可选 schema 和规范化 URI，隔离原生表名称及存储路径，记录操作审计。注册不扫描文件，也不写入源目录。Lance 先保留原生入口，通用 Lance 和 Vortex 分别等连接器与本地库验证。
+
+**验收。** 在四种格式上分别记录允许和拒绝结果。测试同名并发、路径重叠、跨租户、编码穿越、符号链接逃逸、内嵌凭据及非法 schema。冲突只保留一个对象，拒绝无残留且不暴露路径。核对注册前后源文件清单和校验和。空目录、混合文件及实际类型漂移交给 0061 验证，元数据页明确标识未经引擎验证的快照。
+
+### FRS-0061
+
+**通用表引擎与控制台** · [设计来源](../../docs/generic-table-design.md)
+
+**现状。** [通用表设计](../generic-table-design.md) 列出目标接口。现有原生格式读写验收不能覆盖按通用表标识加载、撤权和注销。
+
+**开发。** 消费 0060 的能力清单，分别声明可注册、可读和可注销。Spark 先做描述、投影和过滤，控制台显示授权后的列表、详情、schema 来源与注销确认。仅原生对象确实不存在才尝试通用表，拒绝访问时禁止改走路径读取。无法落实行列策略时拒绝读取及下发凭据。禁用建表写入、CTAS、DML 和物理删除。
+
+**验收。** Spark 3.5、4.1 各测 Parquet、ORC、Lance、Vortex，共 8 格。支持项用真实文件对照结果，空目录无 schema 时明确报错，混合格式或冲突 schema 不得返回部分结果。不支持项同时验证页面限制与直接请求拒绝。覆盖读前撤权、同名原生表拒绝、绕过页面写入、注销后重新加载失败，保留审计及源文件校验和。拒绝用例通过只证明边界有效。
+
+### FRS-0059
+
+**批量创建表版本** · [设计来源](../../docs/lance-rest-catalog-design.md) · [LanceVersionApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/lance/LanceVersionApiTests.java)
+
+**现状。** [仓库协议](../../spec/lance-namespace-rest-openapi.yaml) 已规定整批原子创建、已有版本冲突和按请求顺序返回。[LanceVersionService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-lance/src/main/java/io/github/melin/lakehouse/rest/lance/service/LanceVersionService.java) 有单表校验，批量路由不含表 ID，现有回归要求 406。[控制台说明](../console.md) 中的批量写入描述不能作为支持证据。混合声明、删除等操作的 BatchCommitTables 另计。
+
+**开发。** 开关默认关闭。限制批次大小，按请求体解析每个表 ID，先逐表授权，再校验托管版本开关、重复表版本、分支和 manifest 归属及存在性。拒绝跨目录事务。按固定顺序锁定并复核表身份，在同一事务写版本记录，按原顺序返回。事务只覆盖元数据，不清理客户端上传的文件。
+
+**验收。** MySQL、PostgreSQL 分别验证乱序多表成功、末项无权限或冲突、越界 manifest、提交中断和两实例反序争写。失败整批零新增，争写仅一方成功。无请求键时重试按已有版本冲突处理并回读核实。若客户端支持扩展幂等键，按主体和目录隔离，重放前重验权限，同键同摘要返回原结果，异摘要拒绝。不得把响应 transaction_id 当作请求键。
 
 ### FRS-0172
 
 **Spark 作业故障诊断** · [设计来源](../../docs/README.md) · [OptimizerJob.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/submit/OptimizerJob.java)
 
-- 复核依据　文档索引保留目标，原设计缺失。任务提交状态只提供部分诊断线索。
-- 开发范围　先从已脱敏的失败案例重建故障分类，关联 Spark 应用、任务、事件和日志片段，输出证据、可能原因和人工确认入口。排除自动重启、扩容及重写。
-- 验收条件　回放资源不足、依赖缺失、数据错误和证据不全案例。证据不足显示未知，日志按权限脱敏，人工确认留痕且无作业副作用。
+**现状。** [文档索引](../README.md) 所指的 job-self-healing-design.md 缺失。优化任务的提交状态无法直接解释 Spark 业务作业失败。
+
+**开发。** 先定义只读事件，关联运行、应用、尝试、阶段、时间和脱敏证据引用。对资源不足、依赖缺失、数据错误建立可解释规则，返回原因、证据和人工确认入口。证据冲突或不足返回未知。采集前过滤令牌、连接串和数据样本，查看时按作业权限复核。排除自动重试、扩容和改写 SQL。
+
+**验收。** 每类用已核定案例回放，另测缺日志、相互矛盾、乱序重复和多次尝试。逐例核对归因和证据归属。撤权后不得查看详情，响应与审计无敏感原文，人工更正记录操作者、时间及原因。回放期间提交、重启和资源变更调用均为零。
