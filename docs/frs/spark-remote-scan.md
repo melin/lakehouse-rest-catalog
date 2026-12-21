@@ -15,7 +15,7 @@
 
 省略 `columns` 会扫描申请时的全部顶层列。复杂列只做元数据识别。执行器使用 HEAD 限量读取，不保证随机性。版本固定按表生效，不提供跨表事务快照。空表无已提交版本、快照过期或字段身份失效时不能按成功结算。
 
-真实 MySQL 8.0.46、PostgreSQL 16.16 执行 `bash scripts/test-coordination.sh business` 均通过。V20 旧记录升级后保留计数 7，计划字段为空，可写入新计划，重复迁移执行数为零。
+真实 MySQL 8.0.46、PostgreSQL 16.16 执行 `bash scripts/test-coordination.sh governance` 均通过。V20 旧记录升级后保留计数 7，计划字段为空，可写入新计划，重复迁移执行数为零。
 
 ## 复现与判据
 

@@ -14,7 +14,7 @@
 
 | 检查 | 通过 | 范围 |
 | --- | ---: | --- |
-| 服务端定向回归 | 243/243 | 含架构、Flyway 基线、策略、预览、标签传播、质量、血缘和业务语义 |
+| 服务端定向回归 | 243/243 | 含架构、Flyway 基线、策略、预览、标签传播、质量、血缘 |
 | Spark 3.5.9 / Scala 2.12 | 3/3 | Paimon 2.1.0、Iceberg 1.11.0、Lance Spark Bundle 0.9.0 |
 | Spark 4.1.2 / Scala 2.13 | 3/3 | 同上。目录级标签绑定按每次演进使用独立键 |
 | 数据库升级 | 2/2 | MySQL、PostgreSQL，独立于 243 项回归 |
@@ -30,7 +30,7 @@
 | 受管访问 | 改名前发布隐藏列、标签与完整性规则。改名并复用后检查表 ID 不变、策略解析和预览返回 409、受限 Spark 查询被拒绝、新质量运行返回 409。重发后预览一行，原值不可见，新的 phone 可见，质量运行可申请。原快照或版本因结构与当前策略不匹配返回 409。再单独激活旧标签的脱敏绑定，解析返回 409，复核同名新列上的标签后恢复。 |
 | [服务端治理](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/MultiFormatGovernanceTests.java) | Iceberg REST 与 Lance 清单夹具检查 ABAC、跨命名空间改名、同名重建及旧运行隔离。Lance 清单模拟身份恢复，原始列快照仍可读。构造类型变化、比较列、字典键及无绑定场景。 |
 | [敏感标签传播](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SensitivityPropagationTests.java) | Paimon 测试表的下游列 ID 变更后，既有直接边不能继续传播敏感标签。 |
-| [数据库升级](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessMigrationLiveTests.java) | 独立 MySQL 8.0.46、PostgreSQL 16.16 实例从 V19 带存量策略升级 V20。Flyway 记录的 V20 执行时间分别为 364 ms、142 ms。旧策略字段为空，新增列可写，重复迁移执行 0 项。小数据集结果不能估算生产锁等待。 |
+| [数据库升级](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/GovernanceMigrationLiveTests.java) | 独立 MySQL 8.0.46、PostgreSQL 16.16 实例从 V19 带存量策略升级 V20。Flyway 记录的 V20 执行时间分别为 364 ms、142 ms。旧策略字段为空，新增列可写，重复迁移执行 0 项。小数据集结果不能估算生产锁等待。 |
 
 ### 复验命令
 
@@ -39,9 +39,9 @@
 ~~~bash
 (cd lakehouse-rest-console && npm test && npm run build)
 python3 scripts/verify-console.py
-bash scripts/test-coordination.sh business
+bash scripts/test-coordination.sh governance
 mvn -o -pl :lakehouse-rest-server -am -Dfrontend.skip=true -Dsurefire.failIfNoSpecifiedTests=false \
-  '-Dtest=MultiFormatGovernanceTests,DataPolicyApiTests,*Quality*Tests,*Sensitivity*Tests,*Tag*Tests,*Lineage*Tests,*Preview*Tests,*ArchitectureTests,FlywayBaselineTests,BusinessSemanticTests,AssetSearchTests' package
+  '-Dtest=MultiFormatGovernanceTests,DataPolicyApiTests,*Quality*Tests,*Sensitivity*Tests,*Tag*Tests,*Lineage*Tests,*Preview*Tests,*ArchitectureTests,FlywayBaselineTests,AssetSearchTests' package
 PORT=35541 POLICY=1 bash scripts/e2e-lance-spark.sh
 ~~~
 

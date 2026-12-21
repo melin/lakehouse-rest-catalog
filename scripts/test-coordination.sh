@@ -34,12 +34,12 @@ export FRS_MYSQL_PORT FRS_POSTGRES_PORT
 started=$(date +%s)
 suite=CoordinationLiveTests
 expected=3
-if [[ "${1:-}" == business ]]; then
-  suite=BusinessMigrationLiveTests
+if [[ "${1:-}" == governance ]]; then
+  suite=GovernanceMigrationLiveTests
   expected=2
 fi
 mvn -o -pl :lakehouse-rest-server -am test -Dfrontend.skip=true -Dsurefire.failIfNoSpecifiedTests=false \
-  -Dfrs.coordination=true -Dfrs.business=true -Dtest="$suite"
+  -Dfrs.coordination=true -Dfrs.governance=true -Dtest="$suite"
 
 python3 - "$started" "$suite" "$expected" <<'CHECK'
 from pathlib import Path

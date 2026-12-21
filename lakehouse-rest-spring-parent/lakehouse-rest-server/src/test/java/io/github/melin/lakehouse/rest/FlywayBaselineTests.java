@@ -151,9 +151,7 @@ class FlywayBaselineTests {
                         + "注意 V1 的 checksum 不可再变，加结构一律新增 V2+。");
 
         List<String> declared = declaredTables("mysql");
-        assertEquals(MysqlDdlGeneratorTests.EXPECTED_TABLES, declared.size(),
-                "Flyway 基线里的建表数与实体表数不符：说明脚本已与实体漂移，"
-                        + "请依次跑 ./scripts/gen-mysql-ddl.sh 与 scripts/gen-flyway-baseline.py 重生成");
+        verifyActiveTables(declared);
 
         try (Connection connection = DriverManager.getConnection(MYSQL_URL, USER, PASSWORD)) {
             List<String> missing = missingTables(connection, declared);
@@ -191,8 +189,7 @@ class FlywayBaselineTests {
                 "空库上执行 PostgreSQL 迁移应当把 " + MIGRATIONS + " 逐条应用");
 
         List<String> declared = declaredTables("postgresql");
-        assertEquals(MysqlDdlGeneratorTests.EXPECTED_TABLES, declared.size(),
-                "PostgreSQL 基线里的建表数与实体表数不符");
+        verifyActiveTables(declared);
 
         try (Connection connection = DriverManager.getConnection(POSTGRES_URL, USER, PASSWORD)) {
             List<String> missing = missingTables(connection, declared);
@@ -366,6 +363,15 @@ class FlywayBaselineTests {
         }
         assertTrue(!tables.isEmpty(), vendor + " 基线里没解析到建表语句，正则可能已失效");
         return tables;
+    }
+
+    // V15–V19 已发布，保留原校验和与存量数据。这六张表不再映射到 JPA。
+    private static void verifyActiveTables(List<String> declared) {
+        var retired = List.of("lakehouse_business_domain", "lakehouse_business_version",
+                "lakehouse_business_source", "lakehouse_business_source_event",
+                "lakehouse_business_usage", "lakehouse_business_issue");
+        assertTrue(declared.containsAll(retired));
+        assertEquals(MysqlDdlGeneratorTests.EXPECTED_TABLES + retired.size(), declared.size());
     }
 
     /**

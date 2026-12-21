@@ -170,7 +170,7 @@ class MysqlDdlGeneratorTests {
      * 脚本真的建出了实体所需的全部表」。那是同一个事实（仓库共有多少张实体表），
      * 各写一份就会在每次改结构时被各自手改一遍——正是这个常量想避免的失效方式。
      */
-    static final int EXPECTED_TABLES = 48;
+    static final int EXPECTED_TABLES = 42;
 
     /** MySQL 一张表一行的最大字节数（存储层上限，与列长度上限是两件事）。 */
     private static final long MYSQL_ROW_SIZE_LIMIT = 65535L;
