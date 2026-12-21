@@ -221,6 +221,20 @@ public class PaimonPreviewTable implements PreviewTable {
 
     @Override
     public PreviewChunk read(ReadSpec spec) {
+        return read(spec, false);
+    }
+
+    @Override
+    public PreviewChunk readMetric(ReadSpec spec, List<Integer> fieldIds) {
+        for (int i = 0; i < spec.projection().length; i++) {
+            if (table.rowType().getFields().get(spec.projection()[i]).id() != fieldIds.get(i).intValue()) {
+                throw ApiException.conflict("Metric field identity changed");
+            }
+        }
+        return read(spec, true);
+    }
+
+    private PreviewChunk read(ReadSpec spec, boolean exact) {
         ReadBuilder builder = table.newReadBuilder();
         if (spec.projection().length > 0) {
             builder = builder.withProjection(spec.projection());
@@ -281,7 +295,7 @@ public class PaimonPreviewTable implements PreviewTable {
                         // 512 个字符之后，先截再判会把该命中的行悄悄判成不命中
                         if (PreviewFilters.testAll(values, spec.filters())) {
                             // 过滤列可以只参与判定，判定之后再收窄输出。
-                            rows.add(PreviewValues.truncate(values.subList(0, spec.outputCount())));
+                            rows.add(exact ? values : PreviewValues.truncate(values.subList(0, spec.outputCount())));
                         }
                         if ((consumedInSplit == spec.skipRows() + 1 || rowsRead % DEADLINE_CHECK_EVERY == 0)
                                 && spec.deadlineNanos() > 0 && System.nanoTime() >= spec.deadlineNanos()) {

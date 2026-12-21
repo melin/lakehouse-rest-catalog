@@ -44,6 +44,20 @@ import org.junit.jupiter.api.io.TempDir;
 class PaimonPreviewReadTests {
 
     @Test
+    void metricKeysKeepFullTextAndRequireStableIds(@TempDir Path dir) throws Exception {
+        var table = parquetTable(dir);
+        var prefix = "A".repeat(513);
+        write(table,GenericRow.of(1,BinaryString.fromString(prefix+"1")),
+                GenericRow.of(2,BinaryString.fromString(prefix+"2")));
+        try (var input = new PaimonPreviewTable(table,null)) {
+            var spec = new PreviewTable.ReadSpec(new int[]{1},1,List.of(),List.of(),0,0,10,8,64000000L,0);
+            assertEquals(2,input.readMetric(spec,List.of(1)).rows().stream().distinct().count());
+            org.junit.jupiter.api.Assertions.assertThrows(io.github.melin.lakehouse.rest.support.ApiException.class,
+                    () -> input.readMetric(spec,List.of(2)));
+        }
+    }
+
+    @Test
     void readsRowsFromALocalParquetTable(@TempDir Path dir) throws Exception {
         FileStoreTable table = parquetTable(dir);
         write(table,

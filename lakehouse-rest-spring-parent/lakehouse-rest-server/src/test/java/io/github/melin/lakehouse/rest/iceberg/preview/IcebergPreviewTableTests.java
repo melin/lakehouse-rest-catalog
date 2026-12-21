@@ -149,6 +149,8 @@ class IcebergPreviewTableTests {
         var access = new io.github.melin.lakehouse.rest.service.StorageFileAccess(repo, factory);
         var operations = ((org.apache.iceberg.BaseTable) live).operations();
         var reader = new IcebergPreviewTable(access, "cat", operations.current(), "live", null);
+        assertThrows(ApiException.class, () -> reader.readMetric(new PreviewTable.ReadSpec(
+                new int[]{0},1,List.of(),List.of(),0,0,10,8,64000000L,0),List.of(9)));
         var outside = new io.github.melin.lakehouse.rest.preview.PreviewFilters.Compiled(0, "gt", 2, Kind.NUMBER);
         var skipped = reader.read(new PreviewTable.ReadSpec(new int[] {0}, 1, List.of(outside), List.of(),
                 0, 0, 10, 8, 64000000L, 0));
