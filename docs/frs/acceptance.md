@@ -1685,13 +1685,15 @@ FRS-0164 通过
 
 ## FRS-0165
 
-**P1 · 缺验收证据**　仅核对本地构建，未向 ACR 推送本批镜像。 [第六批记录](p1-maintenance-acceptance.md#frs-0165)。
+**P1 · 通过**　[RC.1 发布记录](../releases/v1.0.0-rc.1.md)补齐远端清单。 [第六批记录](p1-maintenance-acceptance.md#frs-0165)。
 
 [operations · 双架构镜像发布](../../openspec/specs/operations/spec.md#requirement-双架构镜像发布) · [原始范围](../../README.md) · 手动发布镜像并回读 amd64、arm64 平台和清单摘要。
 
 - 实现与配置 · [build-image.sh](../../scripts/build-image.sh)
-- 边界 · 本轮未执行手动发布或回读镜像清单。
-- 场景验收 FRS-0165 · 手动指定 ACR 镜像地址并以 `PUSH=1` 执行构建脚本 · 待验收 · 按指定标签发布双架构镜像，回读清单包含 linux/amd64 和 linux/arm64。
+- 复验 · 在 78aacea 使用 JDK 17 构建分发包后执行 `IMAGE=registry.cn-hangzhou.aliyuncs.com/melin_1204/lakehouse-rest-catalog:v1.0.0-rc.1 PLATFORMS=linux/amd64,linux/arm64 BUILDER=multi-platform PUSH=1 ./scripts/build-image.sh`。使用 docker buildx imagetools inspect 回读同一标签，索引为 `sha256:9fa14494e5ed6bd9c2554e6a07dc1e67b835c51c36faeb19f04fb72207f20193`。
+- 场景验收 FRS-0165 · 手动指定 ACR 镜像地址并以 `PUSH=1` 执行构建脚本 · 通过 · 按指定标签发布双架构镜像，回读清单包含 linux/amd64 和 linux/arm64。
+
+FRS-0165 通过
 
 ## FRS-0166
 

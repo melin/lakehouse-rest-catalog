@@ -1,6 +1,6 @@
 # LakeHouse Catalog Server（Spring Boot + JPA）
 
-[功能需求台账（FRS）](FRS.md) · 按编号查看需求、验收场景和核对记录。
+[版本记录](CHANGELOG.md) · [功能需求台账（FRS）](FRS.md) · 按编号查看需求、验收场景和核对记录。
 
 自托管的多协议 **LakeHouse Catalog 服务端**：一个 Spring Boot 进程、一套 MySQL 元数据，同时提供
 **Apache Paimon**、**Apache Iceberg** 与 **Lance** 三套 REST Catalog 协议。Flink / Spark 等引擎通过
@@ -377,6 +377,8 @@ java -jar lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-re
 ```bash
 mvn -Prelease -pl :lakehouse-rest-server -am -DskipTests clean package
 ```
+
+构建候选版时在上述命令中追加 `-Ddistribution.version=1.0.0-rc.1`。该参数控制归档文件名、解压目录和 JAR 的 Implementation-Version，不修改 Maven 依赖坐标。
 
 分发包位于 `lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-catalog-<version>.tar.gz`。
 解压后，`lib/` 包含可执行 Spring Boot JAR，`bin/server.sh` 前台启动服务，`conf/` 存放外部配置。
