@@ -28,7 +28,8 @@ class AssetSearchTests {
     private final TableRepository tables = mock(TableRepository.class);
     private final DatabaseRepository databases = mock(DatabaseRepository.class);
     private final AssetSearchService search = new AssetSearchService(mock(BusinessSemanticService.class),
-            catalogs, databases, tables, tags, auth, schemas, policy, Clock.systemUTC());
+            catalogs, databases, tables, tags, auth, schemas, policy, Clock.systemUTC(),
+            new AssetSearchExecution(mock(org.springframework.transaction.PlatformTransactionManager.class), 2, 1));
 
     @BeforeEach void prepare() {
         RequestContext.setPrincipal("reader");
@@ -132,6 +133,42 @@ class AssetSearchTests {
         when(tables.searchRows(eq(catalog.getId()),eq(""),any())).thenReturn(rows.stream().map(this::row).toList());
         var page = search.search(new Query("Sales",Kind.TABLE,"paimon",null,null,null,0,10));
         assertEquals(List.of("sales","sales_old","old_sales","a"),page.hits().stream().map(Hit::name).toList());
+    }
+
+    @Test void interruptedWaitDoesNotBeginTransactionOrLeakPermit() throws Exception {
+        var manager = mock(org.springframework.transaction.PlatformTransactionManager.class);
+        var execution = new AssetSearchExecution(manager, 2, 0);
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var finish = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            var first = pool.submit(() -> execution.read(() -> {
+                entered.countDown();
+                try {
+                    finish.await();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+                throw new IllegalStateException("read failed");
+            }));
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            Thread.currentThread().interrupt();
+            try {
+                assertEquals(503, assertThrows(ApiException.class, () -> execution.read(() -> false)).getStatus());
+                assertTrue(Thread.currentThread().isInterrupted());
+            } finally {
+                Thread.interrupted();
+            }
+            verify(manager, times(1)).getTransaction(any());
+            finish.countDown();
+            var failed = assertThrows(java.util.concurrent.ExecutionException.class,
+                    () -> first.get(5, java.util.concurrent.TimeUnit.SECONDS));
+            assertInstanceOf(IllegalStateException.class, failed.getCause());
+            assertEquals("ok", execution.read(() -> "ok"));
+        } finally {
+            finish.countDown();
+            pool.shutdownNow();
+        }
     }
 
     @Test void laterBatchCanDisplaceEarlierHitsAndOffsetsCannotOverflow() {

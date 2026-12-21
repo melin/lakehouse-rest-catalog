@@ -20,7 +20,6 @@ import java.time.Clock;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -34,6 +33,7 @@ public class AssetSearchService {
     private final GovernanceSchemaService schemas;
     private final DataPolicyService policies;
     private final Clock clock;
+    private final AssetSearchExecution execution;
 
     public enum Kind { TABLE, COLUMN, TAG, TERM, ENTITY, DIMENSION, METRIC, RELATION }
     public record Query(String query, Kind kind, String catalog, String format, String domain,
@@ -93,7 +93,6 @@ public class AssetSearchService {
         }
     }
 
-    @Transactional(readOnly = true)
     public Result search(Query q) {
         user();
         check(q != null && q.query() != null && !q.query().isBlank() && q.query().length() <= 128
@@ -103,6 +102,10 @@ public class AssetSearchService {
         }
         var rank = new KeywordRank(q.query());
         check(!rank.empty(), "Keyword required");
+        return execution.read(() -> search(q, rank));
+    }
+
+    private Result search(Query q, KeywordRank rank) {
         var matches = new Window(q);
         boolean physical = q.accepts(Kind.TABLE) || q.accepts(Kind.COLUMN) || q.accepts(Kind.TAG);
         if (physical && (q.domain() == null || q.domain().isBlank())) {
