@@ -7,6 +7,8 @@
 | 3.5.9 | 通过 | 通过 | 通过 |
 | 4.1.2 | 通过 | 通过 | 通过 |
 
+后续[可靠性复验](reliability-checks.md)新增标签、分支、跨清理读取、进程退出和部分删除恢复检查。下面保留第三批原始记录。
+
 ## 判断依据
 
 - 向 orders 分四次写入 1 至 4，记录四个数据文件的完整路径与合并前的快照或 manifest。合并活跃文件从 4 降至 1。72 小时保留窗口内原版本和旧文件仍在。Paimon 和 Iceberg 分别移除一个七天前的孤儿文件。
@@ -24,6 +26,6 @@ mvn -o -pl :lakehouse-rest-server -am -Dfrontend.skip=true -DskipTests package
 bash scripts/e2e-maintenance-cleanup.sh
 ```
 
-[验收脚本](../../scripts/e2e-maintenance-cleanup.sh)支持 SPARK_VERSIONS 和 FORMATS 过滤。完整运行应得到六条 LIFECYCLE_OK，模拟 503 的错误日志符合预期。临时目录保留供排查。
+[验收脚本](../../scripts/e2e-maintenance-cleanup.sh)支持 SPARK_VERSIONS 和 FORMATS 过滤。完整运行应在每个组合看到 PIN_OK、READER_OK、PARTIAL_DELETE_OK、RECOVERY_OK，最后共得到六条 LIFECYCLE_OK，模拟 503 的错误日志符合预期。临时目录保留供排查。
 
 [实表用例](../../lakehouse-rest-optimizer/src/test/java/io/github/melin/lakehouse/rest/optimizer/MaintenanceLiveTests.java) · [执行器测试](../../lakehouse-rest-optimizer/src/test/java/io/github/melin/lakehouse/rest/optimizer/TableOptimizerJobTests.java) · [服务端接口回归](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/OptimizationApiTests.java)

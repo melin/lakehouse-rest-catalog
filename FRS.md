@@ -140,17 +140,17 @@
 | FRS-0129 | data-quality | [质量告警](openspec/specs/data-quality/spec.md#requirement-质量告警) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0129) |
 | FRS-0130 | execution-cluster | [集群类型与探活](openspec/specs/execution-cluster/spec.md#requirement-集群类型与探活) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0130) |
 | FRS-0131 | execution-cluster | [扫描策略与参数控制](openspec/specs/execution-cluster/spec.md#requirement-扫描策略与参数控制) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0131) |
-| FRS-0132 | table-optimization | [维护动作与格式适配](openspec/specs/table-optimization/spec.md#requirement-维护动作与格式适配) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0132) |
+| FRS-0132 | table-optimization | [维护动作与格式适配](openspec/specs/table-optimization/spec.md#requirement-维护动作与格式适配) | 已完成 | 5/5 | [核对](docs/frs/acceptance.md#frs-0132) |
 | FRS-0133 | table-optimization | [手动与定时批次](openspec/specs/table-optimization/spec.md#requirement-手动与定时批次) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0133) |
 | FRS-0134 | table-optimization | [优化任务执行](openspec/specs/table-optimization/spec.md#requirement-优化任务执行) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0134) |
 | FRS-0135 | table-optimization | [Lance 维护](openspec/specs/table-optimization/spec.md#requirement-lance-维护) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0135) |
-| FRS-0136 | coordination | [多实例调度](openspec/specs/coordination/spec.md#requirement-多实例调度) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0136) |
-| FRS-0137 | coordination | [租约与失效接管](openspec/specs/coordination/spec.md#requirement-租约与失效接管) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0137) |
+| FRS-0136 | coordination | [多实例调度](openspec/specs/coordination/spec.md#requirement-多实例调度) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0136) |
+| FRS-0137 | coordination | [租约与失效接管](openspec/specs/coordination/spec.md#requirement-租约与失效接管) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0137) |
 | FRS-0138 | coordination | [外部副作用幂等](openspec/specs/coordination/spec.md#requirement-外部副作用幂等) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0138) |
 | FRS-0139 | audit | [领域事件与监听](openspec/specs/audit/spec.md#requirement-领域事件与监听) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0139) |
 | FRS-0140 | audit | [审计字段及敏感信息](openspec/specs/audit/spec.md#requirement-审计字段及敏感信息) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0140) |
 | FRS-0141 | audit | [增量读取和分页](openspec/specs/audit/spec.md#requirement-增量读取和分页) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0141) |
-| FRS-0142 | metrics | [指标采集与暴露](openspec/specs/metrics/spec.md#requirement-指标采集与暴露) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0142) |
+| FRS-0142 | metrics | [指标采集与暴露](openspec/specs/metrics/spec.md#requirement-指标采集与暴露) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0142) |
 | FRS-0143 | metrics | [标签基数与运维告警](openspec/specs/metrics/spec.md#requirement-标签基数与运维告警) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0143) |
 | FRS-0160 | persistence | [实体映射与唯一性](openspec/specs/persistence/spec.md#requirement-实体映射与唯一性) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0160) |
 | FRS-0161 | engineering | [模块与架构约束](openspec/specs/engineering/spec.md#requirement-模块与架构约束) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0161) |
@@ -166,7 +166,7 @@
 | FRS-0171 | data-quality | [画像与采样](openspec/specs/data-quality/spec.md#requirement-画像与采样) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0171) |
 | FRS-0173 | asset-search | [统一资产搜索](openspec/specs/asset-search/spec.md#requirement-统一资产搜索) | 已完成 | 5/5 | [核对](docs/frs/acceptance.md#frs-0173) |
 | FRS-0174 | asset-search | [关键词与相关性排序](openspec/specs/asset-search/spec.md#requirement-关键词与相关性排序) | 已完成 | 5/5 | [核对](docs/frs/acceptance.md#frs-0174) |
-| FRS-0175 | asset-search | [搜索可见性](openspec/specs/asset-search/spec.md#requirement-搜索可见性) | 已完成 | 5/5 | [核对](docs/frs/acceptance.md#frs-0175) |
+| FRS-0175 | asset-search | [搜索可见性](openspec/specs/asset-search/spec.md#requirement-搜索可见性) | 已完成 | 6/6 | [核对](docs/frs/acceptance.md#frs-0175) |
 | FRS-0176 | asset-search | [搜索效果统计](openspec/specs/asset-search/spec.md#requirement-搜索效果统计) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0176) |
 | FRS-0177 | preview | [原生 Lance 版本预览](openspec/specs/preview/spec.md#requirement-原生-lance-版本预览) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0177) |
 | FRS-0178 | sensitive-data | [原生 Lance 进程内采样](openspec/specs/sensitive-data/spec.md#requirement-原生-lance-进程内采样) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0178) |

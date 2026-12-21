@@ -1492,6 +1492,8 @@ FRS-0131 通过
 - 场景验收 FRS-0132 · 实际执行后对比文件数、快照保留和孤儿清理结果 · 通过 · 本地实表各合并 4→1，保留 4 个既有快照并新增 1 个，各清理 1 个测试孤儿文件，主表行集及对照表不变。
 
 - 场景验收 FRS-0132 · 快照到期时并发追加并重复清理 · 通过 · 两版 Spark 实表逐路径核对合并前四个文件消失、有效文件仍在，并发追加后两次回读均为 1 至 7。 [第三批验收](maintenance-cleanup.md)
+- 场景验收 FRS-0132 · 批内动作隔离与清理引用保护 · 通过 · 执行器按逐表选项过滤动作，接口分别验证标签、分支和改名阻断，解除后可重新取单。 [可靠性复验](reliability-checks.md)
+- 场景验收 FRS-0132 · 三格式清理进程退出后重放 · 通过 · Spark 3.5、4.1 分别验证三格式读取、追加、进程退出、局部删除失败后的重试和对照表。 [可靠性复验](reliability-checks.md)
 
 FRS-0132 通过
 
@@ -1537,6 +1539,7 @@ FRS-0135 通过
 - 实现与配置 · [OptimizationDispatcher.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/OptimizationDispatcher.java)
 - 场景验收 FRS-0136 · 调度器争抢同一批次且旧提交稍后返回 · 通过 · 调度租约互斥，过期提交不能覆盖当前结果。[OptimizationApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/OptimizationApiTests.java) `schedulerMergesDueTablesIntoSingleBatch`、`submissionLeaseFencingDropsStaleWriteBack`、`schedulerLeaseIsExclusiveAndReleasable`
 - 场景验收 FRS-0136 · 两个服务副本同时调度并故障切换，核对实际任务数量 · 通过 · CoordinationLiveTests 中两个 JVM 共用数据库，同窗只建一批，接管后累计两批、两个明细。测试提交器逐次记录派发，每个批次只提交一次。
+- 场景验收 FRS-0136 · 两个服务实例向同表并发加列 · 通过 · MySQL 和 PostgreSQL 双进程读回三列，核对列名和字段 ID。 [可靠性复验](reliability-checks.md)
 
 FRS-0136 通过
 
@@ -1549,6 +1552,7 @@ FRS-0136 通过
 - 实现与配置 · [SchedulerLease.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SchedulerLease.java)
 - 场景验收 FRS-0137 · 租约易主后原持有者继续回报 · 通过 · 以当前租约及栅栏标记判定有效性，拒绝旧回报。[OptimizationApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/OptimizationApiTests.java) `submissionLeaseFencingDropsStaleWriteBack`、`staleReportIsRejectedByFence`、`schedulerLeaseIsExclusiveAndReleasable`
 - 场景验收 FRS-0137 · 对照数据库时钟实测申请、续期、释放和失效 · 通过 · CoordinationLiveTests 使用数据库时钟观察 30 秒租约、自动续期、持有者退出和接管，旧持有者续约与释放均影响零行。
+- 场景验收 FRS-0137 · 心跳断连与长暂停 · 通过 · 双库关闭独立授时连接，验证旧执行失效和恢复后重新领取，另覆盖本地暂停超过 TTL。 [可靠性复验](reliability-checks.md)
 
 FRS-0137 通过
 
@@ -1606,6 +1610,7 @@ FRS-0141 通过
 
 - 场景验收 FRS-0142 · 关闭指标与拒绝匿名抓取 · 通过 · 默认上下文无指标组件。授权与拒绝见同批 QualityAlertMetricsTests，重复回写不增加计数。 [QualityScheduleTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/QualityScheduleTests.java) `metricsAreDisabledByDefault`
 - 场景验收 FRS-0142 · 采集业务和基础指标 · 通过 · 核对导出名称、分桶及未命中增量，StorageCredentialCacheTests 另核对一次命中和一次未命中。 [CatalogMetricsTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/CatalogMetricsTests.java) `fixedLabelSetAndBuckets`
+- 场景验收 FRS-0142 · 检索耗时与租约失效诊断 · 通过 · 验证直方图和计数器，检索词与非登记通道名没有进入导出文本。 [可靠性复验](reliability-checks.md)
 
 FRS-0142 通过
 
@@ -1783,6 +1788,7 @@ FRS-0174 通过
 - 场景验收 FRS-0175 · 请求内授权与清单一致性 · 通过 · 对比逐表判权与批量判权，核验显式脱敏、一次清单读取及后续字段删除时拒绝展示。 [第五批复验](asset-search.md#第五批大目录性能对比)
 - 场景验收 FRS-0175 · 少量授权与并发隔离 · 通过 · 三个主体并发校验可见结果和每请求清单读取次数，撤权后列总数从 3 降至 2，清单读取从 1 降至 0。 [双库复验](asset-search-load.md)
 - 场景验收 FRS-0175 · 跨实例撤权恢复与清单切换 · 通过 · 两实例受限列搜索的命中数依次为 3、2、3、2、3，每请求清单读取次数依次为 1、0、1、1、1。 [双实例持续压测](asset-search-soak.md)
+- 场景验收 FRS-0175 · 先过滤不匹配的标签表 · 通过 · 100 张 Lance 表、1,000 个标签，未命中读取零份清单，单表命中读取一份。 [可靠性复验](reliability-checks.md)
 
 FRS-0175 通过
 
