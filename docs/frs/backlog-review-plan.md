@@ -249,6 +249,8 @@
 
 ## 第6批 · 按需扩展（P4）
 
+[三格式功能支持矩阵](format-support-matrix.md)
+
 按 [b0e76ab](https://github.com/melin/lakehouse-rest-catalog/commit/b0e76ab34f986e745c501552bbc647b6a360ede2) 复核。172 项中已完成 159 项，另有 7 项等待外部环境。复核时以下 6 项均有实现缺口，不能仅补验收报告。序号保留初次复核顺序，当前状态以表中决策为准。试验通过只决定是否开发，正式验收仍按各 ID 的 OpenSpec 场景逐项记录。
 
 | 顺序 | 需求 | 优先理由与首个交付物 | 继续开发的条件 |
