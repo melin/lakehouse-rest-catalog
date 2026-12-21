@@ -1654,6 +1654,24 @@ FRS-0148 通过
 
 FRS-0149 通过
 
+## FRS-0150
+
+[知识片段与来源](../../openspec/specs/ontology/spec.md#requirement-知识片段与来源) · [业务语义复验](p3-business.md)
+
+- 场景验收 FRS-0150 · 代次切换与失败保留 · 通过 · 相同版本不重复，失败后旧代次仍可读，成功后移除删除行。 [BusinessSemanticTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) `atomicSourceReplacementAndRevocation`
+- 场景验收 FRS-0150 · 来源撤权与目录权限 · 通过 · 后续请求不能读到缓存片段。 [BusinessAccessTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessAccessTests.java) `catalogSourceRechecksSelect`
+
+FRS-0150 通过
+
+## FRS-0151
+
+[知识提升与证据](../../openspec/specs/ontology/spec.md#requirement-知识提升与证据) · [业务语义复验](p3-business.md)
+
+- 场景验收 FRS-0151 · 重复提升与独立审批 · 通过 · 仅创建一个草稿，发布仍走独立审批。 [BusinessSemanticTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) `promotionRetainsEvidenceWithoutCopyingSourceText`
+- 场景验收 FRS-0151 · 证据过期与原文隔离 · 通过 · 保留发布版本，来源侧显示复核提示，业务定义不自动复制原文。 [BusinessSemanticTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) `promotionRetainsEvidenceWithoutCopyingSourceText`
+
+FRS-0151 通过
+
 ## FRS-0155
 
 [域工作台与关系浏览](../../openspec/specs/ontology-manager/spec.md#requirement-域工作台与关系浏览) · [业务语义复验](p3-business.md)

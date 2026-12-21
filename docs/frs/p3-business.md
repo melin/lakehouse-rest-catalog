@@ -46,13 +46,31 @@
 
 ## 数据与验收
 
-V15 在两个数据库方言新增 lakehouse_business_domain。首版按域在一行中保存授权与版本快照，写入加行锁并检查修订号，读取按请求计算依赖与影响。单域文档上限 60,000 个 UTF-8 字节，包含历史，不自动截断。建议先用于小规模试点。后续扩容需拆分版本存储和索引。没有修改历史 Flyway 脚本。
+V15 保存域和内联历史。V16 新增 lakehouse_business_version，每次只追加新版本或状态变化。读请求以域修订号为上界，同一版本保留最后状态。旧域首次成功写入时在域行锁内迁移旧快照，与变更一起提交。升级前备份，暂停旧节点写入，全部节点切换新版后再开放写入。拆分后的域文档不兼容旧服务，回退需恢复一致备份。
 
-以 c040340 为基线。JDK 17 定向回归 44 项、控制台测试 165 项、控制台静态检查 266 项通过，Vite 构建成功。迁移测试使用 H2 的两个兼容模式，未在独立 MySQL 或 PostgreSQL 实例执行。三格式表改名和重建复用本地协议测试，字段替换、类型漂移与权限变化另用服务层测试。前端通过构建、工具函数和静态检查，未进行浏览器端到端验收。
+授权头和每个版本快照分别限制为 60,000 个 UTF-8 字节。历史总量可超过单行限制。读取评审仍需加载域历史，尚未验收大规模查询性能。
+
+## 知识来源
+
+V17 新增 lakehouse_business_source。接口在业务域根路径下，当前通过管理 API 操作。每个来源的现行片段、读者与历史引用共用 60,000 字节，单行最多 4096 个 Java 字符。只导入明确提交的文本或绑定表的 comment，不抓取 URL，不执行文本。
+
+1. 域 MANAGE 调用 `PUT /orders/sources/guide`，请求示例为 `{"expected":0,"markdown":"支付成功计入成交","readers":["alice"]}`。读取表说明时用 `"table":{"catalogId":"c","tableId":"t"}` 替代 markdown。来源不能更换绑定。更新时提交当前代次和完整读者清单，相同内容与读者不更换代次，清空文本移除所有片段。
+2. `GET /orders/sources/guide` 要求域 READ 和来源读者资格。表来源还需实时 SELECT。返回代次、行号、SHA-256、原文及证据状态，权限变化在下次请求生效。Markdown 的授权由域内 readers 控制，无外部文档 ACL 自动同步。
+3. 有 CONTRIBUTE 的读者调用 `POST /orders/sources/guide/promotions`，提交域 revision、generation、line、digest、目标 key 和可在域内公开的 name。返回来源、代次、位置、摘要、主体与定义版本。草稿仅自动写入不透明证据编号，审批沿用原流程。重复提交同一片段到同一标识返回已有引用。重新同步改变或移除该行时，来源视图标记 needsReview，正式定义保持原状。
+
+## 复验
+
+- 真实 MySQL 8.0.46、PostgreSQL 16.16 临时容器分别升级 V14 → V15 → V16 → V17。末轮 V15 为 253 / 171 ms，V16 为 155 / 207 ms，计时为 Flyway migrate 调用，空闲小库，不代表生产锁等待。核对 V14 目录记录、V15 域文档、快照唯一性、来源写入和每步重跑。带历史的 V15 文档延迟拆分及超限回滚由 H2 集成测试覆盖。
+- Chrome 无头模式使用两个独立浏览器上下文和随机测试令牌，在本地 H2 实例上验证委派、送审、退回、修订、发布、别名查询和历史。别名须等候创建选项后选中。此项不覆盖三格式表绑定 UI。
+- JDK 17 定向回归覆盖架构、迁移、DDL、业务定义、知识来源、三格式治理与行列策略。独立数据库测试默认关闭，使用下列 business 模式单独验收。
 
 ```bash
 mvn -o -Dfrontend.skip=true -pl :lakehouse-rest-server -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest='*ArchitectureTests,MultiFormatGovernanceTests,DataPolicyApiTests,Business*Tests,FlywayBaselineTests,*DdlGeneratorTests' test
+bash scripts/test-coordination.sh business
 (cd lakehouse-rest-console && npm run build && npm test)
+mvn -o -pl :lakehouse-rest-server -am -DskipTests -Dfrontend.skip=true package
+# 指向已安装的 playwright-core 1.56.1 所在的 node_modules 和本机 Chrome
+NODE_PATH=/path/to/node_modules CHROME_BIN=/path/to/chrome bash scripts/test-business-console.sh
 python3 scripts/verify-console.py
 python3 scripts/verify-frs.py
 OPENSPEC_TELEMETRY=0 openspec validate --specs --strict --no-interactive
