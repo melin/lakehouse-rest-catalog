@@ -58,6 +58,10 @@ OPENSPEC_TELEMETRY=0 openspec validate --specs --strict --no-interactive
 
 服务端定向回归 47 项、前端测试 167 项、控制台离线检查 266 项通过。浏览器用例已计入服务端回归。
 
+## 真实数据库并发复验
+
+[双库性能、验收与配置](asset-search-load.md)覆盖 10,100 张表、按授权缩小加载范围、事务前排队与 48 并发。搜索繁忙时可能返回 HTTP 503，客户端应退避重试。
+
 ## 第五批大目录性能对比
 
 [性能用例](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AssetSearchPerformanceTests.java)使用 JDK 17、H2 内存库、本地 FILE 和单请求串行执行。两个目录各有 2,000 张 Paimon 或 Iceberg 元数据表，另一个目录有 100 张 Lance 表，每张表使用独立的测试清单。每表一列 amount，无标签、无业务定义。reader 在每个目录只拥有 orders_0 的 SELECT。这里测量目录服务搜索，未启动 Spark，也不读取业务数据。
@@ -75,7 +79,7 @@ OPENSPEC_TELEMETRY=0 openspec validate --specs --strict --no-interactive
 - 表名搜索增加了分批往返，减少了单批加载量。精确总数仍需遍历筛选范围。排名堆最多保留 `min(命中数, offset + limit)` 条，深页所需空间随偏移量增长，跨请求不固定目录快照。
 - 每次请求按目录建立有效授权与策略索引。显式掩码分批查询，显示标签或展开标签策略时读取目录标签。大量策略、标签、业务定义和远端对象存储延迟需单独评估。
 - 物理表通过授权后才解析字段。仅表名、无可用标签的纯标签查询跳过清单。全类型查询为保证精确召回仍检查全部可见候选。受保护 Lance 表共用一次读取，下一次请求重新定位版本，详见[字段漂移回归](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/MultiFormatGovernanceTests.java)。
-- 这些数字用于本地对照，未覆盖生产 MySQL、PostgreSQL 执行计划或高并发，也不设耗时通过阈值。
+- 本节数字仅用于 H2 本地对照，未覆盖生产 MySQL、PostgreSQL 执行计划或高并发，也不设耗时通过阈值。
 
 在仓库根目录执行以下命令。复测旧版时将上述性能用例单独复制到基线工作树的同一相对路径，两次使用相同 JDK 和参数，比较 BENCH 输出。
 

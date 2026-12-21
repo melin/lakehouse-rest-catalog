@@ -179,9 +179,9 @@
 | FRS-0169 | vending | [云存储兼容矩阵](openspec/specs/vending/spec.md#requirement-云存储兼容矩阵) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0169) |
 | FRS-0170 | operations | [接口文档与兼容检查](openspec/specs/operations/spec.md#requirement-接口文档与兼容检查) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0170) |
 | FRS-0171 | data-quality | [画像与采样](openspec/specs/data-quality/spec.md#requirement-画像与采样) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0171) |
-| FRS-0173 | asset-search | [统一资产搜索](openspec/specs/asset-search/spec.md#requirement-统一资产搜索) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0173) |
-| FRS-0174 | asset-search | [关键词与相关性排序](openspec/specs/asset-search/spec.md#requirement-关键词与相关性排序) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0174) |
-| FRS-0175 | asset-search | [搜索可见性](openspec/specs/asset-search/spec.md#requirement-搜索可见性) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0175) |
+| FRS-0173 | asset-search | [统一资产搜索](openspec/specs/asset-search/spec.md#requirement-统一资产搜索) | 已完成 | 4/4 | [核对](docs/frs/acceptance.md#frs-0173) |
+| FRS-0174 | asset-search | [关键词与相关性排序](openspec/specs/asset-search/spec.md#requirement-关键词与相关性排序) | 已完成 | 4/4 | [核对](docs/frs/acceptance.md#frs-0174) |
+| FRS-0175 | asset-search | [搜索可见性](openspec/specs/asset-search/spec.md#requirement-搜索可见性) | 已完成 | 4/4 | [核对](docs/frs/acceptance.md#frs-0175) |
 | FRS-0176 | asset-search | [搜索效果统计](openspec/specs/asset-search/spec.md#requirement-搜索效果统计) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0176) |
 | FRS-0177 | preview | [原生 Lance 版本预览](openspec/specs/preview/spec.md#requirement-原生-lance-版本预览) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0177) |
 | FRS-0178 | sensitive-data | [原生 Lance 进程内采样](openspec/specs/sensitive-data/spec.md#requirement-原生-lance-进程内采样) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0178) |

@@ -98,7 +98,7 @@ Flink 需通过 `FlinkLineage` 提交并确认成功或流式提交。Spark 视�
 | 资产关键词、相关性、权限和统计 | 实测 | 实测 | 实测，字段依赖 manifest | [0173](acceptance.md#frs-0173) [0174](acceptance.md#frs-0174) [0175](acceptance.md#frs-0175) [0176](acceptance.md#frs-0176) |
 | Spark 指定列值扫描、打码回传与重启 | snapshot-id 实测 | snapshot ID 实测 | version 实测 | [0183](acceptance.md#frs-0183) |
 
-[统一搜索](asset-search.md)按权限过滤，统计限当前实例。[第五批大目录复验](asset-search.md#第五批大目录性能对比)覆盖 4,100 张表。分批读取表元数据，按请求复用授权，只保留到页末的候选。Lance 表名与空标签查询跳过清单，物理列搜索每张可见候选表读一次。尚未验证高并发和云端延迟。[Spark 扫描作业](../../lakehouse-rest-optimizer/src/main/java/io/github/melin/lakehouse/rest/optimizer/SensitivityScannerJob.java)已用独立 JVM 和本地文件仓库验证。容器调度、对象存储及跨节点恢复未纳入本轮。
+[统一搜索](asset-search.md)按权限过滤，统计限当前实例。[第五批大目录复验](asset-search.md#第五批大目录性能对比)覆盖 4,100 张表。分批读取表元数据，按请求复用授权，只保留到页末的候选。Lance 表名与空标签查询跳过清单，物理列搜索每张可见候选表读一次。[双库并发复验](asset-search-load.md)覆盖 MySQL 8.0、PostgreSQL 16 上的 10,100 张表和 24、48 并发。每次查询校验分页、权限与本地清单读取，云端延迟仍未验证。[Spark 扫描作业](../../lakehouse-rest-optimizer/src/main/java/io/github/melin/lakehouse/rest/optimizer/SensitivityScannerJob.java)已用独立 JVM 和本地文件仓库验证。容器调度、对象存储及跨节点恢复未纳入本轮。
 
 ## 数据质量与业务语义
 
@@ -150,5 +150,5 @@ Flink 需通过 `FlinkLineage` 提交并确认成功或流式提交。Spark 视�
 
 1. **P0 先核对访问边界。** 有隔离云资源后，对三格式用同一主体执行取票、加策略、再次取票、旧票直读和过期重试。按后端记录拒绝原因与到期时间。对独立存储身份另做负例。交付环境五项沿用原验收条件。
 2. **P1 核对远端读路径。** 本地预览和进程内采样已通过。对象存储接入前先验证服务端凭据范围与到期行为，另行验收集群调度与云端取数。
-3. **P1 补充跨格式回归。** 字段绑定、并发改列、同名复用和历史列身份已复验。维护后续可补分支与标签引用保护、对象存储删除异常。搜索已记录耗时、线程分配量、SQL 和清单读取次数，后续评估高标签密度、远端清单和并发搜索。
+3. **P1 补充跨格式回归。** 字段绑定、并发改列、同名复用和历史列身份已复验。维护后续可补分支与标签引用保护、对象存储删除异常。搜索已记录耗时、线程分配量、SQL 和清单读取次数，已完成双库并发搜索，后续评估高标签密度、远端清单和持续负载。
 4. **按实际客户端需求启动。** Lance 批量建版本保留 FRS-0059。Flink 接入 Lance、自动续票、指标扫描分别以连接器能力和真实业务用例评估，暂不承诺交付。
