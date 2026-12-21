@@ -2,9 +2,9 @@
 
 [需求台账](../../FRS.md) · [正式规格](../../openspec/specs) · [接入指南](../integration/README.md) · [验收记录](acceptance.md)
 
-按 [39ce955](https://github.com/melin/lakehouse-rest-catalog/commit/39ce9550cd2e78121cbc8622106f9accc399f620) 的实现、测试断言和已有验收记录复核，叠加本次范围决策。未重新运行引擎或访问云资源。176 项中 164 项已完成，7 项待验收，1 项待规划，4 项已取消。正式场景通过 297/304。下表按用户操作拆分，编号链接直达验收记录或规划决策。
+按 [39ce955](https://github.com/melin/lakehouse-rest-catalog/commit/39ce9550cd2e78121cbc8622106f9accc399f620) 的实现、测试断言和已有验收记录复核，补入[原生 Lance 本地实表验收](lance-preview.md)。未访问云资源。178 项中 166 项已完成，7 项待验收，1 项待规划，4 项已取消。正式场景通过 302/309。下表按用户操作拆分，编号链接直达验收记录或规划决策。
 
-**选型结论**　三个格式都已有 Spark 实表读写、受管 Spark 策略、批量质量、运行血缘和资产检索。需要服务端预览或 Flink 血缘时选 Paimon 或 Iceberg。需要 Lance 数据集时使用原生 Namespace，客户端负责数据文件和清单。Paimon 内的 `lance-table` 不计作原生 Lance 验收。
+**选型结论**　三个格式都已有 Spark 实表读写、受管 Spark 策略、批量质量、运行血缘和资产检索。本地服务端预览覆盖三格式。需要 Flink 血缘时选 Paimon 或 Iceberg。需要 Lance 数据集时使用原生 Namespace，客户端负责数据文件和清单。Paimon 内的 `lance-table` 不计作原生 Lance 验收。
 
 **读表方式**　“实测”有对应实表或运行记录。“支持”按现有接口和测试范围判断。“共享”表示复用平台服务，不能推导每种格式均有独立端到端验收。“限”标出约束。“缺证”表示未找到对应组合的实测。“无”指仓库当前没有该入口。“不适用”表示协议模型不同。待验收与待规划沿用 FRS 状态。差异不自动转为新增需求。
 
@@ -32,7 +32,7 @@
 
 ## 引擎与血缘
 
-[Spark 实表记录](p1-warehouse-acceptance.md)覆盖 3.5.9、4.1.2，使用 Paimon 2.1.0、Iceberg 1.11.0 和 Lance Spark bundle 0.8.0。[Flink 血缘](p4-flink-lineage.md)覆盖 1.20.5、2.3.0。较早的 Flink SQL 接入报告使用 1.20.1、2.3.0。
+[Spark 实表记录](p1-warehouse-acceptance.md)覆盖 3.5.9、4.1.2，使用 Paimon 2.1.0、Iceberg 1.11.0 和 Lance Spark bundle 0.8.0。[0.9.0 复验](lance-preview.md)覆盖两个 Spark 版本及维护任务。[Flink 血缘](p4-flink-lineage.md)覆盖 1.20.5、2.3.0。较早的 Flink SQL 接入报告使用 1.20.1、2.3.0。
 
 | 能力 | Paimon | Iceberg | Lance | FRS |
 | --- | --- | --- | --- | --- |
@@ -67,7 +67,7 @@ Flink 需通过 `FlinkLineage` 提交并确认成功或流式提交。Spark 视�
 
 ## 控制台、发现与敏感数据
 
-[浏览与扫描](p1-scan-console-acceptance.md)和[历史预览](p2-preview-monitoring.md)使用不同路径。服务端[采样器](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivitySampler.java)复用[预览服务](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/TablePreviewService.java)，当前只有 [Paimon](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/preview/PaimonPreviewTableFactory.java) 和 [Iceberg](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/preview/IcebergPreviewTableFactory.java) 工厂。原生 Lance 读取 manifest 只证明能取得结构。
+[浏览与扫描](p1-scan-console-acceptance.md)和[历史预览](p2-preview-monitoring.md)使用不同路径。服务端[采样器](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SensitivitySampler.java)复用[预览服务](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/TablePreviewService.java)，读取器包括 [Paimon](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/preview/PaimonPreviewTableFactory.java) 和 [Iceberg](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/preview/IcebergPreviewTableFactory.java)，以及[本地原生 Lance](../../lakehouse-rest-spring-parent/lakehouse-rest-native-preview/src/main/java/io/github/melin/lakehouse/rest/lance/preview/LancePreviewTableFactory.java)。
 
 | 能力 | Paimon | Iceberg | Lance | FRS |
 | --- | --- | --- | --- | --- |
@@ -75,10 +75,10 @@ Flink 需通过 `FlinkLineage` 提交并确认成功或流式提交。Spark 视�
 | 仓库浏览、文件下载保护 | 共享授权检查 | 共享授权检查 | 共享授权检查 | [0096](acceptance.md#frs-0096) [0098](acceptance.md#frs-0098) |
 | 表详情与操作 | 结构、分区、快照 | 结构、分区、快照 | 版本、结构、属性，无删表按钮 | [0097](acceptance.md#frs-0097) |
 | 快照文件清单 | 支持 | 支持 | 无同类接口 | [0098](acceptance.md#frs-0098) |
-| 服务端数据预览、行列策略、过滤、采样、续页 | 限原生快照表 | 支持，实测 Parquet | 无 | [0099](acceptance.md#frs-0099) [0100](acceptance.md#frs-0100) [0101](acceptance.md#frs-0101) [0102](acceptance.md#frs-0102) |
-| 历史投影、统计裁剪、超时 | 主键表仅推主键条件 | 限可靠 Parquet 上下界 | 无 | [0120](acceptance.md#frs-0120) [0121](acceptance.md#frs-0121) |
+| 服务端数据预览、行列策略、过滤、采样、续页 | 限原生快照表 | 支持，实测 Parquet | 实测 FILE，按版本续页 | [0177](acceptance.md#frs-0177) [0099](acceptance.md#frs-0099) [0100](acceptance.md#frs-0100) [0101](acceptance.md#frs-0101) [0102](acceptance.md#frs-0102) |
+| 历史投影、统计裁剪、超时 | 主键表仅推主键条件 | 限可靠 Parquet 上下界 | 固定版本、超时，无统计裁剪 | [0177](acceptance.md#frs-0177) [0120](acceptance.md#frs-0120) [0121](acceptance.md#frs-0121) |
 | 元数据探测、人工复核与标签迁移 | 目录 schema | 目录 schema | 读取最新 manifest 顶层列，坏清单逐表计失败 | [0029](acceptance.md#frs-0029) [0030](acceptance.md#frs-0030) [0031](acceptance.md#frs-0031) [0107](acceptance.md#frs-0107) |
-| 进程内值采样 | 限预览可读表 | 限预览可读表 | 无 | [0108](acceptance.md#frs-0108) |
+| 进程内值采样 | 限预览可读表 | 限预览可读表 | 实测 FILE，限当前版本 | [0178](acceptance.md#frs-0178) [0108](acceptance.md#frs-0108) |
 | 扫描调度、执行路由、回调、传播与结果消费 | 共享 | 共享 | 共享，远端值扫描实表缺证 | [0109](acceptance.md#frs-0109) [0110](acceptance.md#frs-0110) [0111](acceptance.md#frs-0111) [0112](acceptance.md#frs-0112) |
 | 资产关键词、相关性、权限和统计 | 实测 | 实测 | 实测，字段依赖 manifest | [0173](acceptance.md#frs-0173) [0174](acceptance.md#frs-0174) [0175](acceptance.md#frs-0175) [0176](acceptance.md#frs-0176) |
 
@@ -132,6 +132,6 @@ Flink 需通过 `FlinkLineage` 提交并确认成功或流式提交。Spark 视�
 以下建议不改变台账状态，也不要求各格式复制其他协议的专属接口。
 
 1. **P0 先核对访问边界。** 有隔离云资源后，对三格式用同一主体执行取票、加策略、再次取票、旧票直读和过期重试。按后端记录拒绝原因与到期时间。对独立存储身份另做负例。交付环境五项沿用原验收条件。
-2. **P1 优先评估 Lance 服务端预览。** 需要页面看行数据或进程内敏感采样时，先实现版本固定、投影、策略和游标校验。用旧版本、隐藏列、改名同名重建和损坏清单验证，不允许静默回到最新版本。远端采样单独验证。
+2. **P1 核对远端读路径。** 本地预览和进程内采样已通过。对象存储接入前先验证服务端凭据范围与到期行为，另行验收远端 Spark 值扫描。
 3. **P1 补充跨格式回归。** 对结构变更后的标签、策略、质量规则和历史血缘逐项检查稳定身份。对维护构造真正到期与仍被引用的文件。对搜索记录大目录下的耗时、内存及 Lance 清单读取次数。
 4. **按实际客户端需求启动。** Lance 批量建版本保留 FRS-0059。Flink 接入 Lance、自动续票、指标扫描分别以连接器能力和真实业务用例评估，暂不承诺交付。

@@ -1518,7 +1518,7 @@ FRS-0133 通过
 
 - 实现与配置 · [LanceOptimizationOptions.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/support/LanceOptimizationOptions.java)
 - 场景验收 FRS-0135 · 选择 Lance 维护动作 · 通过 · 按 Lance 参数先合并再清理，拒绝孤儿文件动作。[LanceProceduresTests.java](../../lakehouse-rest-optimizer/src/test/java/io/github/melin/lakehouse/rest/optimizer/LanceProceduresTests.java) `compactRendersEveryOptionButBatchSize`、`vacuumPinsBothSafetyConstants`、`actionsRunCompactionBeforeExpire`、`orphanIsRejectedOnLance` [OptimizationApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/OptimizationApiTests.java) `lanceUsesItsOwnKeysAndRefusesOrphan`、`lanceSubmissionCarriesItsOwnFormat` [optimization.test.mjs](../../lakehouse-rest-console/tools/optimization-tests/optimization.test.mjs)（Node 单测）
-- 场景验收 FRS-0135 · 实表执行 OPTIMIZE 和 VACUUM 并对照前后统计 · 通过 · OPTIMIZE 将 4 个分片合为 1 个，VACUUM 在 72 小时窗口内删除 0 个旧版本，回读数据与指标相符。
+- 场景验收 FRS-0135 · 实表执行 OPTIMIZE 和 VACUUM 并对照前后统计 · 通过 · OPTIMIZE 将 4 个分片合为 1 个，VACUUM 在 72 小时窗口内删除 0 个旧版本，回读数据与指标相符。 [0.9.0 复验](lance-preview.md)核对了新增文件统计，部分删除失败由模拟结果行覆盖。
 
 FRS-0135 通过
 
@@ -1916,3 +1916,22 @@ FRS-0175 通过
 - 场景验收 FRS-0176 · 统计隐私与空分母 · 通过 · 管理面有汇总，普通用户无汇总，空分母显示占位符。
 
 FRS-0176 通过
+
+## FRS-0177
+
+[原生 Lance 版本预览](../../openspec/specs/preview/spec.md#requirement-原生-lance-版本预览) · [实表复验](lance-preview.md) · [LancePreviewTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/LancePreviewTests.java)
+
+- 场景验收 FRS-0177 · 最新与历史版本分页 · 通过 · 版本 1 读取 3 行，追加后版本 2 共 6 行，历史分页仍返回原来剩余两行。
+- 场景验收 FRS-0177 · 授权与历史结构保护 · 通过 · 核对受限身份、按 id 过滤及手机号掩码、换表 ID 和更名字段后的历史读取。
+- 场景验收 FRS-0177 · 存储与读取预算 · 通过 · 核对空表、损坏清单、非本地位置、目录越界、单文件预算、单字节预算与过期截止时间。
+
+FRS-0177 通过
+
+## FRS-0178
+
+[原生 Lance 进程内采样](../../openspec/specs/sensitive-data/spec.md#requirement-原生-lance-进程内采样) · [实表复验](lance-preview.md) · [LancePreviewTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/LancePreviewTests.java)
+
+- 场景验收 FRS-0178 · 按列限量读取 · 通过 · 实表仅采 phone，断言两行、id 未返回、未知字段与坏清单拒绝。
+- 场景验收 FRS-0178 · 敏感识别证据保护 · 通过 · 201 行含一个空值，核对扫描记录与数据库样本，无完整手机号。
+
+FRS-0178 通过
