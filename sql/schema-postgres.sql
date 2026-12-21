@@ -145,6 +145,29 @@
     comment on column lakehouse_business_domain.owner is
         '负责人';
 
+    create table lakehouse_business_issue (
+        revision bigint not null,
+        domain_id varchar(64) not null,
+        id varchar(110) not null,
+        document text not null,
+        primary key (id)
+    );
+
+    comment on table lakehouse_business_issue is
+        '反馈工单';
+
+    comment on column lakehouse_business_issue.revision is
+        '并发版本';
+
+    comment on column lakehouse_business_issue.domain_id is
+        '业务域';
+
+    comment on column lakehouse_business_issue.id is
+        '记录标识';
+
+    comment on column lakehouse_business_issue.document is
+        '事件内容';
+
     create table lakehouse_business_source (
         id varchar(129) not null,
         document text not null,
@@ -190,6 +213,33 @@
 
     comment on column lakehouse_business_source_event.actor is
         '操作者';
+
+    create table lakehouse_business_usage (
+        revision bigint not null,
+        request_id varchar(36) not null,
+        domain_id varchar(64) not null,
+        id varchar(110) not null,
+        document text not null,
+        primary key (id)
+    );
+
+    comment on table lakehouse_business_usage is
+        '检索和回答事件';
+
+    comment on column lakehouse_business_usage.revision is
+        '并发版本';
+
+    comment on column lakehouse_business_usage.request_id is
+        '业务请求';
+
+    comment on column lakehouse_business_usage.domain_id is
+        '业务域';
+
+    comment on column lakehouse_business_usage.id is
+        '记录标识';
+
+    comment on column lakehouse_business_usage.document is
+        '事件内容';
 
     create table lakehouse_business_version (
         version_no integer not null,
@@ -2849,8 +2899,14 @@
     create index ix_branch_table 
        on lakehouse_branch (table_id);
 
+    create index idx_issue_domain
+       on lakehouse_business_issue (domain_id);
+
     create index idx_source_event
        on lakehouse_business_source_event (source_id, id);
+
+    create index idx_usage_domain
+       on lakehouse_business_usage (domain_id);
 
     create index idx_business_revision
        on lakehouse_business_version (domain_id, domain_revision, id);

@@ -65,6 +65,14 @@ USE `lakehouse_catalog`;
         primary key (id)
     ) comment='业务域和定义版本' engine=InnoDB;
 
+    create table lakehouse_business_issue (
+        revision bigint not null comment '并发版本',
+        domain_id varchar(64) not null comment '业务域',
+        id varchar(110) not null comment '记录标识',
+        document text not null comment '事件内容',
+        primary key (id)
+    ) comment='反馈工单' engine=InnoDB;
+
     create table lakehouse_business_source (
         id varchar(129) not null comment '域与来源标识',
         document text not null comment '当前代次、授权和提升证据',
@@ -80,6 +88,15 @@ USE `lakehouse_catalog`;
         actor varchar(255) not null comment '操作者',
         primary key (id)
     ) comment='来源访问审计' engine=InnoDB;
+
+    create table lakehouse_business_usage (
+        revision bigint not null comment '并发版本',
+        request_id varchar(36) not null comment '业务请求',
+        domain_id varchar(64) not null comment '业务域',
+        id varchar(110) not null comment '记录标识',
+        document text not null comment '事件内容',
+        primary key (id)
+    ) comment='检索和回答事件' engine=InnoDB;
 
     create table lakehouse_business_version (
         version_no integer not null comment '定义版本',
@@ -841,8 +858,14 @@ USE `lakehouse_catalog`;
     alter table lakehouse_branch 
        add constraint uk_branch unique (table_id, name);
 
+    create index idx_issue_domain
+       on lakehouse_business_issue (domain_id);
+
     create index idx_source_event
        on lakehouse_business_source_event (source_id, id);
+
+    create index idx_usage_domain
+       on lakehouse_business_usage (domain_id);
 
     create index idx_business_revision
        on lakehouse_business_version (domain_id, domain_revision, id);

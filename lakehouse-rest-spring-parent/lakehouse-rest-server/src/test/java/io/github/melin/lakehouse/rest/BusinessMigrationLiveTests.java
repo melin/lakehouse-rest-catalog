@@ -38,6 +38,17 @@ class BusinessMigrationLiveTests {
             assertEquals(1, knowledge.migrate().migrationsExecuted);
             sql.executeUpdate("insert into lakehouse_business_source (id,document) values ('orders/guide','{}')");
             assertEquals(0, knowledge.migrate().migrationsExecuted);
+            for (int target : new int[]{18,19}) {
+                var migrationStep = store.migration(db,target);
+                assertEquals(1,migrationStep.migrate().migrationsExecuted);
+                assertEquals(0,migrationStep.migrate().migrationsExecuted);
+            }
+            sql.executeUpdate("insert into lakehouse_business_source_event (source_id,actor,action,checked_at) "
+                    + "values ('orders/guide','alice','SYNC',1)");
+            sql.executeUpdate("insert into lakehouse_business_usage (id,domain_id,request_id,document,revision) "
+                    + "values ('r/orders','orders','r','{}',0)");
+            sql.executeUpdate("insert into lakehouse_business_issue (id,domain_id,document,revision) "
+                    + "values ('ticket','orders','{}',0)");
             try (var rows = sql.executeQuery("select entity_version,revision,document from lakehouse_catalog "
                     + "cross join lakehouse_business_domain where lakehouse_catalog.id='legacy' and lakehouse_business_domain.id='orders'")) {
                 assertTrue(rows.next());
