@@ -93,15 +93,25 @@ public final class TableOptimizerJob {
                     log.info("skip table {}: already reported as {}", table.table(), table.status());
                     continue;
                 }
+                Outcome outcome;
                 try {
                     if (session == null) {
                         session = spark(plan, options, format);
                     }
-                    execute(session, client, plan, table, format);
+                    outcome = execute(session, plan, table, format);
                 } catch (RuntimeException exception) {
                     failed++;
                     log.error("table {} failed", table.table(), exception);
                     reportFailure(client, plan, table, exception);
+                    continue;
+                }
+                // 成功回报可能已落库。响应丢失时只能重取清单，不能再上报相反的执行结果。
+                try {
+                    client.report(plan.jobId(), table.itemId(), outcome.status(), outcome.metrics(),
+                            outcome.message(), plan.fence());
+                } catch (RuntimeException delivery) {
+                    failed++;
+                    log.error("cannot confirm report for {}", table.itemId(), delivery);
                 }
             }
             if (session != null) {
@@ -134,8 +144,9 @@ public final class TableOptimizerJob {
         }
     }
 
-    /** 按固定顺序执行该表的动作，采集指标，最后上报一次结论。 */
-    private static void execute(SparkSession session, OptimizationApiClient client, Plan plan,
+    private record Outcome(String status, Map<String, String> metrics, String message) {}
+
+    private static Outcome execute(SparkSession session, Plan plan,
                                 Table table, Format format) {
         String within = PaimonProcedures.withinCatalog(plan.catalog(), table.table());
         List<String> actions = PaimonProcedures.normalizeActions(plan.actions());
@@ -144,9 +155,7 @@ public final class TableOptimizerJob {
         Instant now = Instant.now();
         List<Step> steps = steps(plan, within, actions, table.options(), now, format);
         if (steps.isEmpty()) {
-            client.report(plan.jobId(), table.itemId(), "SKIPPED",
-                    Map.of("reason", "no enabled action for this table"), null, plan.fence());
-            return;
+            return new Outcome("SKIPPED", Map.of("reason", "no enabled action for this table"), null);
         }
         Map<String, String> metrics = new LinkedHashMap<>();
         boolean changed = false;
@@ -181,8 +190,8 @@ public final class TableOptimizerJob {
         }
         // 「跑过但无事可做」是正常分支，不该记成成功：compress 未达阈值、没有过期快照、
         // 没有孤儿文件都属此类，控制台上要能一眼分出「真的合了文件」和「扫了一遍没动」。
-        client.report(plan.jobId(), table.itemId(), changed ? "SUCCESS" : "SKIPPED",
-                metrics, changed ? null : "nothing to do: all steps reported no change", plan.fence());
+        return new Outcome(changed ? "SUCCESS" : "SKIPPED",
+                metrics, changed ? null : "nothing to do: all steps reported no change");
     }
 
     /**

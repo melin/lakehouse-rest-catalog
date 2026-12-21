@@ -91,7 +91,7 @@ public final class OptimizationApiClient implements AutoCloseable {
      * 传 {@code 0} 表示「没有代数」——旧服务端不发这个字段，此时退化成今天的行为。
      *
      * <p>拿到 409 <b>不该重试</b>：那只说明本代已经出局，重试只是把同一个结论再问一遍。
-     * 这里刻意不区分状态码——服务端把它归为「非 2xx」就抛异常，任务把它记进日志，
+     * 明确拒绝的 4xx（除超时与限流）直接退出，暂时性错误才重试，
      * 由服务端的收尾逻辑（deadline / 新一代的上报）决定最终结论。
      */
     public void report(String jobId, String itemId, String status,
@@ -121,6 +121,7 @@ public final class OptimizationApiClient implements AutoCloseable {
                         .build(), "report the result of item " + itemId);
                 return;
             } catch (RuntimeException exception) {
+                if (exception instanceof RejectedReport || Thread.currentThread().isInterrupted()) throw exception;
                 last = exception;
                 if (attempt < REPORT_ATTEMPTS) {
                     backoff(attempt, itemId, exception);
@@ -145,11 +146,20 @@ public final class OptimizationApiClient implements AutoCloseable {
         }
     }
 
+    private static final class RejectedReport extends IllegalStateException {
+        RejectedReport(String message) {
+            super(message);
+        }
+    }
+
     private HttpResponse<String> send(HttpRequest request, String what) {
         try {
             HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
             int status = response.statusCode();
             if (status < 200 || status >= 300) {
+                if (status >= 400 && status < 500 && status != 408 && status != 429) {
+                    throw new RejectedReport("cannot " + what + ": HTTP " + status + " from " + request.uri());
+                }
                 throw new IllegalStateException("cannot " + what + ": HTTP " + status
                         + " from " + request.uri() + ", body=" + response.body());
             }

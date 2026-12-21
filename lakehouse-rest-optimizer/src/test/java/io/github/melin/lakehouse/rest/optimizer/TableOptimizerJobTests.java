@@ -32,6 +32,27 @@ class TableOptimizerJobTests {
     private final SparkSqlParser parser = new SparkSqlParser();
 
     @Test
+    void staleFenceIsNotRetried() throws Exception {
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            try (exchange) {
+                attempts.incrementAndGet();
+                exchange.sendResponseHeaders(409, -1);
+            }
+        });
+        server.start();
+        try (var client = new OptimizationApiClient("http://127.0.0.1:" + server.getAddress().getPort(),
+                "token", java.time.Duration.ofSeconds(5))) {
+            assertThrows(IllegalStateException.class, () ->
+                    client.report("job", "item", "SUCCESS", java.util.Map.of(), null, 7));
+            assertEquals(1, attempts.get());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void lanceVacuumDistinguishesEmptyCleanupFilesAndFailures() {
         var schema = new StructType();
         for (String key : new String[]{"bytes_removed", "old_versions", "data_files_removed",
