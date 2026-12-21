@@ -2,6 +2,7 @@ package io.github.melin.lakehouse.rest.service;
 
 import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.domain.entity.BusinessDomainEntity;
+import io.github.melin.lakehouse.rest.domain.entity.BusinessVersionEntity;
 import io.github.melin.lakehouse.rest.domain.repo.*;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos.Access;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos.ResourceType;
@@ -24,6 +25,7 @@ public class BusinessSemanticService {
     private final GovernanceSchemaService schemas;
     private final DataPolicyService policies;
     private final Clock clock;
+    private final BusinessVersionRepository snapshots;
 
     public enum Right { READ, CONTRIBUTE, PUBLISH, MANAGE }
     public enum Kind { TERM, ENTITY, DIMENSION, METRIC, RELATION }
@@ -64,7 +66,43 @@ public class BusinessSemanticService {
 
     private static boolean filled(String s) { return s != null && !s.isBlank(); }
     private static String norm(String value) { return value.strip().toLowerCase(Locale.ROOT); }
-    private static Book book(BusinessDomainEntity domain) { return Json.read(domain.getDocument(), Book.class); }
+
+    private record Header(Map<String, Set<Right>> grants, long revision) {}
+    private record Identity(String key, int number) {}
+
+    private boolean inline(BusinessDomainEntity domain) {
+        return Json.readTree(domain.getDocument()).has("versions");
+    }
+
+    private Book permissions(BusinessDomainEntity domain) {
+        if (inline(domain)) return Json.read(domain.getDocument(), Book.class);
+        var header = Json.read(domain.getDocument(), Header.class);
+        return new Book(header.grants(), List.of());
+    }
+
+    private Book book(BusinessDomainEntity domain) {
+        var data = permissions(domain);
+        if (inline(domain)) return data;
+        // 以已读取的域修订号为上界，避免拼接出跨事务的授权与版本。
+        var latest = new LinkedHashMap<Identity, Version>();
+        for (var row : snapshots.findByDomainIdAndDomainRevisionLessThanEqualOrderByDomainRevisionAscIdAsc(
+                domain.getId(), domain.getRevision())) {
+            latest.put(new Identity(row.getDefinitionKey(), row.getVersionNo()), Json.read(row.getPayload(), Version.class));
+        }
+        return new Book(data.grants(), List.copyOf(latest.values()));
+    }
+
+    private void append(String id, long revision, Version version) {
+        String payload = Json.write(version);
+        check(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 60000, "Version capacity exceeded");
+        var row = new BusinessVersionEntity();
+        row.setDomainId(id);
+        row.setDomainRevision(revision);
+        row.setDefinitionKey(version.key());
+        row.setVersionNo(version.number());
+        row.setPayload(payload);
+        snapshots.save(row);
+    }
 
     private Domain describe(BusinessDomainEntity entity, Book book) {
         var actor = user();
@@ -80,7 +118,7 @@ public class BusinessSemanticService {
     }
 
     public List<Domain> list() {
-        return domains.findAll().stream().map(d -> describe(d, book(d)))
+        return domains.findAll().stream().map(d -> describe(d, permissions(d)))
                 .filter(d -> !d.rights().isEmpty()).toList();
     }
 
@@ -94,7 +132,7 @@ public class BusinessSemanticService {
         entity.setId(id);
         entity.setOwner(owner);
         var book = new Book(Map.of(), List.of());
-        entity.setDocument(Json.write(book));
+        entity.setDocument(Json.write(new Header(book.grants(), 0)));
         return describe(domains.saveAndFlush(entity), book);
     }
 
@@ -103,7 +141,7 @@ public class BusinessSemanticService {
 
     public List<Asset> assets(String id, String prefix) {
         var domain = domains.findById(id).orElseThrow(() -> ApiException.forbidden("Unknown domain"));
-        require(describe(domain, book(domain)), Right.CONTRIBUTE);
+        require(describe(domain, permissions(domain)), Right.CONTRIBUTE);
         var catalog = catalogs.findByPrefix(prefix).orElseThrow(() -> ApiException.forbidden("Unavailable catalog"));
         var memberships = new HashMap<String, Set<String>>();
         var assigned = new HashSet<String>();
@@ -317,7 +355,17 @@ public class BusinessSemanticService {
         } else {
             mutate(b, versions, cmd);
         }
-        String json = Json.write(new Book(grants, versions));
+        // V15 行在首次成功修改时迁移，原状态和本次变更分别记入各自的修订号。
+        if (inline(entity)) {
+            for (var previous : b.versions()) append(id, domain.revision(), previous);
+        }
+        long next = domain.revision() + 1;
+        for (int i = 0; i < versions.size(); i++) {
+            if (i >= b.versions().size() || !versions.get(i).equals(b.versions().get(i))) {
+                append(id, next, versions.get(i));
+            }
+        }
+        String json = Json.write(new Header(grants, next));
         check(json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 60000, "Domain capacity exceeded");
         entity.setDocument(json);
         return describe(domains.saveAndFlush(entity), new Book(grants, versions));

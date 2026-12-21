@@ -23,7 +23,7 @@ class BusinessAccessTests {
     private final GovernanceSchemaService schemas = mock(GovernanceSchemaService.class);
     private final DataPolicyService policies = mock(DataPolicyService.class);
     private final BusinessSemanticService service = new BusinessSemanticService(domains, catalogs,
-            databases, tables, auth, schemas, policies, Clock.systemUTC());
+            databases, tables, auth, schemas, policies, Clock.systemUTC(), mock(BusinessVersionRepository.class));
     private final TableEntity table = new TableEntity();
 
     @AfterEach void cleanup() { RequestContext.clear(); }

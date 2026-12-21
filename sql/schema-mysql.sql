@@ -65,6 +65,16 @@ USE `lakehouse_catalog`;
         primary key (id)
     ) comment='业务域和定义版本' engine=InnoDB;
 
+    create table lakehouse_business_version (
+        version_no integer not null comment '定义版本',
+        domain_revision bigint not null comment '提交时业务域修订号',
+        id bigint not null auto_increment comment '快照序号',
+        definition_key varchar(64) not null comment '定义标识',
+        domain_id varchar(64) not null comment '所属业务域',
+        payload text not null comment '版本与审批状态',
+        primary key (id)
+    ) comment='业务定义状态快照' engine=InnoDB;
+
     create table lakehouse_catalog (
         entity_version integer not null comment '乐观并发版本号，对应管理 API 的 entityVersion',
         static_credentials_disabled bit default false not null comment '停用目录静态凭据，保留密文',
@@ -814,6 +824,12 @@ USE `lakehouse_catalog`;
 
     alter table lakehouse_branch 
        add constraint uk_branch unique (table_id, name);
+
+    create index idx_business_revision
+       on lakehouse_business_version (domain_id, domain_revision, id);
+
+    alter table lakehouse_business_version
+       add constraint uq_business_snapshot unique (domain_id, definition_key, version_no, domain_revision);
 
     alter table lakehouse_catalog 
        add constraint uk_catalog_prefix unique (prefix_value);

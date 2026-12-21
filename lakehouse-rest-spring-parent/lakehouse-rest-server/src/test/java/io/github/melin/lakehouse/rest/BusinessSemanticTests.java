@@ -19,7 +19,31 @@ import org.springframework.test.context.ActiveProfiles;
 @ActiveProfiles("test")
 class BusinessSemanticTests {
     @Autowired BusinessSemanticService service;
+    @Autowired io.github.melin.lakehouse.rest.domain.repo.BusinessDomainRepository domains;
+    @Autowired io.github.melin.lakehouse.rest.domain.repo.BusinessVersionRepository snapshots;
     String id;
+
+    @Test void splitLegacyVersionsAndKeepHistoryBeyondOneTextColumn() {
+        var old = domains.findById(id).orElseThrow();
+        var draft = new Version("order", 1, State.DRAFT, Json.read(TERM, Definition.class), "alice",
+                1L, null, null, null, Map.of(), null);
+        old.setDocument(Json.write(new Book(Map.of("bob",Set.of(Right.PUBLISH)),List.of(draft))));
+        domains.saveAndFlush(old);
+        long revision = history().domain().revision();
+        assertEquals(draft, history().items().get(0).version());
+        publish("order",1);
+        var initial = snapshots.findByDomainIdAndDomainRevisionLessThanEqualOrderByDomainRevisionAscIdAsc(id,revision);
+        assertEquals(1,initial.size());
+        assertEquals(draft,Json.read(initial.get(0).getPayload(),Version.class));
+        for (int i=2; i<=9; i++) {
+            change(Action.SAVE,"order",i,TERM.replace("只作文本展示","长".repeat(3500)));
+        }
+        assertThrows(ApiException.class, () -> change(Action.SAVE,"order",10,
+                TERM.replace("只作文本展示","长".repeat(21000))));
+        assertEquals(9,history().items().size());
+        assertEquals(State.PUBLISHED,history().items().get(0).version().state());
+        assertFalse(domains.findById(id).orElseThrow().getDocument().contains("versions"));
+    }
 
     @BeforeEach void setup() {
         id = "d" + UUID.randomUUID();

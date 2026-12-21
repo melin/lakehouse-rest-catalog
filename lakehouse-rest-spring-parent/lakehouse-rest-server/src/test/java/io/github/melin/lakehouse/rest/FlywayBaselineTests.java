@@ -112,7 +112,8 @@ class FlywayBaselineTests {
             "V12__scan_receipts.sql",
             "V13__principal_and_oidc_state.sql",
             "V14__static_credential_state.sql",
-            "V15__business_domain.sql");
+            "V15__business_domain.sql",
+            "V16__business_version.sql");
 
     /**
      * MySQL 基线：整份执行一遍，建出全部实体表，且可重复执行。
