@@ -359,6 +359,13 @@ EXTENSION_ENDPOINTS = {
     # 而 catalog API 的每个端点都必须在 CatalogAccessRules 登记权限映射。
     # 服务端实现见 LineageController；三条都只读，写入口（POST /lineage/runs）
     # 只给引擎侧上报器用，控制台不登记。
+    ("POST", "/api/management/v1/business-domains/analytics/search"): "检索及请求登记",
+    ("POST", "/api/management/v1/business-domains/{id}/issues"): "报告口径问题",
+    ("GET", "/api/management/v1/business-domains/{id}/issues"): "工单列表",
+    ("POST", "/api/management/v1/business-domains/{id}/issues/{ticket}"): "工单处理",
+    ("POST", "/api/management/v1/business-domains/{id}/answers/{request}"): "回传引用",
+    ("POST", "/api/management/v1/business-domains/analytics/health"): "健康度统计",
+    ("GET", "/api/management/v1/business-domains/{id}/sources/{source}/status"): "来源运维",
     ("GET", "/api/management/v1/business-domains"): "业务域列表",
     ("POST", "/api/management/v1/business-domains"): "创建业务域",
     ("GET", "/api/management/v1/business-domains/{id}"): "业务定义、历史和评审",

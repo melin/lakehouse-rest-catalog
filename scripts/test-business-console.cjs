@@ -64,6 +64,42 @@ async function test(browser) {
   assert.equal(await alice.getByText('成交订单 · v1').count(),0)
   await review(alice)
   await alice.getByText('成交订单 · v1').first().waitFor()
+  await button(alice,'检索与治理')
+  await button(alice,'检索定义')
+  await button(alice,'报告问题')
+  await prompt(alice,'请核对成交口径')
+  await alice.getByText('工单已登记').waitFor()
+  await alice.getByText('已引用此定义').click()
+  await button(alice,'回传引用结果')
+  await alice.getByRole('button',{name:'已回传'}).waitFor()
+  await alice.getByRole('tab',{name:'健康度'}).click()
+  await alice.getByText('100.0%',{exact:false}).first().waitFor()
+  await alice.getByRole('tab',{name:'反馈工单'}).click()
+  await alice.getByText('请核对成交口径').first().waitFor()
+  await button(alice,'指派')
+  await prompt(alice,'alice')
+  await prompt(alice,'核实定义')
+  await alice.getByRole('button',{name:'关联修订'}).waitFor()
+  const url='http://127.0.0.1:' + process.env.PORT + '/api/management/v1/business-domains/orders/sources/guide'
+  const synced=await alice.request.put(url,{
+    headers:{Authorization:'Bearer '+process.env.ADMIN_TOKEN},
+    data:{expected:0,markdown:'private-source-text',readers:['bob'],
+      initialPermits:{bob:{expires:Date.now()+60000,actions:['DRILL']}}}
+  })
+  assert.equal(synced.status(),200)
+  const restricted={headers:{Authorization:'Bearer '+process.env.REVIEW_TOKEN}}
+  assert.equal((await bob.request.get(url,restricted)).status(),403)
+  const stats=await bob.request.post(url+'/inspect/DRILL',restricted)
+  assert.equal(stats.status(),200)
+  assert.match(stats.headers()['cache-control'],/no-store/)
+  assert.deepEqual((await stats.json()).rows,[])
+  await alice.getByRole('tab',{name:'来源运维'}).click()
+  await alice.getByPlaceholder('来源标识').fill('guide')
+  await button(alice,'检查来源')
+  await alice.getByText('最近成功代次 1',{exact:false}).first().waitFor()
+  assert.equal(await alice.getByText('private-source-text').count(),0)
+  console.log('PASS restricted source, no-store, operations')
+  console.log('PASS search, usage, health, feedback, assign')
   console.log('PASS create, delegate, submit, return, revise, publish, alias, history')
 }
 ;(async () => {

@@ -6,6 +6,7 @@
       </el-select>
       <el-button @click="create">新建业务域</el-button>
       <template v-if="board">
+        <BusinessGovernance :key="board.domain.id" :domain="board.domain"/>
         <span>负责人 {{ board.domain.owner }} · 修订 {{ board.domain.revision }}</span>
         <el-button v-if="can('MANAGE')" @click="delegate">委派权限</el-button>
         <el-button v-if="can('CONTRIBUTE')" type="primary" @click="edit()">新建定义</el-button>
@@ -102,6 +103,7 @@
 </template>
 
 <script setup>
+import BusinessGovernance from './BusinessGovernance.vue'
 import { summarize, selectItems, reviewDiff } from '@/utils/businessBoard.js'
 import { ref, computed, onMounted, defineAsyncComponent } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -153,7 +155,7 @@ async function delegate(){
   try{
     const principal=await prompt('被委派主体名')
     const current = board.value.grants?.[principal]?.join(',') || '无'
-    const value=await prompt('当前权限 '+current+'。填写 READ、CONTRIBUTE、PUBLISH、MANAGE，以英文逗号分隔，清空撤销')
+    const value=await prompt('当前权限 '+current+'。填写 READ、FEEDBACK、CONTRIBUTE、PUBLISH、MANAGE，以英文逗号分隔，清空撤销')
     if (value === undefined) return
     await change({action:'GRANT',principal,rights:value?value.split(',').map(s=>s.trim()):[]})
   }catch(e){fail(e)}
@@ -192,7 +194,16 @@ async function save(){
     await change({action:'SAVE',key:keyName.value,number:nextVersion,definition},editRevision)
   }catch(e){fail(e)}
 }
-onMounted(()=>init())
+onMounted(async () => {
+  await init()
+  const params=Object.fromEntries(new URLSearchParams(window.location.search))
+  const target=params.domain
+  if(target && domains.value.some(d=>d.id===target)){
+    id.value=target
+    query.value=params.key || ''
+    await load()
+  }
+})
 </script>
 
 <style scoped>
