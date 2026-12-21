@@ -49,6 +49,19 @@ class BusinessMigrationLiveTests {
             var binding = store.migration(db, 20);
             assertEquals(1, binding.migrate().migrationsExecuted);
             assertEquals(0, binding.migrate().migrationsExecuted);
+            sql.executeUpdate("insert into lakehouse_sensitivity_scan "
+                    + "(id,catalog_name,scope,mode,execution,status_value,trigger_type,sample_size,"
+                    + "columns_scanned,findings_created,tables_failed,tables_scanned) "
+                    + "values ('old','legacy','CATALOG','SAMPLED','SPARK','SUCCEEDED','MANUAL',100,7,0,0,2)");
+            var plans = store.migration(db, 21);
+            assertEquals(1, plans.migrate().migrationsExecuted);
+            assertEquals(0, plans.migrate().migrationsExecuted);
+            try (var rows = sql.executeQuery("select plan_json,columns_scanned from lakehouse_sensitivity_scan where id='old'")) {
+                assertTrue(rows.next());
+                assertNull(rows.getString(1));
+                assertEquals(7, rows.getInt(2));
+            }
+            assertEquals(1, sql.executeUpdate("update lakehouse_sensitivity_scan set plan_json='{}' where id='old'"));
             try (var rows = sql.executeQuery("select field_binding from lakehouse_data_policy where full_name_hash='test'")) {
                 assertTrue(rows.next());
                 assertNull(rows.getString(1));

@@ -653,6 +653,7 @@ USE `lakehouse_catalog`;
         owner varchar(255) comment '记录归属主体（展示与过滤用，不参与授权判定）',
         triggered_by varchar(255) comment '发起扫描的主体名',
         updated_by varchar(255) comment '最后更新者主体名（写入前已按列宽归一化）',
+        plan_json longtext comment 'Spark 扫描申请时的表、列、版本与检测规则',
         primary key (id)
     ) comment='敏感数据扫描：一次扫描的范围、模式、生效执行位置与计数' engine=InnoDB;
 

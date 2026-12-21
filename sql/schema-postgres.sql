@@ -2126,6 +2126,7 @@
         owner varchar(255),
         triggered_by varchar(255),
         updated_by varchar(255),
+        plan_json text,
         primary key (id)
     );
 
@@ -2218,6 +2219,9 @@
 
     comment on column lakehouse_sensitivity_scan.updated_by is
         '最后更新者主体名（写入前已按列宽归一化）';
+
+    comment on column lakehouse_sensitivity_scan.plan_json is
+        'Spark 扫描申请时的表、列、版本与检测规则';
 
     create table lakehouse_sensitivity_schedule (
         enabled_flag boolean not null,

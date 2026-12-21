@@ -51,6 +51,9 @@ import lombok.Setter;
 @Setter
 public class SensitivityScanEntity extends AuditedEntity {
 
+    @Column(name = "plan_json", length = org.hibernate.Length.LONG32, comment = "Spark 扫描申请时的表、列、版本与检测规则")
+    private String planJson;
+
     @Id
     @Column(name = "id", length = 64, nullable = false, comment = "主键（UUID）")
     private String id;
