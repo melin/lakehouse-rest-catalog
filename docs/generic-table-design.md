@@ -1,6 +1,6 @@
 # 通用表（Generic Table）设计：把 parquet / orc / lance / vortex 放进同一个目录
 
-> 状态：**设计稿，未实现**（本文只给方案，不含代码）。
+> 状态：**已取消，未实现**。本文仅保留历史方案，见 [FRS-0060](frs/backlog-review-plan.md#frs-0060) 与 [FRS-0061](frs/backlog-review-plan.md#frs-0061)。
 > 对标：Apache Polaris 的 Generic Table（1.2 起 Beta，至 main 分支仍是 Beta）。
 > 范围：服务端 4 个端点 + 4 种格式的 Spark 3.5 只读接入 + 控制台只读视图；
 > Flink / StarRocks 的接入可行性另见 §15（不打进 v1）。
