@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<parent>
+		<groupId>io.github.melin</groupId>
+		<artifactId>lakehouse-rest-spring-parent</artifactId>
+		<version>1.0.0</version>
+	</parent>
+
+	<artifactId>lakehouse-rest-native-preview</artifactId>
+	<name>Lakehouse Catalog 原生 Lance 数据预览</name>
+
+	<!-- 协议模块保持轻量，原生库只由此读取器引入。 -->
+	<dependencies>
+		<dependency>
+			<groupId>io.github.melin</groupId>
+			<artifactId>lakehouse-rest-protocol-lance</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.lance</groupId>
+			<artifactId>lance-core</artifactId>
+			<version>15.0.0</version>
+		</dependency>
+	</dependencies>
+</project>
