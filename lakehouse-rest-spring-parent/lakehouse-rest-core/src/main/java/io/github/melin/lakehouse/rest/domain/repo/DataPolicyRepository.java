@@ -18,6 +18,9 @@ public interface DataPolicyRepository extends JpaRepository<DataPolicyEntity, Lo
     /** 按三段全名摘要找策略；表上的策略至多一条（唯一键保证）。 */
     Optional<DataPolicyEntity> findByFullNameHash(String fullNameHash);
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    Optional<DataPolicyEntity> findLockedByFullNameHash(String fullNameHash);
+
     /** 批量解析用：一条 SQL 拿一批表的策略（引擎解析一次查询常扫多张表）。 */
     List<DataPolicyEntity> findByFullNameHashIn(Collection<String> fullNameHashes);
 

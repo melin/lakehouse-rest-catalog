@@ -211,7 +211,7 @@ public class DataPolicyService {
         if (request == null) {
             throw ApiException.badRequest("request body must not be empty");
         }
-        TableEntity table = requireTableExists(catalogName, databaseName, tableName);
+        TableEntity table = lockForPublication(catalogName, databaseName, tableName);
         var snapshot = schemas.snapshot(table);
         PolicyExpressions.SchemaView schema = snapshot.view();
 
@@ -226,7 +226,8 @@ public class DataPolicyService {
 
         // ---- 落库
         long now = clock.millis();
-        DataPolicyEntity policy = findPolicy(catalogName, databaseName, tableName).orElse(null);
+        DataPolicyEntity policy = policyRepository.findLockedByFullNameHash(
+                sha256(fullName(catalogName, databaseName, tableName))).orElse(null);
         boolean created = policy == null;
         if (created) {
             if (request.baseVersion() != null) {
@@ -263,6 +264,10 @@ public class DataPolicyService {
         policy.setSubjectsJson(subjects.isEmpty() ? null : Json.write(subjects));
         policy.setEntityVersion(policy.getEntityVersion() + 1);
         policy.touch(principal, now);
+        // 外部清单提交不持有目录表锁，保存前重新核对本次绑定。
+        if (table.getSchemaDoc() == null || table.getSchemaDoc().isBlank()) {
+            schemas.snapshot(table).verify(policy.getFieldBinding());
+        }
         policyRepository.save(policy);
 
         // mask 整批替换：PUT 的语义就是「提交完整策略」（包括「这次少了一列」= 删掉那条 mask）
@@ -297,8 +302,9 @@ public class DataPolicyService {
             throw ApiException.forbidden("data policy management is disabled"
                     + " (lakehouse.rest.policy.enabled=false) — reads are still allowed");
         }
-        requireTableExists(catalogName, databaseName, tableName);
-        DataPolicyEntity policy = findPolicy(catalogName, databaseName, tableName).orElse(null);
+        lockForPublication(catalogName, databaseName, tableName);
+        DataPolicyEntity policy = policyRepository.findLockedByFullNameHash(
+                sha256(fullName(catalogName, databaseName, tableName))).orElse(null);
         if (policy == null) {
             throw ApiException.managementNotExist(
                     io.github.melin.lakehouse.rest.support.ResourceType.TABLE, tableName);
@@ -951,6 +957,17 @@ public class DataPolicyService {
 
     private Optional<TableEntity> tableEntityOf(String catalogName, String databaseName,
                                                 String tableName) {
+        return tableEntityOf(catalogName, databaseName, tableName, false);
+    }
+
+    // 先锁定表，再读策略当前版本。首次发布没有可锁的策略行，也须与同表发布和目录 DDL 串行。
+    private TableEntity lockForPublication(String catalog, String database, String name) {
+        return tableEntityOf(catalog, database, name, true)
+                .orElseThrow(() -> ApiException.tableNotExist(name));
+    }
+
+    private Optional<TableEntity> tableEntityOf(String catalogName, String databaseName,
+                                               String tableName, boolean lock) {
         CatalogEntity catalog = catalogRepository.findByPrefix(catalogName)
                 .orElseThrow(() -> ApiException.managementNotExist(
                         io.github.melin.lakehouse.rest.support.ResourceType.CATALOG, catalogName));
@@ -959,8 +976,9 @@ public class DataPolicyService {
         if (database.isEmpty()) {
             return Optional.empty();
         }
-        return tableRepository.findByCatalogIdAndDatabaseIdAndName(catalog.getId(),
-                database.get().getId(), tableName);
+        return lock ? tableRepository.findLockedByCatalogIdAndDatabaseIdAndName(catalog.getId(),
+                database.get().getId(), tableName)
+                : tableRepository.findByCatalogIdAndDatabaseIdAndName(catalog.getId(), database.get().getId(), tableName);
     }
 
     private Optional<DataPolicyEntity> findPolicy(String catalogName, String databaseName,

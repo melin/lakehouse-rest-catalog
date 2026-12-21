@@ -209,6 +209,42 @@ class MultiFormatGovernanceTests {
     }
 
     @Test
+    void concurrentPublish() throws Exception {
+        catalog("race", "ICEBERG");
+        call(200, post("/v1/race/namespaces"), "{\"namespace\":[\"src\"]}");
+        call(200, post("/v1/race/namespaces/src/tables"), """
+                {"name":"orders","schema":{"type":"struct","schema-id":0,"fields":[
+                {"id":1,"name":"id","required":true,"type":"long"},
+                {"id":2,"name":"email","required":false,"type":"string"}]}}
+                """);
+        String url = POLICY + "race/src/orders";
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            for (int version = 0; version < 4; version++) {
+                var gate = new java.util.concurrent.CyclicBarrier(2);
+                String body = version == 0 ? MASK : MASK.replace("{\"masks\"",
+                        "{\"baseVersion\":" + version + ",\"masks\"");
+                java.util.concurrent.Callable<Integer> publish = () -> {
+                    gate.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                    return mvc.perform(put(url).contentType(MediaType.APPLICATION_JSON).content(body))
+                            .andReturn().getResponse().getStatus();
+                };
+                var first = pool.submit(publish);
+                var second = pool.submit(publish);
+                assertEquals(java.util.Set.of(200, 409), new java.util.HashSet<>(List.of(
+                        first.get(30, java.util.concurrent.TimeUnit.SECONDS),
+                        second.get(30, java.util.concurrent.TimeUnit.SECONDS))));
+                var detail = call(200, get(url), null);
+                assertEquals(version + 1, detail.get("version").asInt());
+                assertEquals(1, detail.get("masks").size());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+    }
+
+    @Test
     void icebergRequiredColumnsAndCrossNamespaceRename() throws Exception {
         String catalog = "gov-ice";
         catalog(catalog, "ICEBERG");
