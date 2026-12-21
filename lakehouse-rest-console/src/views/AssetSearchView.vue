@@ -4,7 +4,7 @@
     <form @submit.prevent="search(1, true)">
       <div class="query">
         <el-input v-model="filters.query" clearable maxlength="128" size="large"
-          placeholder="搜索表、字段、标签或业务定义，多个关键词用空格分隔" aria-label="搜索关键词" />
+          placeholder="搜索表、字段或标签，多个关键词用空格分隔" aria-label="搜索关键词" />
         <el-button type="primary" size="large" native-type="submit" :loading="loading"
           :disabled="!filters.query.trim()">搜索</el-button>
       </div>
@@ -16,7 +16,6 @@
           <el-option v-for="name in ['PAIMON','ICEBERG','LANCE']" :key="name" :value="name" />
         </el-select>
         <el-input v-model="filters.catalog" placeholder="目录" clearable aria-label="目录" />
-        <el-input v-model="filters.domain" placeholder="业务域（仅业务定义）" clearable aria-label="业务域" />
         <el-input v-model="filters.owner" placeholder="负责人" clearable aria-label="负责人" />
       </div>
     </form>
@@ -37,10 +36,9 @@
         <el-table-column label="类型" width="100">
           <template #default="{row}">{{ kinds[row.kind] }}</template>
         </el-table-column>
-        <el-table-column label="位置 / 版本" min-width="220" show-overflow-tooltip>
+        <el-table-column label="位置" min-width="220" show-overflow-tooltip>
           <template #default="{row}">
-            {{ row.domain ? row.domain + ' / ' + row.key + ' · v' + row.version :
-              [row.catalog,row.database,row.table,row.column].filter(Boolean).join('.') + ' · ' + row.format }}
+            {{ [row.catalog,row.database,row.table,row.column].filter(Boolean).join('.') + ' · ' + row.format }}
           </template>
         </el-table-column>
         <el-table-column prop="description" label="说明 / 标签值" min-width="180" show-overflow-tooltip />
@@ -59,9 +57,9 @@ import { post, describeError } from '@/api/client.js'
 import TablePager from '@/components/TablePager.vue'
 import { assetRoute, percent } from '@/utils/assetSearch.js'
 
-const kinds = { TABLE:'表', COLUMN:'字段', TAG:'标签', TERM:'术语', METRIC:'指标', ENTITY:'实体', DIMENSION:'维度', RELATION:'关系' }
+const kinds = { TABLE:'表', COLUMN:'字段', TAG:'标签' }
 const router = useRouter()
-const filters = reactive({ query:'', kind:'', catalog:'', format:'', domain:'', owner:'' })
+const filters = reactive({ query:'', kind:'', catalog:'', format:'', owner:'' })
 const size = ref(20)
 const current = ref(1)
 const page = ref(null)
