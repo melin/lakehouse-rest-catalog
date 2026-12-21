@@ -22,6 +22,10 @@ class CatalogMetricsTests {
         metrics.preview(true);
         metrics.preview(false);
         metrics.previewLookup(System.nanoTime());
+        metrics.leaseLost("optimization.scan", "renewal_error");
+        metrics.leaseLost("private-channel", "timeout");
+        metrics.search(new io.github.melin.lakehouse.rest.service.AssetSearchService.Query(
+                "secret-keyword", null, null, null, null, 0, 20), "miss", System.nanoTime());
         for (int i = 0; i < 10000; i++) {
             var request = new MockHttpServletRequest("GET", "/tables/private-" + i + "/preview");
             request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/tables/{id}/preview");
@@ -36,6 +40,10 @@ class CatalogMetricsTests {
         String text = response.getContentAsString();
         assertEquals(2, text.lines().filter(line -> line.startsWith("lakehouse_http_seconds_count")).count());
         assertTrue(text.contains("lakehouse_http_seconds_bucket"));
+        assertTrue(text.contains("lakehouse_search_seconds_bucket"));
+        assertFalse(text.contains("secret-keyword"));
+        assertTrue(text.contains("lakehouse_scheduler_lease_lost_total"));
+        assertFalse(text.contains("private-channel"));
         assertTrue(text.contains("le=\"0.01\""));
         assertTrue(text.contains("le=\"1.0\""), text);
         assertTrue(text.contains("lakehouse_repository_seconds_count"));
