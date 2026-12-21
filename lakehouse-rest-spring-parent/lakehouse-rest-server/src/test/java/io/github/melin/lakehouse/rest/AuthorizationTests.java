@@ -167,6 +167,20 @@ class AuthorizationTests {
     // ------------------------------------------------------------------ 自举
 
     @Test
+    void assetSearchExposesOnlyPhysicalKindsAndRetainsAdminStats() throws Exception {
+        var request = "{\"query\":\"orders\"}";
+        var admin = as(ROOT, 200, "POST", M + "/asset-search/query", request);
+        assertTrue(admin.path("stats").path("searches").asLong() > 0);
+        ensurePrincipal(BOB);
+        var reader = as(BOB, 200, "POST", M + "/asset-search/query", request);
+        assertFalse(reader.hasNonNull("stats"));
+        assertEquals(0, reader.path("total").asInt());
+        assertEquals(List.of("TABLE", "COLUMN", "TAG"),
+                java.util.Arrays.stream(io.github.melin.lakehouse.rest.service.AssetSearchService.Kind.values())
+                        .map(Enum::name).toList());
+    }
+
+    @Test
     void bootstrapGrantsGiveRootCatalogAccess() {
         assertTrue(authorizationService.isServiceAdmin(ROOT));
 

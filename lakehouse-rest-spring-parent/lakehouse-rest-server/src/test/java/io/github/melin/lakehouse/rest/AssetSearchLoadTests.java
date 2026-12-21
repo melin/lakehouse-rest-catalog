@@ -163,7 +163,7 @@ class AssetSearchLoadTests {
 
     long execute(Case q) {
         RequestContext.setPrincipal(q.user);
-        var query = new Query(q.kind == Kind.TABLE ? "orders" : "amount", q.kind, null, null, null, null, q.offset, 20);
+        var query = new Query(q.kind == Kind.TABLE ? "orders" : "amount", q.kind, null, null, null, q.offset, 20);
         try {
             long start = System.nanoTime();
             var result = search.search(query);

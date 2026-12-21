@@ -73,7 +73,6 @@ import tools.jackson.databind.node.JsonNodeFactory;
         "lakehouse.rest.auth.tokens[0]=data-policy-test-token"})
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class DataPolicyApiTests {
-    @Autowired io.github.melin.lakehouse.rest.service.BusinessSemanticService semantics;
     @Autowired AttributePolicies attributes;
 
     private static final String M = "/api/management/v1/policies";
@@ -812,8 +811,6 @@ class DataPolicyApiTests {
                 .path("definition").path("enabled").asBoolean());
 
         String originalId = table(DB, TABLE2).getId();
-        BusinessSemanticTests.bind(semantics, "p-orders", catalogId(), originalId, 0);
-        BusinessSemanticTests.model(semantics, catalogId(), originalId);
         String plans = endpoint.replace("/rules", "/schedules/");
         String plan = plans + originalId;
         json(200, "PUT", plan, "{\"intervalMinutes\":30,\"enabled\":true}");
@@ -822,14 +819,12 @@ class DataPolicyApiTests {
         tableService.rename(PREFIX, new TableDtos.RenameTableRequest(
                 new CommonDtos.Identifier(DB, TABLE2), new CommonDtos.Identifier(DB, renamed)));
         assertEquals(originalId, table(DB, renamed).getId());
-        BusinessSemanticTests.verify(semantics, "p-orders", renamed);
         assertEquals(etag, json(200, "GET", plan, null).path("schedule").path("etag").asString());
         assertEquals(1, json(200, "GET", endpoint + "?tableId=" + originalId, null).size());
         assertEquals(1, json(200, "GET", detailPath, null).path("rules").get(0).path("version").asInt());
         tableService.drop(PREFIX, DB, renamed);
         createPaimonTable(DB, TABLE2);
         String replacementId = table(DB, TABLE2).getId();
-        BusinessSemanticTests.verify(semantics, "p-orders", null);
         assertFalse(originalId.equals(replacementId));
         json(404, "GET", plan, null);
         assertFalse(json(200, "GET", plans + replacementId, null).path("schedule").isObject());

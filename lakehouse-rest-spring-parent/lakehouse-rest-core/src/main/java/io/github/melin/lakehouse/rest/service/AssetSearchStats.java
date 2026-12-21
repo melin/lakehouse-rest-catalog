@@ -32,7 +32,7 @@ public class AssetSearchStats {
         long now = clock.millis();
         tickets.values().removeIf(t -> t.expires() <= now);
         String fingerprint = Digests.sha256Hex(Json.write(new Object[] {query.query(), query.kind(),
-                query.catalog(), query.format(), query.domain(), query.owner()}));
+                query.catalog(), query.format(), query.owner()}));
         if (query.offset() > 0 || previous != null) {
             Ticket ticket = tickets.get(previous);
             return total > query.offset() && ticket != null && ticket.actor().equals(actor)

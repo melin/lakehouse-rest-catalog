@@ -107,7 +107,7 @@ class AssetSearchPerformanceTests {
 
     private void measure(String user, Kind kind, String keyword, int offset, int expected) {
         RequestContext.setPrincipal(user);
-        var query = new Query(keyword, kind, null, null, null, null, offset, 20);
+        var query = new Query(keyword, kind, null, null, null, offset, 20);
         var stats = emf.unwrap(SessionFactory.class).getStatistics();
         var memory = ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
         long thread = Thread.currentThread().getId();

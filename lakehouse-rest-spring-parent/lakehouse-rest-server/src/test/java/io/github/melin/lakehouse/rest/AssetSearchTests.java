@@ -27,8 +27,8 @@ class AssetSearchTests {
     private final CatalogRepository catalogs = mock(CatalogRepository.class);
     private final TableRepository tables = mock(TableRepository.class);
     private final DatabaseRepository databases = mock(DatabaseRepository.class);
-    private final AssetSearchService search = new AssetSearchService(mock(BusinessSemanticService.class),
-            catalogs, databases, tables, tags, auth, schemas, policy, Clock.systemUTC(),
+    private final AssetSearchService search = new AssetSearchService(
+            catalogs, databases, tables, tags, auth, schemas, policy,
             new AssetSearchExecution(mock(org.springframework.transaction.PlatformTransactionManager.class), 2, 1));
 
     @BeforeEach void prepare() {
@@ -70,19 +70,19 @@ class AssetSearchTests {
     @AfterEach void clear() { RequestContext.clear(); }
 
     private Result lookup(String text) {
-        return search.search(new Query(text, null, null, null, null, null, 0, 20));
+        return search.search(new Query(text, null, null, null, null, 0, 20));
     }
 
     @Test void formatsFiltersAndStablePages() {
-        var q = new Query("ＯＲＤＥＲＳ", Kind.TABLE, null, null, null, "ops", 1, 1);
+        var q = new Query("ＯＲＤＥＲＳ", Kind.TABLE, null, null, "ops", 1, 1);
         assertEquals(3, search.search(q).total());
         assertEquals("lance", search.search(q).hits().get(0).catalog());
-        assertEquals(1, search.search(new Query("线上",Kind.TABLE,null,"iceberg",null,null,0,1)).total());
+        assertEquals(1, search.search(new Query("线上",Kind.TABLE,null,"iceberg",null,0,1)).total());
         assertEquals(3, lookup("amount 金额").total());
         assertEquals(3, lookup("orders orders").total());
         assertEquals(0, lookup("%").total());
         assertThrows(ApiException.class, () -> lookup("  "));
-        assertThrows(ApiException.class, () -> search.search(new Query("a",null,null,null,null,null,-1,101)));
+        assertThrows(ApiException.class, () -> search.search(new Query("a",null,null,null,null,-1,101)));
     }
 
     private ColumnTagEntity tag(String column, String name) {
@@ -131,7 +131,7 @@ class AssetSearchTests {
             rows.add(table);
         }
         when(tables.searchRows(eq(catalog.getId()),eq(""),any())).thenReturn(rows.stream().map(this::row).toList());
-        var page = search.search(new Query("Sales",Kind.TABLE,"paimon",null,null,null,0,10));
+        var page = search.search(new Query("Sales",Kind.TABLE,"paimon",null,null,0,10));
         assertEquals(List.of("sales","sales_old","old_sales","a"),page.hits().stream().map(Hit::name).toList());
     }
 
@@ -174,7 +174,7 @@ class AssetSearchTests {
     @Test void noSelectableTablesSkipsMetadataAndPolicies() {
         when(auth.tableSelector("paimon")).thenReturn(
                 new AuthorizationService.TableSelector((db, name) -> false, Optional.of(Set.of())));
-        var q = new Query("amount", Kind.COLUMN, "paimon", null, null, null, 0, 20);
+        var q = new Query("amount", Kind.COLUMN, "paimon", null, null, 0, 20);
         assertEquals(new Result(List.of(), 0), search.search(q));
         verifyNoInteractions(tables, databases, tags, policy, schemas);
     }
@@ -189,7 +189,7 @@ class AssetSearchTests {
         when(tables.searchNamedRows("paimon", "paimon", List.of("ORDERS"))).thenReturn(List.of(
                 new TableRepository.SearchRow("a", "paimon", "paimon", "ORDERS", "ops", null, null, Map.of()),
                 new TableRepository.SearchRow("b", "paimon", "paimon", "orders_private", "ops", null, null, Map.of())));
-        var result = search.search(new Query("orders", Kind.TABLE, "paimon", null, null, null, 0, 20));
+        var result = search.search(new Query("orders", Kind.TABLE, "paimon", null, null, 0, 20));
         assertEquals(1, result.total());
         assertEquals("ORDERS", result.hits().get(0).name());
         verify(tables, never()).searchRows(any(), any(), any());
@@ -206,7 +206,7 @@ class AssetSearchTests {
         var exact = new TableRepository.SearchRow("last", "paimon", "paimon", "sales", "ops", null, null, Map.of());
         when(tables.searchRows(eq("paimon"), eq("id511"), any())).thenReturn(List.of(exact));
         for (int offset : List.of(0, 1, 511, 512, 513, Integer.MAX_VALUE)) {
-            var page = search.search(new Query("sales", Kind.TABLE, "paimon", null, null, null, offset, 1));
+            var page = search.search(new Query("sales", Kind.TABLE, "paimon", null, null, offset, 1));
             assertEquals(513, page.total());
             if (offset > 512) assertTrue(page.hits().isEmpty());
             else assertEquals(offset == 0 ? "sales" : "sales_" + (999 + offset), page.hits().get(0).name());
@@ -217,8 +217,8 @@ class AssetSearchTests {
     @Test void statisticsCountRequestsNotPagesOrRepeatedClicks() {
         Clock clock = mock(Clock.class);
         var stats = new AssetSearchStats(clock);
-        var first = new Query("敏感问题",null,null,null,null,null,0,1);
-        var next = new Query("敏感问题",null,null,null,null,null,1,1);
+        var first = new Query("敏感问题",null,null,null,null,0,1);
+        var next = new Query("敏感问题",null,null,null,null,1,1);
         assertNull(stats.record("alice",first,0,null));
         String id = stats.record("alice",first,2,null);
         assertEquals(id,stats.record("alice",next,2,id));

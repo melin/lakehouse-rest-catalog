@@ -1,8 +1,7 @@
 package io.github.melin.lakehouse.rest.service;
 
-import static io.github.melin.lakehouse.rest.service.BusinessSemanticService.check;
-import static io.github.melin.lakehouse.rest.service.BusinessSemanticService.user;
-
+import io.github.melin.lakehouse.rest.config.RequestContext;
+import io.github.melin.lakehouse.rest.support.Json;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
 import io.github.melin.lakehouse.rest.domain.entity.ColumnTagEntity;
 import org.springframework.data.domain.PageRequest;
@@ -16,7 +15,6 @@ import io.github.melin.lakehouse.rest.dto.PermissionDtos.ResourceType;
 import io.github.melin.lakehouse.rest.scan.ColumnRefs;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.LanceErrors.LanceException;
-import java.time.Clock;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -24,7 +22,6 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class AssetSearchService {
-    private final BusinessSemanticService business;
     private final CatalogRepository catalogs;
     private final DatabaseRepository databases;
     private final TableRepository tables;
@@ -32,11 +29,10 @@ public class AssetSearchService {
     private final AuthorizationService authorization;
     private final GovernanceSchemaService schemas;
     private final DataPolicyService policies;
-    private final Clock clock;
     private final AssetSearchExecution execution;
 
-    public enum Kind { TABLE, COLUMN, TAG, TERM, ENTITY, DIMENSION, METRIC, RELATION }
-    public record Query(String query, Kind kind, String catalog, String format, String domain,
+    public enum Kind { TABLE, COLUMN, TAG }
+    public record Query(String query, Kind kind, String catalog, String format,
                         String owner, Integer offset, Integer limit) {
         public Query {
             if (offset == null) offset = 0;
@@ -49,8 +45,7 @@ public class AssetSearchService {
         }
     }
     public record Hit(Kind kind, String name, String description, String owner, String catalog,
-                      String format, String database, String table, String column,
-                      String domain, String key, Integer version) {}
+                      String format, String database, String table, String column) {}
     public record Result(List<Hit> hits, int total) {}
 
     private record Ranked(int score, Hit hit) {}
@@ -60,9 +55,7 @@ public class AssetSearchService {
             .thenComparing(r -> Objects.toString(r.hit().catalog(), ""))
             .thenComparing(r -> Objects.toString(r.hit().database(), ""))
             .thenComparing(r -> Objects.toString(r.hit().table(), ""))
-            .thenComparing(r -> Objects.toString(r.hit().column(), ""))
-            .thenComparing(r -> Objects.toString(r.hit().domain(), ""))
-            .thenComparing(r -> Objects.toString(r.hit().key(), ""));
+            .thenComparing(r -> Objects.toString(r.hit().column(), ""));
 
     private static final int BATCH = 512;
     private record Key(String database, String table) {}
@@ -93,11 +86,27 @@ public class AssetSearchService {
         }
     }
 
+    private static String commentOf(TableEntity table) {
+        String comment = table.getPropertiesJson().get("comment");
+        if (comment == null && table.getSchemaDoc() != null && !table.getSchemaDoc().isBlank()) {
+            var value = Json.readTree(table.getSchemaDoc()).get("comment");
+            if (value != null && value.isString()) comment = value.asString();
+        }
+        return comment == null ? "" : comment;
+    }
+
+    private static void check(boolean ok, String error) {
+        if (!ok) throw ApiException.badRequest(error);
+    }
+
     public Result search(Query q) {
-        user();
+        String actor = RequestContext.principal();
+        if (actor == null || actor.isBlank() || "anonymous".equalsIgnoreCase(actor)) {
+            throw ApiException.forbidden("An identified principal is required");
+        }
         check(q != null && q.query() != null && !q.query().isBlank() && q.query().length() <= 128
                 && q.limit() > 0 && q.limit() <= 100 && q.offset() >= 0, "Invalid query or page");
-        for (String filter : new String[]{q.catalog(), q.format(), q.domain(), q.owner()}) {
+        for (String filter : new String[]{q.catalog(), q.format(), q.owner()}) {
             check(filter == null || filter.length() <= 512, "Filter is too long");
         }
         var rank = new KeywordRank(q.query());
@@ -107,31 +116,9 @@ public class AssetSearchService {
 
     private Result search(Query q, KeywordRank rank) {
         var matches = new Window(q);
-        boolean physical = q.accepts(Kind.TABLE) || q.accepts(Kind.COLUMN) || q.accepts(Kind.TAG);
-        if (physical && (q.domain() == null || q.domain().isBlank())) {
-            for (var catalog : catalogs.findAll()) {
-                if (q.matches(q.catalog(), catalog.getPrefix()) && q.matches(q.format(), catalog.getCatalogFormat())) {
-                    collect(q, catalog, rank, matches);
-                }
-            }
-        }
-        if (q.kind() == null || !physical) {
-            long now = clock.millis();
-            for (var domain : business.list()) {
-                if (!q.matches(q.domain(), domain.id()) || !q.matches(q.owner(), domain.owner())) continue;
-                // board 已核验当前有效版本、域权限、依赖、绑定和列策略。
-                for (var item : business.board(domain.id(), false, now, q.query(), null).items()) {
-                    var version = item.version();
-                    var d = version.definition();
-                    Kind kind = Kind.valueOf(d.kind().name());
-                    if (!q.accepts(kind)) continue;
-                    var c = d.binding() == null ? null : catalogs.findById(d.binding().catalogId()).orElse(null);
-                    String prefix = c == null ? null : c.getPrefix();
-                    String format = c == null ? null : c.getCatalogFormat();
-                    if (!q.matches(q.catalog(), prefix) || !q.matches(q.format(), format)) continue;
-                    matches.add(new Ranked(rank.definition(version), new Hit(kind, d.name(), d.description(),
-                            domain.owner(), prefix, format, null, null, null, domain.id(), version.key(), version.number())));
-                }
+        for (var catalog : catalogs.findAll()) {
+            if (q.matches(q.catalog(), catalog.getPrefix()) && q.matches(q.format(), catalog.getCatalogFormat())) {
+                collect(q, catalog, rank, matches);
             }
         }
         return matches.page(q);
@@ -164,7 +151,7 @@ public class AssetSearchService {
             if (db == null || !q.matches(q.owner(), row.owner()) || !selector.test(db, row.name())) return;
             var asset = new Asset(catalog, db, row.table());
             if (q.accepts(Kind.TABLE)) {
-                asset.add(matches, rank, Kind.TABLE, row.name(), null, BusinessSemanticService.commentOf(asset.table()));
+                asset.add(matches, rank, Kind.TABLE, row.name(), null, commentOf(asset.table()));
             }
             if (scope == null) return;
             var labels = byTable.getOrDefault(new Key(db, row.name()), List.of());
@@ -242,10 +229,10 @@ public class AssetSearchService {
                 path = catalog.getPrefix() + "." + database + "." + table.getName();
                 if (!ColumnRefs.isTableLevel(column)) path += "." + column;
             }
-            int score = rank.score(name, path, List.of(), text);
+            int score = rank.score(name, path, text);
             if (score > 0) {
                 matches.add(new Ranked(score, new Hit(kind, name, text, table.getOwner(), catalog.getPrefix(),
-                        catalog.getCatalogFormat(), database, table.getName(), column, null, null, null)));
+                        catalog.getCatalogFormat(), database, table.getName(), column)));
             }
         }
     }

@@ -463,7 +463,7 @@ public class DataPolicyService {
      * 只要列被打了标、catalog 配了绑定，预览照样要按 mask 求值——否则「打标即脱敏」
      * 只在配过策略的表上成立，而这两件事本来是独立的。
      */
-    // 业务语义工作台按资产隔离不可用的策略，读失败不能把外层只读事务标记为回滚。
+    // 批量预览按资产隔离不可用的策略，读失败不能把外层只读事务标记为回滚。
     @Transactional(readOnly = true, noRollbackFor = ApiException.class)
     public PreviewPolicy previewPolicyOf(String catalogName, String databaseName,
                                          String tableName) {

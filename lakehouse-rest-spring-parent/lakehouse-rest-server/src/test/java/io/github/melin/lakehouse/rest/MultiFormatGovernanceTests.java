@@ -37,16 +37,15 @@ import tools.jackson.databind.JsonNode;
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
 class MultiFormatGovernanceTests {
-    @Autowired io.github.melin.lakehouse.rest.service.BusinessSemanticService semantics;
     @Autowired AssetSearchService search;
     @MockitoSpyBean LanceCatalogSupport support;
     @Autowired AttributePolicies attributes;
 
     private int searchColumns(String catalog, String keyword) {
-        BusinessSemanticTests.actor("alice");
+        io.github.melin.lakehouse.rest.config.RequestContext.setPrincipal("alice");
         try {
             return search.search(new AssetSearchService.Query(keyword, AssetSearchService.Kind.COLUMN,
-                    catalog, null, null, null, 0, 20)).total();
+                    catalog, null, null, 0, 20)).total();
         } finally {
             io.github.melin.lakehouse.rest.config.RequestContext.clear();
         }
@@ -90,7 +89,6 @@ class MultiFormatGovernanceTests {
 
     private void verifyPublication(String catalog) throws Exception {
         var idOfTable = tableId(catalog);
-        BusinessSemanticTests.bind(semantics, catalog, catalogs.findByPrefix(catalog).orElseThrow().getId(), idOfTable, 1);
         var restriction = new Rule(idOfTable, Mode.ENFORCE, "team", "ops", "email", List.of("email"), java.util.Map.of("email", 2));
         var principal = io.github.melin.lakehouse.rest.config.RequestContext.principal();
         attributes.setRules(List.of(restriction));
@@ -195,7 +193,6 @@ class MultiFormatGovernanceTests {
     }
 
     private void verifyMoved(String catalog) throws Exception {
-        BusinessSemanticTests.verify(semantics, catalog, "dst.moved");
         call(200, get(POLICY + catalog + "/dst/moved"), null);
         capture(catalog + ".dst.moved", "before-rebuild-" + catalog);
         assertEquals(1, history(catalog).size());
@@ -214,7 +211,6 @@ class MultiFormatGovernanceTests {
     }
 
     private void verifyReplacement(String catalog, String oldId) throws Exception {
-        BusinessSemanticTests.verify(semantics, catalog, null);
         assertNotEquals(oldId, tableId(catalog));
         call(404, get(M + "/lineage/runs/before-rebuild-" + catalog), null);
         assertEquals(0, call(200, get(M + "/lineage/runs?ref=" + catalog + ".dst.moved"), null)
@@ -335,12 +331,6 @@ class MultiFormatGovernanceTests {
         call(400, put(policy), MASK.replace("{\"masks\"", "{\"baseVersion\":1,\"masks\""));
         assertEquals(1, call(200, get(policy), null).get("masks").size());
         assertThrows(ApiException.class, () -> service.previewPolicyOf(catalog, "src", "orders"));
-        BusinessSemanticTests.actor("alice");
-        try {
-            assertTrue(semantics.board(catalog, true, 0, null, null).items().isEmpty());
-        } finally {
-            io.github.melin.lakehouse.rest.config.RequestContext.clear();
-        }
         Files.write(versions.resolve("4.manifest"), LanceManifestFixture.manifest(4, null,
                 List.of(id, LanceManifestFixture.leaf("email", 3, 0, "string")), 0, 0));
         assertThrows(ApiException.class, () -> service.resolve(catalog, List.of("src.orders")));
