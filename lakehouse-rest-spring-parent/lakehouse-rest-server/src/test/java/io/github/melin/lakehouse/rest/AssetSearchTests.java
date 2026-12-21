@@ -120,4 +120,24 @@ class AssetSearchTests {
         var page = search.search(new Query("Sales",Kind.TABLE,"paimon",null,null,null,0,10));
         assertEquals(List.of("sales","sales_old","old_sales","a"),page.hits().stream().map(Hit::name).toList());
     }
+
+    @Test void statisticsCountRequestsNotPagesOrRepeatedClicks() {
+        Clock clock = mock(Clock.class);
+        var stats = new AssetSearchStats(clock);
+        var first = new Query("敏感问题",null,null,null,null,null,0,1);
+        var next = new Query("敏感问题",null,null,null,null,null,1,1);
+        assertNull(stats.record("alice",first,0,null));
+        String id = stats.record("alice",first,2,null);
+        assertEquals(id,stats.record("alice",next,2,id));
+        assertNull(stats.record("bob",next,2,id));
+        stats.click("bob",id);
+        assertEquals(0,stats.summary().clicks());
+        stats.click("alice",id);
+        stats.click("alice",id);
+        var expired = stats.record("alice",first,2,null);
+        when(clock.millis()).thenReturn(900001L);
+        stats.click("alice",expired);
+        assertEquals(new AssetSearchStats.Summary(3,2,1,1),stats.summary());
+        assertFalse(Json.write(stats.summary()).contains("敏感问题"));
+    }
 }

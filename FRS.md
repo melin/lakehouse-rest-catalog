@@ -181,6 +181,7 @@
 | FRS-0171 | data-quality | [画像与采样](openspec/specs/data-quality/spec.md#requirement-画像与采样) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0171) |
 | FRS-0174 | asset-search | [关键词与相关性排序](openspec/specs/asset-search/spec.md#requirement-关键词与相关性排序) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0174) |
 | FRS-0175 | asset-search | [搜索可见性](openspec/specs/asset-search/spec.md#requirement-搜索可见性) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0175) |
+| FRS-0176 | asset-search | [搜索效果统计](openspec/specs/asset-search/spec.md#requirement-搜索效果统计) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0176) |
 
 ## 文档补录
 

@@ -233,6 +233,14 @@ class BusinessMetricTests {
         assertEquals(run,result.inputs().get(0).profile());
         addTickets(dir);
         verifyAssetSearch();
+        var adminSearch = mvc.perform(post("/api/management/v1/asset-search/query")
+                .header("Authorization","Bearer alice").contentType("application/json")
+                .content(Json.write(Map.of("query","不存在的对象","kind","TABLE")))).andReturn().getResponse();
+        assertEquals(200,adminSearch.getStatus(),adminSearch.getContentAsString());
+        var stats = Json.readTree(adminSearch.getContentAsString()).path("stats");
+        assertEquals(1,stats.path("misses").asInt());
+        assertFalse(stats.toString().contains("alice"));
+        RequestContext.setPrincipal("alice");
         assertEquals(2,execute().value());
         policies.upsert("pcm","sales","customers",Json.read("""
             {"rowFilter":{"op":"eq","left":{"col":"customer"},"right":{"principal":true}},"subjects":["A"]}

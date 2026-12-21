@@ -1898,3 +1898,12 @@ FRS-0174 通过
 - 场景验收 FRS-0175 · 字段策略和标签权限 · 通过 · 验证隐藏列、脱敏列、失效标签、停用标签和目录权限。
 
 FRS-0175 通过
+
+## FRS-0176
+
+[搜索效果统计](../../openspec/specs/asset-search/spec.md#requirement-搜索效果统计) · [前端统计](../../lakehouse-rest-console/tools/governance-tests/assetSearch.test.mjs) · [搜索回归](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AssetSearchTests.java)
+
+- 场景验收 FRS-0176 · 分页与点击去重 · 通过 · 统计结果为三次搜索、两次命中、一次点击，重放及过期点击不计入。
+- 场景验收 FRS-0176 · 统计隐私与空分母 · 通过 · 管理面有汇总，普通用户无汇总，空分母显示占位符。
+
+FRS-0176 通过

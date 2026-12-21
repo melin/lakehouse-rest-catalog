@@ -290,6 +290,17 @@ class BusinessSemanticTests {
         assertEquals("aaa",search.search(new Search(List.of(id),"交易",1,1,null),null).hits().get(0).ref().key());
         assertEquals("aaa",service.board(id,false,System.currentTimeMillis(),"发货 记录",null).items().get(0).version().key());
         assertEquals(0,assets.search(new AssetSearchService.Query("未发布",null,null,null,id,null,0,10)).total());
+        var body = Json.write(Map.of("domain",id,"query","交易","limit",1));
+        var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/api/management/v1/asset-search/query")
+                .header("Authorization","Bearer alice").contentType("application/json").content(body))
+                .andReturn().getResponse();
+        assertEquals(200,response.getStatus(),response.getContentAsString());
+        var page = Json.readTree(response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(2,page.path("total").asInt());
+        assertEquals("zzz",page.path("hits").get(0).path("key").asString());
+        assertFalse(page.path("ticket").asString().isBlank());
+        assertFalse(page.hasNonNull("stats"));
         actor("outsider");
         assertFalse(service.list().stream().anyMatch(d -> d.id().equals(id)));
         assertEquals(0, assets.search(new AssetSearchService.Query("交易",null,null,null,id,null,0,10)).total());
