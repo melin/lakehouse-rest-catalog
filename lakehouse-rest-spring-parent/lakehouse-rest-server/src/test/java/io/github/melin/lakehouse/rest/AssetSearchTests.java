@@ -68,6 +68,7 @@ class AssetSearchTests {
         assertEquals("lance", search.search(q).hits().get(0).catalog());
         assertEquals(1, search.search(new Query("线上",Kind.TABLE,null,"iceberg",null,null,0,1)).total());
         assertEquals(3, lookup("amount 金额").total());
+        assertEquals(3, lookup("orders orders").total());
         assertEquals(0, lookup("%").total());
         assertThrows(ApiException.class, () -> lookup("  "));
         assertThrows(ApiException.class, () -> search.search(new Query("a",null,null,null,null,null,-1,101)));

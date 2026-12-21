@@ -62,6 +62,32 @@ public class AssetSearchService {
             .thenComparing(r -> Objects.toString(r.hit().domain(), ""))
             .thenComparing(r -> Objects.toString(r.hit().key(), ""));
 
+    /** 堆顶为当前窗口最差结果。总数独立累加，超大偏移不会预分配数组或整数溢出。 */
+    private static final class Window {
+        private final long end;
+        private final PriorityQueue<Ranked> best = new PriorityQueue<>(ORDER.reversed());
+        private int total;
+
+        Window(Query q) { end = (long) q.offset() + q.limit(); }
+
+        void add(Ranked candidate) {
+            total++;
+            if (best.size() == end) {
+                if (ORDER.compare(candidate, best.element()) >= 0) return;
+                best.remove();
+            }
+            best.add(candidate);
+        }
+
+        Result page(Query q) {
+            if (q.offset() >= total) return new Result(List.of(), total);
+            var hits = new ArrayList<Hit>();
+            while (best.size() > q.offset()) hits.add(best.remove().hit());
+            Collections.reverse(hits);
+            return new Result(List.copyOf(hits), total);
+        }
+    }
+
     @Transactional(readOnly = true)
     public Result search(Query q) {
         user();
@@ -72,7 +98,7 @@ public class AssetSearchService {
         }
         var rank = new KeywordRank(q.query());
         check(!rank.empty(), "Keyword required");
-        var matches = new ArrayList<Ranked>();
+        var matches = new Window(q);
         boolean physical = q.accepts(Kind.TABLE) || q.accepts(Kind.COLUMN) || q.accepts(Kind.TAG);
         if (physical && (q.domain() == null || q.domain().isBlank())) {
             for (var catalog : catalogs.findAll()) {
@@ -100,11 +126,10 @@ public class AssetSearchService {
                 }
             }
         }
-        return new Result(matches.stream().sorted(ORDER).skip(q.offset()).limit(q.limit())
-                .map(Ranked::hit).toList(), matches.size());
+        return matches.page(q);
     }
 
-    private void collect(Query q, CatalogEntity catalog, KeywordRank rank, List<Ranked> matches) {
+    private void collect(Query q, CatalogEntity catalog, KeywordRank rank, Window matches) {
         String prefix = catalog.getPrefix();
         var namespaces = new HashMap<String, String>();
         for (var db : databases.findAllByCatalogIdOrderByNameAsc(catalog.getId())) {
@@ -149,7 +174,7 @@ public class AssetSearchService {
     }
 
     private record Asset(CatalogEntity catalog, String database, TableEntity table) {
-        void add(List<Ranked> matches, KeywordRank rank, Kind kind, String name, String column, String text) {
+        void add(Window matches, KeywordRank rank, Kind kind, String name, String column, String text) {
             String path = catalog.getPrefix() + "." + database + "." + table.getName();
             if (!ColumnRefs.isTableLevel(column)) path += "." + column;
             int score = rank.score(name, kind != Kind.TAG && rank.qualified() ? path : null, List.of(), text);

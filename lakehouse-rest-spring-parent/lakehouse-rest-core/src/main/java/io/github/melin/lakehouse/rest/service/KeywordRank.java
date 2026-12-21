@@ -5,7 +5,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 
 /** 先比较完整查询，再比较全部词项。按字面量处理标点，不解释通配符。 */
 final class KeywordRank {
@@ -39,16 +38,22 @@ final class KeywordRank {
 
     int score(String name, String key, List<String> aliases, String description) {
         if (phrase.isEmpty()) return 1;
-        var names = Stream.of(name, key).map(KeywordRank::normalize).toList();
-        var labels = aliases.stream().map(KeywordRank::normalize).toList();
-        String text = normalize(description);
-        if (names.contains(phrase)) return 7;
+        String n = normalize(name);
+        String id = normalize(key);
+        if (n.equals(phrase) || id.equals(phrase)) return 7;
+        var labels = aliases.isEmpty() ? List.<String>of() : aliases.stream().map(KeywordRank::normalize).toList();
         if (labels.contains(phrase)) return 6;
-        if (names.stream().anyMatch(n -> n.startsWith(phrase))) return 5;
-        if (names.stream().anyMatch(n -> n.contains(phrase))) return 4;
-        if (labels.stream().anyMatch(n -> n.contains(phrase))) return 3;
+        if (n.startsWith(phrase) || id.startsWith(phrase)) return 5;
+        if (n.contains(phrase) || id.contains(phrase)) return 4;
+        for (String label : labels) if (label.contains(phrase)) return 3;
+        String text = normalize(description);
         if (text.contains(phrase)) return 2;
-        String all = String.join(" ", names) + " " + String.join(" ", labels) + " " + text;
-        return words.stream().allMatch(all::contains) ? 1 : 0;
+        // 单个词已检查所有字段。重复词去重后仍须保留多词查询的匹配语义。
+        if (!phrase.contains(" ")) return 0;
+        for (String word : words) {
+            if (n.contains(word) || id.contains(word) || text.contains(word)) continue;
+            if (labels.stream().noneMatch(label -> label.contains(word))) return 0;
+        }
+        return 1;
     }
 }
