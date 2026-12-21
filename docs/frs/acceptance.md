@@ -1883,7 +1883,7 @@ FRS-0171 通过
 
 ## FRS-0173
 
-[统一资产搜索](../../openspec/specs/asset-search/spec.md#requirement-统一资产搜索) · [真实表与浏览器](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/BusinessMetricTests.java) · [搜索回归](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AssetSearchTests.java)
+[统一资产搜索](../../openspec/specs/asset-search/spec.md#requirement-统一资产搜索) · [复验记录](asset-search.md) · [真实表与浏览器](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/BusinessMetricTests.java) · [搜索回归](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AssetSearchTests.java)
 
 - 场景验收 FRS-0173 · 多格式资产与业务定义 · 通过 · 真实三格式字段与指标的可见结果逐项对比，草稿未进入搜索。
 - 场景验收 FRS-0173 · 筛选与详情导航 · 通过 · 控制台空结果、指标跳转与表路由测试通过。
@@ -1892,7 +1892,7 @@ FRS-0173 通过
 
 ## FRS-0174
 
-[关键词与相关性排序](../../openspec/specs/asset-search/spec.md#requirement-关键词与相关性排序) · [业务检索](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) · [搜索回归](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AssetSearchTests.java)
+[关键词与相关性排序](../../openspec/specs/asset-search/spec.md#requirement-关键词与相关性排序) · [复验记录](asset-search.md) · [业务检索](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessSemanticTests.java) · [搜索回归](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AssetSearchTests.java)
 
 - 场景验收 FRS-0174 · 多字段与归一化 · 通过 · 全角、双词、注释与字面量匹配通过。
 - 场景验收 FRS-0174 · 相关性优先与稳定分页 · 通过 · 比较名称和别名优先级，分两页核对稳定顺序。
@@ -1901,7 +1901,7 @@ FRS-0174 通过
 
 ## FRS-0175
 
-[搜索可见性](../../openspec/specs/asset-search/spec.md#requirement-搜索可见性) · [MCP 授权](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessMcpTests.java) · [搜索回归](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AssetSearchTests.java)
+[搜索可见性](../../openspec/specs/asset-search/spec.md#requirement-搜索可见性) · [复验记录](asset-search.md) · [MCP 授权](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/BusinessMcpTests.java) · [搜索回归](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AssetSearchTests.java)
 
 - 场景验收 FRS-0175 · 撤权与业务域隔离 · 通过 · 真实表撤权后移除相关指标，另核对无权业务域与 MCP 双主体。
 - 场景验收 FRS-0175 · 字段策略和标签权限 · 通过 · 验证隐藏列、脱敏列、失效标签、停用标签和目录权限。
@@ -1910,7 +1910,7 @@ FRS-0175 通过
 
 ## FRS-0176
 
-[搜索效果统计](../../openspec/specs/asset-search/spec.md#requirement-搜索效果统计) · [前端统计](../../lakehouse-rest-console/tools/governance-tests/assetSearch.test.mjs) · [搜索回归](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AssetSearchTests.java)
+[搜索效果统计](../../openspec/specs/asset-search/spec.md#requirement-搜索效果统计) · [复验记录](asset-search.md) · [前端统计](../../lakehouse-rest-console/tools/governance-tests/assetSearch.test.mjs) · [搜索回归](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AssetSearchTests.java)
 
 - 场景验收 FRS-0176 · 分页与点击去重 · 通过 · 统计结果为三次搜索、两次命中、一次点击，重放及过期点击不计入。
 - 场景验收 FRS-0176 · 统计隐私与空分母 · 通过 · 管理面有汇总，普通用户无汇总，空分母显示占位符。
