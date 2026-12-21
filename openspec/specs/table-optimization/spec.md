@@ -62,6 +62,11 @@
 - **WHEN** 实际执行后对比文件数、快照保留和孤儿清理结果
 - **THEN** 各维护动作仅改变适用的文件和快照。
 
+#### Scenario: 快照到期时并发追加并重复清理
+
+- **WHEN** Paimon 或 Iceberg 合并前的快照到期，清理与追加写入并发执行
+- **THEN** 系统 SHALL 删除已到期且无人引用的数据文件，保留有效文件及并发提交的行，重复清理不得丢失有效数据。
+
 ### Requirement: 手动与定时批次
 
 系统 SHALL 对手动和定时任务应用并发限制并记录表级结果。
@@ -99,7 +104,14 @@
 - **WHEN** 实表执行 OPTIMIZE 和 VACUUM 并对照前后统计
 - **THEN** 统计与维护前后数据集的实际变化一致。Lance VACUUM 按列名读取版本数、字节数及四类文件删除数。仅清理文件也算有变化，删除失败数非零时该步骤失败。
 
+#### Scenario: Lance 旧版本到期时并发追加并重复清理
+
+- **WHEN** OPTIMIZE 后旧版本到期，VACUUM 与追加写入并发执行
+- **THEN** 系统 SHALL 删除已到期旧版本及其独占文件，保留有效分片与并发追加的数据，重复清理不改变有效文件集合。
+
 ## 依据
+
+- [三格式历史数据清理与回报重试](../../../docs/frs/maintenance-cleanup.md)
 
 - [第六批维护与交付环境验收](../../../docs/frs/p1-maintenance-acceptance.md#frs-0132)
 - [技术文档](../../../docs/table-optimization.md)

@@ -37,6 +37,16 @@ class MaintenanceLiveTests {
     private final String target = catalog + ".shop.orders";
     private final String control = catalog + ".shop.control";
     @TempDir Path root;
+    private boolean lifecycle;
+
+    /** 各版本在单独的 Spark JVM 中运行，避免混用两套 Scala 运行时。 */
+    public static void main(String[] args) throws Exception {
+        var test = new MaintenanceLiveTests();
+        test.lifecycle = true;
+        test.root = Files.createTempDirectory(Path.of("").toAbsolutePath(), "warehouse-");
+        test.verify(Format.valueOf(args[0]));
+        System.out.println("LIFECYCLE_OK " + args[0]);
+    }
 
     @Test void paimon() throws Exception { verify(Format.PAIMON); }
     @Test void iceberg() throws Exception { verify(Format.ICEBERG); }
@@ -75,6 +85,7 @@ class MaintenanceLiveTests {
             var expected = List.of(1L, 2L, 3L, 4L);
             assertEquals(expected, ids(spark, target));
             var untouched = listing("control");
+            var original = dataFiles();
             var snapshots = versions(spark, format);
             long before = files(spark, format);
             Path orphan = null;
@@ -145,9 +156,72 @@ class MaintenanceLiveTests {
                 assertEquals("0", metrics.path("expire.failed-deletes").asText());
                 assertTrue(metrics.has("expire.data-files-removed"));
             }
+            if (lifecycle) verifyCleanup(spark, format, original, snapshots, untouched);
         } finally {
             spark.stop();
         }
+    }
+
+    private List<String> dataFiles() throws Exception {
+        return listing("orders").stream().filter(f -> f.endsWith(".parquet") || f.endsWith(".orc")
+                || f.endsWith(".lance")).toList();
+    }
+
+    private void verifyCleanup(SparkSession spark, Format format, List<String> old, List<String> snapshots,
+                               List<String> controlFiles) throws Exception {
+        assertEquals(4, old.size(), old.toString());
+        var compacted = dataFiles().stream().filter(f -> !old.contains(f)).toList();
+        assertEquals(1, compacted.size());
+        assertTrue(dataFiles().containsAll(old));
+        // 使用真实过去的截止点，只在测试中平移生成 SQL 的时钟。Paimon 由引擎计算相对时间。
+        Instant cutoff = Instant.now();
+        Thread.sleep(1100);
+        spark.sql("INSERT INTO " + target + " VALUES (5)").collect();
+        spark.sql("INSERT INTO " + target + " VALUES (6)").collect();
+        var protectedFiles = dataFiles().stream().filter(f -> !old.contains(f)).toList();
+        assertEquals(3, protectedFiles.size());
+        var now = cutoff.plusSeconds(3600);
+        String sql = switch (format) {
+            case PAIMON -> PaimonProcedures.statement(catalog, "expire", "shop.orders",
+                    Map.of("retention-hours", "1", "retain-min", "2"), now)
+                    .replace("snapshot.time-retained=1 h", "snapshot.time-retained=1 s");
+            case ICEBERG -> IcebergProcedures.statement(catalog, "expire", "shop.orders",
+                    Map.of("retention-hours", "1", "retain-last", "2"), now);
+            case LANCE -> LanceProcedures.statement(catalog, "expire", "shop.orders",
+                    Map.of("retention-hours", "1"), now);
+        };
+        System.out.println("EXPIRY " + sql);
+        Thread.sleep(1200);
+        var writer = spark.newSession();
+        var barrier = new java.util.concurrent.CyclicBarrier(2);
+        var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            var write = pool.submit(() -> {
+                barrier.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                return writer.sql("INSERT INTO " + target + " VALUES (7)").collect();
+            });
+            barrier.await(30, java.util.concurrent.TimeUnit.SECONDS);
+            spark.sql(sql).collect();
+            write.get(90, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        spark.catalog().refreshTable(target);
+        var current = dataFiles();
+        var remaining = versions(spark, format);
+        System.out.println("RETAINED " + format + " " + remaining + " files=" + current.size());
+        assertTrue(java.util.Collections.disjoint(old, current), current.toString());
+        assertTrue(java.util.Collections.disjoint(snapshots, remaining), remaining.toString());
+        assertTrue(current.containsAll(protectedFiles));
+        assertEquals(4, current.size());
+        assertTrue(remaining.size() >= 2);
+        assertEquals(List.of(1L, 2L, 3L, 4L, 5L, 6L, 7L), ids(spark, target));
+        spark.sql(sql).collect();
+        spark.catalog().refreshTable(target);
+        assertEquals(current, dataFiles());
+        assertEquals(List.of(1L, 2L, 3L, 4L, 5L, 6L, 7L), ids(spark, target));
+        assertEquals(List.of(99L), ids(spark, control));
+        assertEquals(controlFiles, listing("control"));
     }
 
     private List<Long> ids(SparkSession spark, String table) {
@@ -212,6 +286,7 @@ class MaintenanceLiveTests {
         var table = new OptimizationApiClient.Table("item", target, "PENDING", options);
         var plan = new OptimizationApiClient.Plan("job", catalog, format.name(), "MANUAL", actions, List.of(table), 7);
         var result = new AtomicReference<JsonNode>();
+        var reports = new java.util.concurrent.CopyOnWriteArrayList<JsonNode>();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/optimization/jobs/job", exchange -> {
             try (exchange) {
@@ -220,20 +295,35 @@ class MaintenanceLiveTests {
                     return;
                 }
                 if (exchange.getRequestMethod().equals("GET")) {
-                    byte[] bytes = json.writeValueAsBytes(plan);
+                    var response = result.get() == null ? plan : new OptimizationApiClient.Plan(
+                            "job", catalog, format.name(), "MANUAL", actions, List.of(new OptimizationApiClient.Table(
+                                    "item", target, result.get().path("status").asText(), options)), 7);
+                    byte[] bytes = json.writeValueAsBytes(response);
                     exchange.sendResponseHeaders(200, bytes.length);
                     exchange.getResponseBody().write(bytes);
                 } else {
-                    result.set(json.readTree(exchange.getRequestBody()));
-                    exchange.sendResponseHeaders(204, -1);
+                    var body = json.readTree(exchange.getRequestBody());
+                    reports.add(body);
+                    result.compareAndSet(null, body);
+                    exchange.sendResponseHeaders(lifecycle ? 503 : 204, -1);
                 }
             }
         });
         server.start();
         try {
-            int code = TableOptimizerJob.run(OptimizerOptions.parse(new String[]{"--job-id", "job", "--management-url",
+            var args = OptimizerOptions.parse(new String[]{"--job-id", "job", "--management-url",
                     "http://127.0.0.1:" + server.getAddress().getPort(), "--token", "test",
-                    "--catalog-url", base, "--catalog-token", "root"}));
+                    "--catalog-url", base, "--catalog-token", "root"});
+            int code = TableOptimizerJob.run(args);
+            if (lifecycle) {
+                assertEquals(1, code);
+                assertEquals(List.of(result.get(), result.get(), result.get()), reports);
+                var before = listing("orders");
+                assertEquals(0, TableOptimizerJob.run(args));
+                assertEquals(3, reports.size());
+                assertEquals(before, listing("orders"));
+                return result.get();
+            }
             assertEquals(cancel ? 1 : 0, code, () -> String.valueOf(result.get()));
             return result.get();
         } finally {
