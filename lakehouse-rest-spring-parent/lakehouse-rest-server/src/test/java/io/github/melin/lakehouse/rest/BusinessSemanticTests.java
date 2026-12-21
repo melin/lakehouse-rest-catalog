@@ -25,6 +25,60 @@ class BusinessSemanticTests {
     @Autowired io.github.melin.lakehouse.rest.domain.repo.BusinessVersionRepository snapshots;
     @Autowired BusinessKnowledgeService knowledge;
     String id;
+    @Test void restrictedSourceOperations() {
+        var readers = Set.of("bob");
+        knowledge.sync(id,"ops",new Sync(0,null,"private",readers));
+        assertThrows(ApiException.class, () -> knowledge.sync(id,"ops",new Sync(1,null,"x".repeat(5000),readers)));
+        var status = knowledge.status(id,"ops");
+        assertEquals(1,status.generation());
+        assertNotNull(status.lastSuccess());
+        assertEquals("SYNC_INVALID",status.events().get(0).action());
+        assertFalse(Json.write(status).contains("private"));
+        assertThrows(ApiException.class, () -> knowledge.read(id,"ops"));
+        knowledge.permit(id,"ops","bob",new Permit(Long.MAX_VALUE,Set.of(Operation.DRILL)));
+        actor("bob");
+        assertTrue(knowledge.inspect(id,"ops",Operation.DRILL).rows().isEmpty());
+        assertThrows(ApiException.class, () -> knowledge.read(id,"ops"));
+        assertThrows(ApiException.class, () -> knowledge.inspect(id,"ops",Operation.SAMPLE));
+        assertThrows(ApiException.class, () -> knowledge.inspect(id,"ops",Operation.EXPORT));
+        actor("alice");
+        knowledge.permit(id,"ops","bob",new Permit(Long.MAX_VALUE,Set.of(Operation.EXPORT)));
+        actor("bob");
+        assertEquals("private",knowledge.inspect(id,"ops",Operation.EXPORT).rows().get(0).text());
+        actor("alice");
+        var event = knowledge.status(id,"ops").events().get(0);
+        assertEquals("EXPORT",event.action());
+        assertEquals("bob",event.actor());
+        knowledge.permit(id,"ops","bob",new Permit(1,Set.of(Operation.EXPORT)));
+        actor("bob");
+        assertThrows(ApiException.class, () -> knowledge.inspect(id,"ops",Operation.EXPORT));
+    }
+
+    @Test void limitedReaderNeverHasFullTextDuringOnboarding() {
+        var initial = Map.of("bob",new Permit(Long.MAX_VALUE,Set.of(Operation.DRILL)));
+        knowledge.sync(id,"guide",new Sync(0,null,"private",Set.of("bob"),initial));
+        actor("bob");
+        assertThrows(ApiException.class, () -> knowledge.read(id,"guide"));
+        assertEquals(1,knowledge.inspect(id,"guide",Operation.DRILL).count());
+        actor("alice");
+        knowledge.permit(id,"guide","bob",new Permit(1,Set.of()));
+        knowledge.sync(id,"guide",new Sync(1,null,"private",Set.of("bob"),initial));
+        actor("bob");
+        assertThrows(ApiException.class, () -> knowledge.inspect(id,"guide",Operation.DRILL));
+    }
+
+    @Test void revokeSampleAtNextRequest() {
+        knowledge.sync(id,"guide",new Sync(0,null,"private",Set.of("bob")));
+        knowledge.permit(id,"guide","bob",new Permit(Long.MAX_VALUE,Set.of(Operation.SAMPLE)));
+        actor("bob");
+        assertEquals(1,knowledge.inspect(id,"guide",Operation.SAMPLE).rows().size());
+        assertThrows(ApiException.class, () -> knowledge.inspect(id,"guide",Operation.DRILL));
+        actor("alice");
+        knowledge.sync(id,"guide",new Sync(1,null,"private",Set.of()));
+        actor("bob");
+        assertThrows(ApiException.class, () -> knowledge.inspect(id,"guide",Operation.SAMPLE));
+        assertThrows(ApiException.class, () -> knowledge.read(id,"guide"));
+    }
 
     @Test void atomicSourceReplacementAndRevocation() {
         var request = new Sync(0,null,"一\n\n二",Set.of("alice","bob"));

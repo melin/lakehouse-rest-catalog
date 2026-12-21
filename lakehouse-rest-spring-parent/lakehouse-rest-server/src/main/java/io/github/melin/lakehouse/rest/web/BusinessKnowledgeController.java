@@ -11,6 +11,27 @@ import org.springframework.web.bind.annotation.*;
 public class BusinessKnowledgeController {
     private final BusinessKnowledgeService knowledge;
 
+    @ModelAttribute
+    public void preventCaching(jakarta.servlet.http.HttpServletResponse response) {
+        response.setHeader("Cache-Control","private, no-store");
+    }
+
+    @GetMapping("/status")
+    public Status status(@PathVariable String id, @PathVariable String source) {
+        return knowledge.status(id,source);
+    }
+
+    @PutMapping("/permissions/{reader}")
+    public void permit(@PathVariable String id, @PathVariable String source, @PathVariable String reader,
+                       @RequestBody Permit permit) {
+        knowledge.permit(id,source,reader,permit);
+    }
+
+    @PostMapping("/inspect/{operation}")
+    public Inspection inspect(@PathVariable String id, @PathVariable String source, @PathVariable Operation operation) {
+        return knowledge.inspect(id,source,operation);
+    }
+
     @PutMapping
     public long sync(@PathVariable String id, @PathVariable String source, @RequestBody Sync request) {
         return knowledge.sync(id, source, request);

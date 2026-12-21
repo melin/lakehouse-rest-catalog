@@ -70,7 +70,7 @@ class BusinessAccessTests {
         var domain = domain("orders");
         when(domains.findLockedById("orders")).thenReturn(Optional.of(domain));
         var sources = mock(BusinessSourceRepository.class);
-        var knowledge = new BusinessKnowledgeService(service,sources);
+        var knowledge = new BusinessKnowledgeService(service,sources,mock(BusinessSourceAudit.class),Clock.systemUTC());
         knowledge.sync("orders","guide",new BusinessKnowledgeService.Sync(0,binding,null,Set.of("owner")));
         var captor = org.mockito.ArgumentCaptor.forClass(BusinessSourceEntity.class);
         verify(sources).save(captor.capture());
