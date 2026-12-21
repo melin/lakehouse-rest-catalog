@@ -267,3 +267,9 @@ test('表级最高级别按 rank 取：IMPORTANT 压过 L4', () => {
   ])
   assert.equal(exposureVerdict(rows).topLevel, 'IMPORTANT')
 })
+
+test('同名新列不继承待复核的旧标签', () => {
+  const [row] = buildRows([{ name: 'phone' }], [{ column: 'phone', reviewRequired: true, level: 'L4' }], [], [])
+  assert.equal(row.classified, false)
+  assert.deepEqual(row.tags, [])
+})

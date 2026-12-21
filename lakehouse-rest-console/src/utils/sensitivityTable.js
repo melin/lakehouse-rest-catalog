@@ -88,7 +88,7 @@ export function buildRows(columns, tags, masks, hiddenColumns) {
   for (const tag of tags || []) {
     // 表级标签（`column` 为空串 / `tableLevel=true`）描述的是「这张表里最敏感的一列有多敏感」，
     // 它不是某一列的结论。挂到列行上会凭空多出一列带标签——那一列并不存在
-    if (tag.tableLevel) continue
+    if (tag.tableLevel || tag.reviewRequired) continue
     const key = tag.column
     if (!byColumn.has(key)) byColumn.set(key, [])
     byColumn.get(key).push(tag)

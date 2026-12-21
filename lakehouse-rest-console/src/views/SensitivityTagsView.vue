@@ -112,6 +112,7 @@
           <el-table-column label="标签键" min-width="180">
             <template #default="{ row }">
               <code class="pc-mono">{{ row.tagKey }}</code>
+              <el-tag v-if="row.reviewRequired" type="warning" size="small">字段身份待复核</el-tag>
               <div v-if="row.tagValue" class="pc-dim pc-sens-val">{{ row.tagValue }}</div>
             </template>
           </el-table-column>
