@@ -58,6 +58,7 @@ public class TagMaskExpander {
     public static final int DEFAULT_PRIORITY = 0;
 
     private final ColumnTagRepository tagRepository;
+    private final GovernanceSchemaService schemas;
     private final TagMaskBindingRepository bindingRepository;
 
     /**
@@ -134,6 +135,7 @@ public class TagMaskExpander {
         if (tags.isEmpty()) {
             return Expansion.empty();
         }
+        GovernanceSchemaService.Snapshot snapshot = null;
         Set<String> explicit = Set.copyOf(explicitColumns);
         Set<String> hidden = Set.copyOf(hiddenColumns);
 
@@ -154,6 +156,8 @@ public class TagMaskExpander {
                 if (!matches(binding, tag)) {
                     continue;
                 }
+                if (snapshot == null) snapshot = schemas.snapshot(schemas.table(catalogName, databaseName, tableName));
+                snapshot.verify(tag.getFieldBinding());
                 if (explicit.contains(tag.getColumnName())) {
                     conflicts.add(new MaskConflict(tag.getColumnName(), tag.getTagKey(),
                             tag.getTagValue(), binding.getTagKey(),

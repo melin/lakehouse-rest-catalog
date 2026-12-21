@@ -83,6 +83,7 @@ public class ColumnTagService {
             List.of(TagSource.MANUAL, TagSource.AUTO, TagSource.INHERITED);
 
     private final ColumnTagRepository tagRepository;
+    private final GovernanceSchemaService schemas;
     private final SensitivityFindingRepository findingRepository;
     private final CatalogRepository catalogRepository;
     private final DatabaseRepository databaseRepository;
@@ -132,17 +133,21 @@ public class ColumnTagService {
         String keyFilter = trimToNull(tagKey);
         SensitivityLevel levelFilter = parseLevel(level);
         List<ColumnTag> filtered = new ArrayList<>();
+        var snapshots = new LinkedHashMap<List<String>, java.util.Optional<GovernanceSchemaService.Snapshot>>();
+        List<ColumnTagEntity> current = new ArrayList<>();
         for (ColumnTagEntity entity : inRange) {
+            boolean review = reviewRequired(entity, snapshots);
+            if (!review) current.add(entity);
             if (keyFilter != null && !keyFilter.equals(entity.getTagKey())) {
                 continue;
             }
             if (levelFilter != null && levelFilter != entity.level()) {
                 continue;
             }
-            filtered.add(toDto(entity));
+            filtered.add(toDto(entity, review));
         }
         Paging.Paged<ColumnTag> paged = Paging.paged(filtered, page, pageSize);
-        ColumnTagCoverage coverage = coverage(catalogEntity, database, tableName, inRange);
+        ColumnTagCoverage coverage = coverage(catalogEntity, database, tableName, current);
         return paged == null
                 ? new ColumnTagList(filtered, null, coverage)
                 : new ColumnTagList(paged.items(), paged.meta(), coverage);
@@ -151,7 +156,8 @@ public class ColumnTagService {
     /** {@code DELETE /column-tags/{id}} 的判权前一步：读出一条标签；不存在抛 404。 */
     @Transactional(readOnly = true)
     public ColumnTag get(Long id) {
-        return toDto(require(id));
+        var tag = require(id);
+        return toDto(tag, reviewRequired(tag, new LinkedHashMap<>()));
     }
 
     // ------------------------------------------------------------------ 手工打标
@@ -187,7 +193,7 @@ public class ColumnTagService {
         String database = requireText(request.database(), "database");
         String table = requireText(request.table(), "table");
         requireDatabase(catalog.getId(), database);
-        requireTable(catalog.getId(), database, table);
+        var target = requireTable(catalog.getId(), database, table);
         String column = normalizeColumn(request.column());
         String tagKey = requireText(request.tagKey(), "tagKey");
         String tagValue = trimToNull(request.tagValue());
@@ -251,6 +257,9 @@ public class ColumnTagService {
         entity.setConfidence(null);
         entity.setFindingId(null);
         entity.setInheritedFrom(null);
+        if (!ColumnRefs.isTableLevel(column)) {
+            entity.setFieldBinding(schemas.snapshot(target).bind(List.of(column), null));
+        }
         ColumnTagEntity saved = tagRepository.save(entity);
         if (typeCode != null) {
             // 手工重新打标 = 撤回之前的否决：不解除的话，下一轮扫描仍会跳过这一列，
@@ -268,7 +277,7 @@ public class ColumnTagService {
         // 表级级别 = 该表所有列标签的 max(level)（§5.5），因此任何一次列级写入之后都要重算。
         // 它不参与策略展开，所以这一步不会改变任何列的脱敏行为。
         tagWriter.refreshTableLevel(catalogName, database, table, principal);
-        return toDto(saved);
+        return toDto(saved, false);
     }
 
     /**
@@ -645,7 +654,22 @@ public class ColumnTagService {
 
     // ------------------------------------------------------------------ 映射
 
-    private static ColumnTag toDto(ColumnTagEntity entity) {
+    // 保留过期记录供管理员复核和删除，不能在新列上显示成有效标签。每次列表请求按表读取一次。
+    private boolean reviewRequired(ColumnTagEntity tag,
+            Map<List<String>, java.util.Optional<GovernanceSchemaService.Snapshot>> snapshots) {
+        if (ColumnRefs.isTableLevel(tag.getColumnName())) return false;
+        var key = List.of(tag.getCatalogName(), tag.getDatabaseName(), tag.getTableName());
+        var snapshot = snapshots.computeIfAbsent(key, names -> {
+            try {
+                return java.util.Optional.of(schemas.snapshot(schemas.table(names.get(0), names.get(1), names.get(2))));
+            } catch (ApiException unavailable) {
+                return java.util.Optional.empty();
+            }
+        });
+        return snapshot.isEmpty() || !snapshot.get().matches(tag.getFieldBinding());
+    }
+
+    private static ColumnTag toDto(ColumnTagEntity entity, boolean reviewRequired) {
         SensitivityLevel level = entity.level();
         return new ColumnTag(entity.getId(), entity.getCatalogName(), entity.getDatabaseName(),
                 entity.getTableName(), entity.getColumnName(),
@@ -655,6 +679,6 @@ public class ColumnTagService {
                 entity.getTagKey(), entity.getTagValue(), level == null ? null : level.name(),
                 entity.getSource(), entity.getTypeCode(), entity.getConfidence(),
                 entity.getInheritedFrom(), entity.getFindingId(), entity.isEnabled(),
-                entity.getEntityVersion(), entity.getUpdatedBy(), entity.getUpdatedAt());
+                entity.getEntityVersion(), entity.getUpdatedBy(), entity.getUpdatedAt(), reviewRequired);
     }
 }

@@ -279,7 +279,8 @@ public final class SensitivityDtos {
                             boolean enabled,
                             int entityVersion,
                             String updatedBy,
-                            Long updatedAt) {
+                            Long updatedAt,
+                            boolean reviewRequired) {
     }
 
     /** {@code GET /column-tags}：对外主接口（数据地图、审批流、上线检查都消费它）。 */

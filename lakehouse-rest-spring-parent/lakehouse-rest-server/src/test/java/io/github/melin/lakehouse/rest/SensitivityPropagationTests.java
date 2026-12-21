@@ -86,6 +86,24 @@ class SensitivityPropagationTests {
     // ------------------------------------------------------------------ 三档判定
 
     @Test
+    @Order(6)
+    void sameNameReplacementDoesNotInheritOldEdge() throws Exception {
+        createTable("reuse_src", "id:BIGINT NOT NULL", "id_card:VARCHAR(18)");
+        createTable("reuse_dst", "id:BIGINT NOT NULL", "id_no:VARCHAR(18)");
+        report("run-reuse", "reuse_src", "id_card", "reuse_dst", "id_no", "DIRECT", "id_card");
+        tag("reuse_src", "id_card");
+        var db = databaseService.require(PREFIX, DB);
+        var target = tableRepository.findByCatalogIdAndDatabaseIdAndName(db.getCatalogId(),
+                db.getId(), "reuse_dst").orElseThrow();
+        var updated = target.getSchemaDoc().replace("\"id\":1", "\"id\":9");
+        assertFalse(updated.equals(target.getSchemaDoc()));
+        target.setSchemaDoc(updated);
+        tableRepository.saveAndFlush(target);
+        scan("reuse_src");
+        assertTrue(tagsOf("reuse_dst").isEmpty());
+    }
+
+    @Test
     @Order(1)
     void directEdgeInheritsTheConclusion() throws Exception {
         createTable("dir_src", "id:BIGINT NOT NULL", "id_card:VARCHAR(18)");

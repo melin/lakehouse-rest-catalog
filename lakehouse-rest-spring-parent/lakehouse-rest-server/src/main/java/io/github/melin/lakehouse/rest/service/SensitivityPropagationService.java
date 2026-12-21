@@ -103,6 +103,7 @@ public class SensitivityPropagationService {
     private static final int MAX_WRITES = 5000;
 
     private final LineageColumnEdgeRepository columnEdges;
+    private final GovernanceSchemaService schemas;
     private final ColumnTagRepository tagRepository;
     private final SensitivityFindingRepository findingRepository;
     private final SensitivitySuppressionRepository suppressionRepository;
@@ -137,6 +138,7 @@ public class SensitivityPropagationService {
             decay = 0.9d;
         }
 
+        var current = new GovernanceAssetIndex(schemas);
         Set<String> suppressed = suppressedKeys(catalog);
         Set<String> suggested = existingSuggestionKeys(scan.getId());
         Set<String> visited = new HashSet<>();
@@ -157,7 +159,7 @@ public class SensitivityPropagationService {
             String sourceHash = Digests.sha256Hex(sourceRef);
             for (LineageColumnEdgeEntity edge : edgesBySource.computeIfAbsent(sourceRef,
                     ref -> columnEdges.findBySourceRefHash(sourceHash))) {
-                if (!node.column().equals(edge.getSourceColumn())) {
+                if (!node.column().equals(edge.getSourceColumn()) || !current.matches(edge)) {
                     // 同表的其它列：仓储一次取回整张表的列边，配对照样在内存里做
                     continue;
                 }
@@ -265,6 +267,7 @@ public class SensitivityPropagationService {
      */
     private void enqueueSeeds(String catalog, Seed seed, Deque<Node> queue, Set<String> visited,
                               Set<String> suppressed) {
+        GovernanceSchemaService.Snapshot snapshot = null;
         for (ColumnTagEntity tag : tagRepository.findByCatalogNameAndDatabaseNameAndTableName(
                 catalog, seed.database(), seed.table())) {
             if (!tag.isEnabled() || ColumnRefs.isTableLevel(tag.getColumnName())) {
@@ -275,6 +278,8 @@ public class SensitivityPropagationService {
             if (tag.getTypeCode() == null || tag.getTypeCode().isBlank() || tag.level() == null) {
                 continue;
             }
+            if (snapshot == null) snapshot = schemas.snapshot(schemas.table(catalog, seed.database(), seed.table()));
+            if (!snapshot.matches(tag.getFieldBinding())) continue;
             String key = tag.getColumnRefHash() + "|" + tag.getTypeCode();
             if (suppressed.contains(key) || !visited.add(key)) {
                 continue;

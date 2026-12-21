@@ -276,10 +276,18 @@ class MultiFormatGovernanceTests {
         Files.write(versions.resolve("4.manifest"), LanceManifestFixture.manifest(4, null,
                 List.of(id, LanceManifestFixture.leaf("email", 3, 0, "string")), 0, 0));
         assertThrows(ApiException.class, () -> service.resolve(catalog, List.of("src.orders")));
+        var stale = call(200, get(M + "/column-tags?catalog=" + catalog), null);
+        assertTrue(stale.at("/items/0/reviewRequired").asBoolean());
+        assertEquals(0, stale.get("coverage").get("classifiedColumns").asInt());
+        // 重新发布策略并不能让历史列边绑定新字段。独立核对标签展开也拒绝漂移。
         call(200, put(policy), MASK.replace("{\"masks\"", "{\"baseVersion\":1,\"masks\""));
         assertEquals(0, call(200, get(run), null).at("/targets/0/columns").size());
         assertEquals(0, call(200, get(M + "/lineage/columns?ref=gov-lance.src.orders"), null)
                 .get("columns").size());
+        call(200, put(M + "/tag-mask-bindings"), """
+                {"catalog":"gov-lance","tagKey":"owner.team","mask":{"fn":"hash","args":["MD5"]}}
+                """);
+        assertThrows(ApiException.class, () -> service.resolve(catalog, List.of("src.orders")));
         // 恢复原字段身份后再核验表改名，不能靠同名替代旧字段。
         Files.write(versions.resolve("5.manifest"), LanceManifestFixture.manifest(5, null,
                 List.of(id, LanceManifestFixture.leaf("email", 2, 0, "string")), 0, 0));

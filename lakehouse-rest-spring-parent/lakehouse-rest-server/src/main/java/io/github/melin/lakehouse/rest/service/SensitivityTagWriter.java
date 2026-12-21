@@ -47,6 +47,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class SensitivityTagWriter {
 
     private final ColumnTagRepository tagRepository;
+    private final GovernanceSchemaService schemas;
     private final SensitiveTypeService typeService;
     private final CatalogEventPublisher events;
     private final Clock clock;
@@ -112,6 +113,8 @@ public class SensitivityTagWriter {
         // inheritedFrom 只由血缘传播（P2）写；这里显式清空，避免「上一条是继承、
         // 这条是人工确认」时残留一个说不清来历的来源列
         entity.setInheritedFrom(null);
+        entity.setFieldBinding(schemas.snapshot(schemas.table(catalog, database, table))
+                .bind(java.util.List.of(column), null));
         ColumnTagEntity saved = tagRepository.save(entity);
 
         Map<String, Object> attributes = new LinkedHashMap<>();
@@ -204,6 +207,8 @@ public class SensitivityTagWriter {
         entity.setFindingId(null);
         entity.setInheritedFrom(inheritedFrom);
         entity.setEnabled(true);
+        entity.setFieldBinding(schemas.snapshot(schemas.table(catalog, database, table))
+                .bind(java.util.List.of(column), null));
         ColumnTagEntity saved = tagRepository.save(entity);
 
         Map<String, Object> attributes = new LinkedHashMap<>();
