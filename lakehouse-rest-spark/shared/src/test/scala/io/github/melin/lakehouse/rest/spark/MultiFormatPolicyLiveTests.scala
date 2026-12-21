@@ -23,16 +23,35 @@ class MultiFormatPolicyLiveTests {
   }
 
   private def request(path: String, method: String, expected: Int, body: String = ""): String = {
+    val response = send(path, method, body)
+    assertEquals(expected, response.statusCode(), s"$method $path")
+    response.body()
+  }
+
+  private def send(path: String, method: String, body: String): HttpResponse[String] = {
     val builder = HttpRequest.newBuilder(URI.create(LiveSparkSession.catalogUrl + path))
       .timeout(Duration.ofSeconds(30))
       .header("Authorization", "Bearer " + LiveSparkSession.token)
       .header("Content-Type", "application/json")
     if (path.endsWith("/quality/runs")) builder.header("X-Quality-Run-Token", UUID.randomUUID().toString)
     if (method == "GET") builder.header("X-Iceberg-Access-Delegation", "vended-credentials")
-    val response = http.send(builder.method(method, HttpRequest.BodyPublishers.ofString(body)).build(),
+    http.send(builder.method(method, HttpRequest.BodyPublishers.ofString(body)).build(),
       HttpResponse.BodyHandlers.ofString())
-    assertEquals(expected, response.statusCode(), s"$method $path")
-    response.body()
+  }
+
+  // 所有调用都到达屏障后再发请求，不依赖线程调度先后或固定延时。
+  private def race(actions: (() => Int)*): List[Int] = {
+    val pool = java.util.concurrent.Executors.newFixedThreadPool(actions.size)
+    val gate = new java.util.concurrent.CyclicBarrier(actions.size)
+    try {
+      val tasks = actions.toList.map(action => pool.submit(new java.util.concurrent.Callable[Int] {
+        override def call(): Int = {
+          gate.await(30, java.util.concurrent.TimeUnit.SECONDS)
+          action()
+        }
+      }))
+      tasks.map(_.get(90, java.util.concurrent.TimeUnit.SECONDS))
+    } finally pool.shutdownNow()
   }
 
   @Test def paimon(): Unit = {
@@ -167,9 +186,12 @@ class MultiFormatPolicyLiveTests {
     val lineage = s"$api/lineage/runs"
     val runId = UUID.randomUUID().toString
     // 明确上报一条常量列映射，与 Spark 自动采集的其他运行分开断言。
-    request(lineage, "POST", 200, s"""{"runs":[{"runId":"$runId","engine":"SPARK","engineVersion":"${spark.version}","statementType":"INSERT",
+    def capture(runId: String): Unit = {
+      request(lineage, "POST", 200, s"""{"runs":[{"runId":"$runId","engine":"SPARK","engineVersion":"${spark.version}","statementType":"INSERT",
       |"writeMode":"APPEND","mode":"BATCH","sqlHash":"$runId","sources":[],
       |"targets":[{"table":"$target","columns":[{"targetColumn":"phone","kind":"DIRECT","sources":[]}]}]}]}""".stripMargin)
+    }
+    capture(runId)
     def columnCount(): Int = json.readTree(request(s"$lineage/$runId", "GET", 200))
       .at("/targets/0/columns").size()
     assertEquals(1, columnCount())
@@ -182,7 +204,9 @@ class MultiFormatPolicyLiveTests {
       val response = request(quality + "/runs", "POST", status, run)
       if (status == 409) assertTrue(response.contains("field identity"), response)
     }
-    request(policy, "PUT", 200, """{"hiddenColumns":["phone"]}""")
+    val initial = """{"hiddenColumns":["phone"]}"""
+    def publish(body: String): Int = send(policy, "PUT", body).statusCode()
+    assertEquals(List(200, 409), race(() => publish(initial), () => publish(initial)).sorted)
     val original = json.readTree(request(preview, "POST", 200, "{}")).get("snapshotId").asLong()
     assertTrue(original > 0)
     // 两个 Spark 版本共用一个服务，目录级绑定不能影响下一次演进的前置断言。
@@ -192,36 +216,69 @@ class MultiFormatPolicyLiveTests {
     request(api + "/column-tags", "PUT", 200, tag)
     assertTrue(request(resolve, "GET", 200).contains("phone"))
     start(202)
-    if (catalog == LiveSparkSession.lanceCatalog) {
-      // Spark 连接器没有 ALTER COLUMN，由原生客户端写入下一版清单。
-      val location = json.readTree(request(s"/lance/v1/table/$catalog$$$db$$evolving/describe",
-        "POST", 200, "{}")).get("location").asText()
-      val dataset = org.lance.Dataset.open(location)
-      try dataset.alterColumns(java.util.Collections.singletonList(
-        new org.lance.schema.ColumnAlteration.Builder("phone").rename("mobile").build()))
-      finally dataset.close()
-      val next = org.lance.Dataset.open(location)
-      try next.addColumns(java.util.Collections.singletonList(
-        org.apache.arrow.vector.types.pojo.Field.nullable("phone",
-          org.apache.arrow.vector.types.pojo.ArrowType.Utf8.INSTANCE)))
-      finally next.close()
-    } else {
-      spark.sql(s"ALTER TABLE $target ADD COLUMNS (note STRING)").collect()
-      request(resolve, "GET", 200)
-      start(202)
-      spark.sql(s"ALTER TABLE $target RENAME COLUMN phone TO mobile").collect()
-      spark.sql(s"ALTER TABLE $target ADD COLUMNS (phone STRING)").collect()
+    val lance = catalog == LiveSparkSession.lanceCatalog
+    val location = if (lance) json.readTree(request(s"/lance/v1/table/$catalog$$$db$$evolving/describe",
+      "POST", 200, "{}")).get("location").asText() else ""
+    def addOnce(name: String): Int = {
+      if (lance) {
+        val dataset = org.lance.Dataset.open(location)
+        try dataset.addColumns(java.util.Collections.singletonList(
+          org.apache.arrow.vector.types.pojo.Field.nullable(name, org.apache.arrow.vector.types.pojo.ArrowType.Utf8.INSTANCE)))
+        finally dataset.close()
+      } else spark.newSession().sql(s"ALTER TABLE $target ADD COLUMNS ($name STRING)").collect()
+      200
     }
+    // 原生客户端拥有冲突处理权。仅对明确未提交的并发冲突重开会话或数据集重试一次。
+    def add(name: String): Int = try addOnce(name) catch {
+      case _: org.apache.iceberg.exceptions.CommitFailedException if catalog == LiveSparkSession.icebergCatalog =>
+        spark.catalog.refreshTable(target)
+        addOnce(name)
+      case e: RuntimeException if lance && Option(e.getMessage).exists(_.contains("Retryable commit conflict")) =>
+        addOnce(name)
+    }
+    // 两个独立的 DDL 与两个相同 baseVersion 的发布竞争，最终检查两列及唯一获胜的策略。
+    val first = """{"baseVersion":1,"hiddenColumns":["phone"]}"""
+    val second = """{"baseVersion":1,"hiddenColumns":["phone","id"]}"""
+    val results = race(() => add("note_a"), () => add("note_b"), () => publish(first), () => publish(second))
+    assertEquals(List(200, 200), results.take(2))
+    assertEquals(List(200, 409), results.drop(2).sorted)
+    val winner = json.readTree(request(policy, "GET", 200))
+    assertEquals(2, winner.get("version").asInt())
+    assertEquals(if (results(2) == 200) 1 else 2, winner.get("hiddenColumns").size())
+    spark.catalog.refreshTable(target)
+    val fields = spark.table(target).schema.fieldNames.toSet
+    assertTrue(Set("note_a", "note_b").subsetOf(fields), fields.toString)
+    println(s"SCHEMA_RACE spark=${spark.version} catalog=$catalog add=note_a,note_b publish=${results.drop(2).sorted.mkString(",")}")
+    request(resolve, "GET", 200)
+    start(202)
+    def rename(): Int = {
+      if (lance) {
+        val dataset = org.lance.Dataset.open(location)
+        try dataset.alterColumns(java.util.Collections.singletonList(
+          new org.lance.schema.ColumnAlteration.Builder("phone").rename("mobile").build()))
+        finally dataset.close()
+      } else spark.sql(s"ALTER TABLE $target RENAME COLUMN phone TO mobile").collect()
+      200
+    }
+    val competing = race(() => rename(), () => publish("""{"baseVersion":2,"hiddenColumns":["phone"]}"""))
+    assertTrue(Set(200, 400, 409).contains(competing(1)), competing.toString)
+    val baseVersion = if (competing(1) == 200) 3 else 2
+    assertEquals(baseVersion, json.readTree(request(policy, "GET", 200)).get("version").asInt())
+    add("phone")
     assertEquals(id, json.readTree(request(lookup, "GET", 200)).get("id").asText())
     assertTrue(request(resolve, "GET", 409).contains("field identity"))
     refused(s"SELECT * FROM $target", "cannot resolve data policies")
     request(preview, "POST", 409, "{}")
     start(409)
-    request(policy, "PUT", 200, """{"baseVersion":1,"hiddenColumns":["mobile"]}""")
+    request(policy, "PUT", 200, s"""{"baseVersion":$baseVersion,"hiddenColumns":["mobile"]}""")
     request(quality + "/rules/" + ruleId, "PUT", 200,
       definition("mobile", """"baseVersion":1,"""))
     start(202)
     // 新 phone 已经不在隐藏列中，旧运行仍不可指向它。
+    assertEquals(0, columnCount())
+    val fresh = UUID.randomUUID().toString
+    capture(fresh)
+    assertEquals(1, json.readTree(request(s"$lineage/$fresh", "GET", 200)).at("/targets/0/columns").size())
     assertEquals(0, columnCount())
     val rows = request(preview, "POST", 200, "{}")
     assertEquals(1, json.readTree(rows).get("rows").size(), rows)
