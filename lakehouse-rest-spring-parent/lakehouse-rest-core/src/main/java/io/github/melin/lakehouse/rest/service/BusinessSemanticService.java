@@ -27,7 +27,7 @@ public class BusinessSemanticService {
     private final Clock clock;
     private final BusinessVersionRepository snapshots;
 
-    public enum Right { READ, CONTRIBUTE, PUBLISH, MANAGE }
+    public enum Right { READ, FEEDBACK, CONTRIBUTE, PUBLISH, MANAGE }
     public enum Kind { TERM, ENTITY, DIMENSION, METRIC, RELATION }
     public enum State { DRAFT, REVIEW, RETURNED, PUBLISHED }
     public enum Action { SAVE, SUBMIT, RETURN, PUBLISH, ROLLBACK, GRANT }
@@ -309,6 +309,20 @@ public class BusinessSemanticService {
         return ok;
     }
 
+    public record Ref(String key, int number) {}
+
+    boolean canReview(String domain, Ref ref) {
+        var entity = domains.findById(domain).orElseThrow();
+        var data = book(entity);
+        require(describe(entity,data),Right.MANAGE);
+        try {
+            var v = find(data,ref.key(),ref.number());
+            return v.state()==State.PUBLISHED && valid(data,v,start(v),new HashMap<>());
+        } catch (ApiException unavailable) {
+            return false;
+        }
+    }
+
     private static List<String> changes(Definition a, Definition b) {
         if (a == null) return List.of("created");
         var before = Json.read(Json.write(a), Map.class);
@@ -343,7 +357,7 @@ public class BusinessSemanticService {
         var items = new ArrayList<Item>();
         for (var v : visible.keySet()) {
             var d = v.definition();
-            if (filled(query) && names(d).stream().noneMatch(n -> n.contains(norm(query)))) continue;
+            if (filled(query) && !v.key().equals(norm(query)) && names(d).stream().noneMatch(n -> n.contains(norm(query)))) continue;
             if (filled(table) && (d.binding() == null || !table.equals(d.binding().tableId()))) continue;
             var impact = new TreeSet<String>();
             Version previous = null;

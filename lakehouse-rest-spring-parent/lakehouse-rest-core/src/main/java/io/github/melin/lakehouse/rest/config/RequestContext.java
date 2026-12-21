@@ -74,6 +74,18 @@ public final class RequestContext {
         REQUEST_ID.set(requestId);
     }
 
+    /** 仅在同步应用权限检查内使用，返回或抛错均恢复原认证状态。 */
+    public static <T> T asApplication(String application, java.util.function.Supplier<T> check) {
+        var original = PRINCIPAL.get();
+        try {
+            setPrincipal(application);
+            return check.get();
+        } finally {
+            if (original == null) PRINCIPAL.remove();
+            else PRINCIPAL.set(original);
+        }
+    }
+
     public static void clear() {
         PRINCIPAL.remove();
         REQUEST_ID.remove();

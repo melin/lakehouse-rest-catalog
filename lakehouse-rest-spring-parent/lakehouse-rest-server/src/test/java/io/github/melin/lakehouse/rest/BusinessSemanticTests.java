@@ -8,6 +8,10 @@ import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.Json;
 import io.github.melin.lakehouse.rest.service.BusinessKnowledgeService;
 import io.github.melin.lakehouse.rest.service.BusinessKnowledgeService.*;
+import io.github.melin.lakehouse.rest.service.BusinessSearchService;
+import io.github.melin.lakehouse.rest.service.BusinessSearchService.*;
+import io.github.melin.lakehouse.rest.service.BusinessIssueService;
+import io.github.melin.lakehouse.rest.service.BusinessIssueService.*;
 import java.util.*;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.*;
@@ -25,6 +29,71 @@ class BusinessSemanticTests {
     @Autowired io.github.melin.lakehouse.rest.domain.repo.BusinessVersionRepository snapshots;
     @Autowired BusinessKnowledgeService knowledge;
     String id;
+    @Autowired BusinessSearchService search;
+    @Autowired BusinessIssueService issues;
+
+    @Test void ticketProofAndLifecycle() {
+        change(Action.SAVE,"order",1,TERM);
+        publish("order",1);
+        var page = search.search(new Search(List.of(id),"交易",0,10,"question"),null);
+        var ref = page.hits().get(0).ref();
+        var report = new Report(page.requestId(),ref,"请补充定义");
+        assertThrows(ApiException.class, () -> issues.report(id,null,new Report(page.requestId(),new Ref("order",2),"伪造")));
+        service.change(id,new Command(history().domain().revision(),Action.GRANT,null,null,null,null,"eve",Set.of(Right.FEEDBACK)));
+        actor("eve");
+        assertThrows(ApiException.class, () -> issues.report(id,null,report));
+        actor("alice");
+        var key = issues.report(id,null,report);
+        assertEquals(key,issues.report(id,null,report));
+        assertEquals(1,issues.list(id).size());
+        var next = search.search(new Search(List.of(id),"交易",0,10,"retry"),null);
+        assertEquals(key,issues.report(id,null,new Report(next.requestId(),ref,report.problem())));
+        assertThrows(ApiException.class, () -> search.answer(id,next.requestId(),null,
+                new Answer(Set.of(new Ref("order",2)),Rating.NEGATIVE)));
+        issues.decide(id,key,new Decision(Step.ASSIGN,"alice",null,"核对"));
+        assertThrows(ApiException.class, () -> issues.decide(id,key,new Decision(Step.CLOSE,null,null,"跳过")));
+        change(Action.SAVE,"order",2,TERM);
+        publish("order",2);
+        issues.decide(id,key,new Decision(Step.LINK,null,2,"修订"));
+        assertThrows(ApiException.class, () -> issues.decide(id,key,new Decision(Step.CLOSE,null,null,"跳过")));
+        issues.decide(id,key,new Decision(Step.VERIFY,null,2,"已核实"));
+        issues.decide(id,key,new Decision(Step.CLOSE,null,null,"通过"));
+        assertEquals(6,issues.decide(id,key,new Decision(Step.REOPEN,null,null,"复查")).history().size());
+    }
+
+    @Test void healthDenominatorsAndRetries() {
+        change(Action.SAVE,"order",1,TERM);
+        publish("order",1);
+        var ref = new Ref("order",1);
+        String first = id;
+        id = "d"+UUID.randomUUID();
+        service.create(id,"alice");
+        service.change(id,new Command(0L,Action.GRANT,null,null,null,null,"bob",Set.of(Right.PUBLISH)));
+        change(Action.SAVE,"order",1,TERM);
+        publish("order",1);
+        var scope = List.of(first,id);
+        for (int i=0;i<10;i++) {
+            var q = new Search(scope,"订单",0,10,"q"+i);
+            String request = search.search(q,null).requestId();
+            assertEquals(request,search.search(q,null).requestId());
+            if (i<6) {
+                var answer = new Answer(i<3 ? Set.of(ref) : Set.of(), Rating.POSITIVE);
+                search.answer(first,request,null,answer);
+                search.answer(first,request,null,answer);
+            }
+        }
+        assertNull(search.health(List.of(id),ref).citationRate());
+        var health = search.health(scope,null);
+        assertThrows(ApiException.class, () -> search.health(scope,ref));
+        assertEquals(10,health.searches());
+        assertEquals(6,health.returned());
+        assertEquals(3,health.cited());
+        assertEquals(0.6,health.returnRate());
+        assertEquals(0.5,health.citationRate());
+        assertEquals(6,health.ratings().get(Rating.POSITIVE));
+    }
+
+
     @Test void restrictedSourceOperations() {
         var readers = Set.of("bob");
         knowledge.sync(id,"ops",new Sync(0,null,"private",readers));
