@@ -162,7 +162,7 @@ class LineageApiTests {
     @Order(5)
     void unknownEngineAndStatementTypeAreRejected() throws Exception {
         json(400, "POST", M + "/runs",
-                "{\"runs\":[{\"runId\":\"bad-1\",\"engine\":\"FLINK\",\"engineVersion\":\"1.19\","
+                "{\"runs\":[{\"runId\":\"bad-1\",\"engine\":\"UNSUPPORTED\",\"engineVersion\":\"1.19\","
                         + "\"statementType\":\"INSERT\",\"targets\":[{\"table\":\"paimon.dw.t9\"}]}]}");
         json(400, "POST", M + "/runs",
                 "{\"runs\":[{\"runId\":\"bad-2\",\"engine\":\"SPARK\",\"engineVersion\":\"3.5\","
@@ -386,6 +386,16 @@ class LineageApiTests {
                 + "\"sqlText\":\"INSERT INTO " + target + " SELECT * FROM " + source + "\","
                 + "\"targets\":[{\"table\":\"" + target + "\",\"columns\":[" + cols + "]}],"
                 + "\"sources\":[{\"table\":\"" + source + "\",\"kind\":\"TABLE\"}]}]}";
+    }
+
+    @Test
+    void flinkReplayChecksSourceAndColumnsEvenWithSameSqlHash() throws Exception {
+        String body = run("flink-check", "paimon.dw.out_f", "paimon.dw.in_f", 2)
+                .replace("SPARK", "FLINK").replace("3.5.1", "1.20.5");
+        ingest(body);
+        assertEquals(1, ingest(body).path("deduplicated").asInt());
+        json(409, "POST", M + "/runs", body.replace("in_f", "other_f"));
+        json(409, "POST", M + "/runs", body.replace("name", "other_name"));
     }
 
     private JsonNode ingest(String body) throws Exception {

@@ -106,7 +106,7 @@ public class LineageService {
     private static final int MAX_REF_LENGTH = 1024;
     private static final int MAX_COLUMN_LENGTH = 255;
 
-    private static final Set<String> ENGINES = Set.of("SPARK");
+    private static final Set<String> ENGINES = Set.of("SPARK", "FLINK");
     private static final Set<String> STATEMENT_TYPES = Set.of("INSERT", "MERGE", "CTAS");
     private static final Set<String> WRITE_MODES = Set.of("APPEND", "OVERWRITE", "UPSERT", "CREATE");
     private static final Set<String> RUN_MODES = Set.of("BATCH", "STREAMING");
@@ -201,8 +201,22 @@ public class LineageService {
                 && Objects.equals(existing.getWriteMode(), report.writeMode() == null
                         ? defaultWriteMode(report.statementType()) : report.writeMode())
                 && Objects.equals(existing.getMode(), report.mode() == null ? "BATCH" : report.mode())
-                && Objects.equals(existing.getAttributes(),
-                        report.attributes() == null ? Map.of() : Map.copyOf(report.attributes()));
+                && Objects.equals(existing.getAttributes(), storedAttributes(report));
+    }
+
+    // Flink 的同一提交可跨尝试重放。不要信任调用者提供的 SQL 摘要来判断列映射相同。
+    private static final String FLINK_DIGEST = "_flinkContent";
+
+    private Map<String, Object> storedAttributes(RunReport report) {
+        Map<String, Object> attrs = report.attributes() == null ? Map.of() : Map.copyOf(report.attributes());
+        if (!"FLINK".equals(report.engine())) {
+            return attrs;
+        }
+        var result = new LinkedHashMap<>(attrs);
+        result.put(FLINK_DIGEST, Digests.sha256Hex(Json.write(new Object[] {
+                AuditPrincipal.of(RequestContext.principal()), report.sources(), report.targets(), report.sqlText()
+        })));
+        return result;
     }
 
     private void validate(RunReport report) {
@@ -338,7 +352,7 @@ public class LineageService {
         run.setStartedAt(startedAt);
         run.setFinishedAt(finishedAt);
         run.setTargetRefs(targetRefs(report));
-        run.setAttributes(report.attributes() == null ? Map.of() : Map.copyOf(report.attributes()));
+        run.setAttributes(storedAttributes(report));
 
         int truncatedColumns = 0;
         int limit = properties.getLineage().getMaxColumnsPerTarget();
@@ -1274,6 +1288,11 @@ public class LineageService {
     // 临时视图没有可重新验权的目录身份。普通用户仅可见经逐项校验的持久视图与底表名。
     private Map<String, Object> visibleAttributes(LineageRunEntity run, Visibility visibility) {
         if (visibility.unrestricted) {
+            if ("FLINK".equals(run.getEngine())) {
+                var attributes = new LinkedHashMap<>(run.getAttributes());
+                attributes.remove(FLINK_DIGEST);
+                return attributes;
+            }
             return run.getAttributes();
         }
         if (run.getAttributes() == null || !(run.getAttributes().get("lineage.views") instanceof List<?> views)) {
