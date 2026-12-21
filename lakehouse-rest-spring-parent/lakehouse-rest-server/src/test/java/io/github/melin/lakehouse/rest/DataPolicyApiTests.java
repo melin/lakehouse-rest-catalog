@@ -847,7 +847,7 @@ class DataPolicyApiTests {
         createPaimonTable(DB, name);
         String id = table(DB, name).getId();
         String principal = io.github.melin.lakehouse.rest.config.RequestContext.principal();
-        attributes.setRules(List.of(new Rule(id, Mode.SHADOW, "region", "CN", "dt", List.of("name"))));
+        attributes.setRules(List.of(new Rule(id, Mode.SHADOW, "region", "CN", "dt", List.of("name"), java.util.Map.of("dt", 2, "name", 1))));
         try {
             assertNull(policyService.previewPolicyOf(PREFIX, DB, name));
             assertThrows(ApiException.class, () -> policyService.explain(PREFIX, DB, name, principal));
@@ -862,7 +862,7 @@ class DataPolicyApiTests {
                      "masks":[{"column":"name","mask":{"fn":"show_first_n","args":[1]}}]}
                     """);
             attributes.setSubjects(Map.of(principal, Map.of("region", "CN")));
-            var rule = new Rule(id, Mode.ENFORCE, "region", "CN", "dt", List.of("name"));
+            var rule = new Rule(id, Mode.ENFORCE, "region", "CN", "dt", List.of("name"), java.util.Map.of("dt", 2, "name", 1));
             attributes.setRules(List.of(rule));
             var resolved = policyService.resolve(PREFIX, List.of(DB + "." + name)).policies().get(0);
             assertEquals("and", resolved.rowFilter().get("op"));

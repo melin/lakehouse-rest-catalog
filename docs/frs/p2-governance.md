@@ -64,6 +64,7 @@ lakehouse:
           required-value: CN
           row-column: region
           hidden: [email]
+          field-ids: {region: 1, email: 2}  # 按当前表真实字段 ID 配置
 ```
 
 显式服务管理员通过 `GET /api/management/v1/policies/attributes/explain` 传入 catalog、database、table、principal，查看加入影子规则后的属性判定、命中数和限制。此接口不授予表权限。验证后按表切换 ENFORCE 并统一重启服务副本。属性由部署方维护，客户端不能自行声明。示例要求主体 region 等于 CN，只读 region 为 CN 的行并隐藏 email。多条规则同时生效，属性缺失或冲突拒绝，原有豁免不抵消属性限制。

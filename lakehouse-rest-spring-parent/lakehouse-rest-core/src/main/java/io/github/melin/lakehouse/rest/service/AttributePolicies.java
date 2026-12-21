@@ -12,9 +12,10 @@ import org.springframework.stereotype.Component;
 public class AttributePolicies {
     public enum Mode { SHADOW, ENFORCE }
     public record Rule(String tableId, Mode mode, String attribute, String requiredValue,
-                       String rowColumn, List<String> hidden) {
+                       String rowColumn, List<String> hidden, Map<String, Integer> fieldIds) {
         public Rule {
             Objects.requireNonNull(mode);
+            fieldIds = fieldIds == null ? Map.of() : Map.copyOf(fieldIds);
             hidden = hidden == null ? List.of() : List.copyOf(hidden);
             if (List.of(tableId, attribute, requiredValue).stream().anyMatch(String::isBlank)) {
                 throw new IllegalArgumentException("Missing asset or attribute");
@@ -48,7 +49,8 @@ public class AttributePolicies {
         return b == null ? a : Map.of("op", "and", "left", a, "right", b);
     }
 
-    Decision decide(String id, String principal, PolicyExpressions.SchemaView schema, boolean shadow) {
+    Decision decide(String id, String principal, GovernanceSchemaService.Snapshot snapshot, boolean shadow) {
+        var schema = snapshot.view();
         var attrs = subjects.getOrDefault(principal, Map.of());
         Map<String, Object> row = null;
         var hidden = new LinkedHashSet<String>();
@@ -56,6 +58,15 @@ public class AttributePolicies {
         for (Rule rule : rules) {
             if (!rule.tableId().equals(id) || (!shadow && rule.mode() == Mode.SHADOW)) continue;
             String value = attrs.get(rule.attribute());
+            var refs = new LinkedHashSet<>(rule.hidden());
+            if (rule.rowColumn() != null) refs.add(rule.rowColumn());
+            for (String name : refs) {
+                var field = snapshot.columns().get(name);
+                // 仅按名称执行会在同名重建时误授权。缺配置时保留取票保护，并拒绝访问。
+                if (field == null || field.id() == null || !field.id().equals(rule.fieldIds().get(name))) {
+                    return new Decision(true, matches, null, List.of());
+                }
+            }
             if (!rule.requiredValue().equals(value) || !schema.columns().containsAll(rule.hidden())
                     || (rule.rowColumn() != null
                     && !PolicyExpressions.STRING.equals(schema.types().get(rule.rowColumn())))) {

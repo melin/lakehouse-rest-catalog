@@ -114,12 +114,12 @@ public class DataPolicyService {
             throw ApiException.forbidden("Attribute policy explanation requires a service administrator");
         }
         var table = requireTableExists(catalog, db, name);
-        return attributes.decide(table.getId(), principal, schemas.resolve(table), true);
+        return attributes.decide(table.getId(), principal, schemas.snapshot(table), true);
     }
 
     private AttributePolicies.Decision decision(String catalog, String db, String name, String principal) {
         var table = requireTableExists(catalog, db, name);
-        var decision = attributes.decide(table.getId(), principal, schemas.resolve(table), false);
+        var decision = attributes.decide(table.getId(), principal, schemas.snapshot(table), false);
         decision.check();
         return decision;
     }
@@ -212,7 +212,8 @@ public class DataPolicyService {
             throw ApiException.badRequest("request body must not be empty");
         }
         TableEntity table = requireTableExists(catalogName, databaseName, tableName);
-        PolicyExpressions.SchemaView schema = schemas.resolve(table);
+        var snapshot = schemas.snapshot(table);
+        PolicyExpressions.SchemaView schema = snapshot.view();
 
         // ---- 先解析校验，全部通过才碰存储
         PolicyExpressions.ValidatedRowFilter rowFilter = request.rowFilter() == null
@@ -249,6 +250,12 @@ public class DataPolicyService {
         if (request.enabled() != null) {
             policy.setEnabled(request.enabled());
         }
+        var refs = new LinkedHashSet<>(hidden);
+        masks.forEach(mask -> {
+            refs.add(mask.column());
+            GovernanceSchemaService.Snapshot.collect(mask.parsed().ast(), refs);
+        });
+        policy.setFieldBinding(snapshot.bind(refs, rowFilter == null ? null : rowFilter.ast()));
         policy.setRowFilterJson(rowFilter == null ? null : Json.write(rowFilter.ast()));
         policy.setRowFilterSql(rowFilter == null ? null : rowFilter.sql());
         policy.setHiddenJson(hidden.isEmpty() ? null : Json.write(hidden));
@@ -379,6 +386,7 @@ public class DataPolicyService {
                 continue;
             }
             requireTableSelect(catalogName, name);
+            verifyBinding(policy);
             if (exemptOf(policy).contains(principal)) {
                 // 豁免是「这张表对这个人不设防」——对**表**的判定，不是对某条规则的判定，
                 // 因此**连标签绑定一起豁免**。刻意写明：这里看起来像漏了展开，其实是不展开。
@@ -445,12 +453,18 @@ public class DataPolicyService {
      * 只要列被打了标、catalog 配了绑定，预览照样要按 mask 求值——否则「打标即脱敏」
      * 只在配过策略的表上成立，而这两件事本来是独立的。
      */
-    @Transactional(readOnly = true)
+    // 业务语义工作台按资产隔离不可用的策略，读失败不能把外层只读事务标记为回滚。
+    @Transactional(readOnly = true, noRollbackFor = ApiException.class)
     public PreviewPolicy previewPolicyOf(String catalogName, String databaseName,
                                          String tableName) {
         var base = basePreview(catalogName, databaseName, tableName);
         return protectedByAttributes(catalogName, databaseName, tableName)
                 ? restrict(catalogName, databaseName, tableName, RequestContext.principal(), base) : base;
+    }
+
+    private void verifyBinding(DataPolicyEntity policy) {
+        var table = requireTableExists(policy.getCatalogName(), policy.getDatabaseName(), policy.getTableName());
+        schemas.snapshot(table).verify(policy.getFieldBinding());
     }
 
     private PreviewPolicy basePreview(String catalogName, String databaseName, String tableName) {
@@ -459,6 +473,7 @@ public class DataPolicyService {
             // 停用的只是那条策略，标签绑定仍然生效（与 resolve 的 DISABLED 分支同一口径）
             return previewPolicyOfTags(catalogName, databaseName, tableName);
         }
+        verifyBinding(policy);
         return previewPolicyOfEntity(policy, RequestContext.auditPrincipal());
     }
 
@@ -493,6 +508,7 @@ public class DataPolicyService {
                             policy == null ? null : policy.getRowFilterSql(), null)
                     : new PrincipalPolicy("FOUND", null, null, tags);
         }
+        verifyBinding(policy);
         if (exemptOf(policy).contains(principal)) {
             // 豁免连标签绑定一起豁免（与 resolve 同一口径，理由见那里的注释）
             return new PrincipalPolicy("EXEMPT", policy.getEntityVersion(),

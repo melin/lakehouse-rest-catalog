@@ -9,6 +9,11 @@ import io.github.melin.lakehouse.rest.support.Json;
 import io.github.melin.lakehouse.rest.support.PolicyExpressions.SchemaView;
 import io.github.melin.lakehouse.rest.support.SchemaColumns;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.Collection;
+import io.github.melin.lakehouse.rest.domain.repo.DatabaseRepository;
+import io.github.melin.lakehouse.rest.domain.repo.TableRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -18,6 +23,74 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class GovernanceSchemaService {
     private final CatalogRepository catalogs;
+    private final DatabaseRepository databases;
+    private final TableRepository tables;
+
+    public TableEntity table(String catalog, String database, String table) {
+        return find(catalog, database, table).orElseThrow(() -> ApiException.tableNotExist(table));
+    }
+
+    java.util.Optional<TableEntity> find(String catalog, String database, String table) {
+        return catalogs.findByPrefix(catalog)
+                .flatMap(c -> databases.findByCatalogIdAndName(c.getId(), database)
+                        .flatMap(d -> tables.findByCatalogIdAndDatabaseIdAndName(c.getId(), d.getId(), table)));
+    }
+
+    public Snapshot snapshot(TableEntity table) {
+        var columns = identifiedColumns(table);
+        var view = SchemaView.fromColumns(columns);
+        Map<String, SchemaView.Column> indexed = new LinkedHashMap<>();
+        for (var column : columns) indexed.put(column.name(), column);
+        return new Snapshot(table.getId(), view, Map.copyOf(indexed));
+    }
+
+    private record Binding(String tableId, Map<String, String> fields) {}
+
+    /** 只固定引用列，追加列、调整顺序、表改名均不改变绑定。字段改名需要重新审核表达式。 */
+    public record Snapshot(String tableId, SchemaView view, Map<String, SchemaView.Column> columns) {
+        public String bind(Collection<String> names, Object expression) {
+            var refs = new java.util.LinkedHashSet<>(names);
+            collect(expression, refs);
+            Map<String, String> fields = new LinkedHashMap<>();
+            for (String name : refs) {
+                var column = columns.get(name);
+                if (column == null || column.id() == null) throw stale();
+                fields.put(name, Json.write(column));
+            }
+            return Json.write(new Binding(tableId, fields));
+        }
+
+        static void collect(Object value, Collection<String> refs) {
+            if (value instanceof Map<?, ?> node) {
+                for (var key : List.of("col", "otherColumn", "keyColumn")) {
+                    if (node.get(key) instanceof String name) refs.add(name);
+                }
+                node.forEach((key, child) -> {
+                    if (!"dictionary".equals(key) && !"lit".equals(key)) collect(child, refs);
+                });
+            } else if (value instanceof List<?> items) {
+                items.forEach(item -> collect(item, refs));
+            }
+        }
+
+        public void verify(String raw) {
+            if (!matches(raw)) throw stale();
+        }
+
+        public boolean matches(String raw) {
+            if (raw == null) return false;
+            var binding = Json.read(raw, Binding.class);
+            if (!tableId.equals(binding.tableId())) return false;
+            return binding.fields().entrySet().stream().allMatch(entry -> {
+                var column = columns.get(entry.getKey());
+                return column != null && Json.write(column).equals(entry.getValue());
+            });
+        }
+
+        private static ApiException stale() {
+            return ApiException.conflict("Governance field identity changed or unavailable; review and republish");
+        }
+    }
     // 协议面可能反向调用策略服务判定取票权限，读取外部元数据时才获取适配器。
     private final ObjectProvider<Reader> readers;
 

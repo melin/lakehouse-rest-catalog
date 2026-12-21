@@ -73,12 +73,16 @@ class MultiFormatGovernanceTests {
     private void verifyPublication(String catalog) throws Exception {
         var idOfTable = tableId(catalog);
         BusinessSemanticTests.bind(semantics, catalog, catalogs.findByPrefix(catalog).orElseThrow().getId(), idOfTable, 1);
-        var restriction = new Rule(idOfTable, Mode.ENFORCE, "team", "ops", "email", List.of("email"));
+        var restriction = new Rule(idOfTable, Mode.ENFORCE, "team", "ops", "email", List.of("email"), java.util.Map.of("email", 2));
         var principal = io.github.melin.lakehouse.rest.config.RequestContext.principal();
         attributes.setRules(List.of(restriction));
         try {
             assertThrows(ApiException.class, () -> service.resolve(catalog, List.of("src.orders")));
             attributes.setSubjects(java.util.Map.of(principal, java.util.Map.of("team", "ops")));
+            attributes.setRules(List.of(new Rule(idOfTable, Mode.ENFORCE, "team", "ops", "email",
+                    List.of("email"), java.util.Map.of("email", 99))));
+            assertThrows(ApiException.class, () -> service.resolve(catalog, List.of("src.orders")));
+            attributes.setRules(List.of(restriction));
             var preview = service.previewPolicyOf(catalog, "src", "orders");
             var engine = service.resolve(catalog, List.of("src.orders")).policies().get(0);
             assertEquals(List.of("email"), preview.hiddenColumns());
@@ -86,7 +90,7 @@ class MultiFormatGovernanceTests {
             assertEquals(preview.rowFilter(), engine.rowFilter());
             assertThrows(ApiException.class, () -> service.requireRawCredentialsAllowed(catalog, "src", "orders"));
             assertTrue(service.blocksUnscopedCredentials(catalog));
-            attributes.setRules(List.of(restriction, new Rule(idOfTable, Mode.ENFORCE, "team", "hr", null, List.of())));
+            attributes.setRules(List.of(restriction, new Rule(idOfTable, Mode.ENFORCE, "team", "hr", null, List.of(), java.util.Map.of())));
             assertThrows(ApiException.class, () -> service.previewPolicyOf(catalog, "src", "orders"));
         } finally {
             attributes.setRules(List.of());
@@ -133,6 +137,32 @@ class MultiFormatGovernanceTests {
                  "tagKey":"owner.team","tagValue":"finance"}
                 """.formatted(catalog));
     }
+
+    @Test
+    void fieldBindingChecksAllReferencesAndRejectsLegacyAndTypeDrift() {
+        var table = new io.github.melin.lakehouse.rest.domain.entity.TableEntity();
+        table.setId("asset");
+        var columns = """
+                {"fields":[{"id":1,"name":"a","type":"int"},{"id":2,"name":"b","type":"long"},
+                {"id":3,"name":"k","type":"string"}]}
+                """;
+        table.setSchemaDoc(columns);
+        var first = schemas.snapshot(table);
+        var key = first.bind(List.of("a"), java.util.Map.of("otherColumn","b","keyColumn","k"));
+        var row = first.bind(List.of(), java.util.Map.of("left", java.util.Map.of("col", "b")));
+        assertFalse(first.matches(null));
+        assertTrue(first.matches(key));
+        table.setSchemaDoc(columns.replace("long", "int"));
+        assertFalse(schemas.snapshot(table).matches(key));
+        assertFalse(schemas.snapshot(table).matches(row));
+        table.setSchemaDoc(columns.replace("\"id\":3", "\"id\":7"));
+        assertFalse(schemas.snapshot(table).matches(key));
+        assertTrue(schemas.snapshot(table).matches(row));
+        table.setId("replacement");
+        assertFalse(schemas.snapshot(table).matches(row));
+    }
+
+    @Autowired io.github.melin.lakehouse.rest.service.GovernanceSchemaService schemas;
 
     private void verifyMoved(String catalog) throws Exception {
         BusinessSemanticTests.verify(semantics, catalog, "dst.moved");
@@ -219,6 +249,21 @@ class MultiFormatGovernanceTests {
         Files.write(versions.resolve("3.manifest"), LanceManifestFixture.manifest(3, null, List.of(id), 0, 0));
         call(400, put(policy), MASK.replace("{\"masks\"", "{\"baseVersion\":1,\"masks\""));
         assertEquals(1, call(200, get(policy), null).get("masks").size());
+        assertThrows(ApiException.class, () -> service.previewPolicyOf(catalog, "src", "orders"));
+        BusinessSemanticTests.actor("alice");
+        try {
+            assertTrue(semantics.board(catalog, true, 0, null, null).items().isEmpty());
+        } finally {
+            io.github.melin.lakehouse.rest.config.RequestContext.clear();
+        }
+        Files.write(versions.resolve("4.manifest"), LanceManifestFixture.manifest(4, null,
+                List.of(id, LanceManifestFixture.leaf("email", 3, 0, "string")), 0, 0));
+        assertThrows(ApiException.class, () -> service.resolve(catalog, List.of("src.orders")));
+        call(200, put(policy), MASK.replace("{\"masks\"", "{\"baseVersion\":1,\"masks\""));
+        // 恢复原字段身份后再核验表改名，不能靠同名替代旧字段。
+        Files.write(versions.resolve("5.manifest"), LanceManifestFixture.manifest(5, null,
+                List.of(id, LanceManifestFixture.leaf("email", 2, 0, "string")), 0, 0));
+        call(200, put(policy), MASK.replace("{\"masks\"", "{\"baseVersion\":2,\"masks\""));
         String original = tableId(catalog);
         String rename = "{\"new_name\":\"dst$moved\"}";
         call(403, post(table + "/rename?vend_credentials=true"), rename);

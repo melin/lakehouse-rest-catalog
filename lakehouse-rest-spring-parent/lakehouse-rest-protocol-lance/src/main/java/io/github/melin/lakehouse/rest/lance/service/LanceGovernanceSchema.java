@@ -43,7 +43,7 @@ public class LanceGovernanceSchema implements GovernanceSchemaService.Reader, Qu
                 throw ApiException.conflict("Lance manifest version does not match its location");
             }
             return LanceJsonArrow.roots(manifest).stream()
-                    .map(field -> new Column(field.name(), type(field), !field.nullable(), field.id()))
+                    .map(field -> new Column(field.name(), type(field), !field.nullable(), field.id(), field.logicalType()))
                     .toList();
         } catch (LanceManifest.Unreadable invalid) {
             throw ApiException.badRequest("Cannot read Lance schema from the latest manifest");
