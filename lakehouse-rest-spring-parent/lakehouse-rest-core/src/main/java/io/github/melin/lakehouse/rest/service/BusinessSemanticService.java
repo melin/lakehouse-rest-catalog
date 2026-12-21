@@ -218,7 +218,9 @@ public class BusinessSemanticService {
         if (t == null || !t.getCatalogId().equals(b.catalogId())) return null;
         var c = catalogs.findById(b.catalogId()).orElseThrow().getPrefix();
         var db = databases.findById(t.getDatabaseId()).orElseThrow().getName();
-        authorization.require(c, ResourceType.TABLE, List.of(db.split("\\.")), t.getName(), Access.SELECT, "read binding");
+        // 列表会跳过不可见绑定。跨事务代理抛出的拒绝会把整个只读查询标记为回滚。
+        if (!authorization.allows(c, ResourceType.TABLE, List.of(db.split("\\.")), t.getName(), Access.SELECT))
+            throw ApiException.forbidden("Restricted binding");
         var policy = policies.previewPolicyOf(c, db, t.getName());
         String name = c + "." + db + "." + t.getName();
         if (b.fieldId() == null && d.timeField() == null) return new Source(name, null, "TABLE");

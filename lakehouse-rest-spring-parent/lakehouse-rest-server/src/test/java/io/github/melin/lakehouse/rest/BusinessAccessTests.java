@@ -97,7 +97,7 @@ class BusinessAccessTests {
                 new DataPolicyService.PreviewPolicy("test",1,null,Map.of(),List.of("amount"),List.of()));
         assertFalse(Json.write(search()).contains("敏感别名"));
         when(policies.previewPolicyOf("sales","src","orders")).thenReturn(null);
-        doThrow(ApiException.forbidden("revoked")).when(auth).require(any(),any(),any(),any(),any(),any());
+        when(auth.allows(any(),any(),any(),any(),any())).thenReturn(false);
         assertTrue(search().items().isEmpty());
     }
 
