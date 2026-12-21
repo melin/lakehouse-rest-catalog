@@ -500,6 +500,15 @@ class OptimizationApiTests {
         assertEquals("SUCCESS", reported.get("status").asString());
         assertEquals("6", reported.get("metrics").get("files-before").asString());
         assertNotNull(reported.get("reportedAt"));
+        String itemUrl = M + "/jobs/" + jobId + "/items/" + itemId;
+        json(204, "POST", itemUrl, """
+                {"status":"SUCCESS","metrics":{"files-after":"1","files-before":"6",
+                 "size-before":"3.4 KB","size-after":"847 B"}}
+                """, token);
+        assertEquals(reported, job(jobId).get("items").get(0));
+        json(400, "POST", itemUrl, """
+                {"status":"SUCCESS","metrics":{"files-after":"2"}}
+                """, token);
         // 已终结的明细不接受改写（重跑会产生新批次）
         json(400, "POST", M + "/jobs/" + jobId + "/items/" + itemId,
                 "{\"status\":\"FAILED\"}", token);

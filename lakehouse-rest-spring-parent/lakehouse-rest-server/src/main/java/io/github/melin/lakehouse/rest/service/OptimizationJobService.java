@@ -397,13 +397,8 @@ public class OptimizationJobService {
     /**
      * 明细上报。
      *
-     * <p>幂等：同一张表重复上报以最后一次为准（任务重试、上报重发都会出现这种情况）。
-     * 但已经终结的明细不接受改写——重跑一张表会产生**新批次**，历史批次的结果是事实记录，
-     * 不该被后来的执行覆盖。
-     *
-     * <p>判定从「读状态再写」改成条件更新：「已经终结就不接受」这条规则如果只在 Java 里
-     * 判一次，两个并发上报都能通过。改成 {@code status not in (终态)} 之后只有一个能改到
-     * 1 行，另一个按「已终结」返回 400，语义不变而竞态收口。
+     * 条件更新只允许首次回报结算。响应丢失后可重放相同结果，不能覆盖原始指标或时间。
+     * 取消和超时生成的终态没有执行器回报时间，不能当成已接收的回执。
      */
     @Transactional
     public void report(String jobId, String itemId, ItemReportRequest request) {
@@ -417,7 +412,13 @@ public class OptimizationJobService {
         int rows = itemRepository.report(itemId, status.name(), truncate(request.errorMessage(), ERROR_LIMIT),
                 ITEM_SETTLED, now);
         if (rows != 1) {
-            throw ApiException.badRequest("item already finished as " + requireItem(jobId, itemId).getStatus());
+            var previous = requireItem(jobId, itemId);
+            if (previous.getReportedAt() != null && status.name().equals(previous.getStatus())
+                    && java.util.Objects.equals(previous.getErrorMessage(), truncate(request.errorMessage(), ERROR_LIMIT))
+                    && java.util.Objects.equals(previous.getMetrics(), request.metrics() == null ? Map.of() : request.metrics())) {
+                return;
+            }
+            throw ApiException.badRequest("item already finished as " + previous.getStatus());
         }
         OptimizationJobItemEntity item = requireItem(jobId, itemId);
         // metrics 是 JSON 列（带属性转换器），留给实体 save 写：批量 JPQL 里带转换器
