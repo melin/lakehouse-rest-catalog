@@ -60,7 +60,7 @@ OPENSPEC_TELEMETRY=0 openspec validate --specs --strict --no-interactive
 
 ## 真实数据库并发复验
 
-[双库性能、验收与配置](asset-search-load.md)覆盖 10,100 张表、按授权缩小加载范围、事务前排队与 48 并发。搜索繁忙时可能返回 HTTP 503，客户端应退避重试。
+[双库性能、验收与配置](asset-search-load.md)覆盖 10,100 张表、按授权缩小加载范围、事务前排队与 48 并发。搜索繁忙时可能返回 HTTP 503，客户端应退避重试。[双实例持续压测](asset-search-soak.md)记录每实例连接预算、权限切换和清单读取。
 
 ## 第五批大目录性能对比
 
