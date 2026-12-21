@@ -24,9 +24,10 @@
  *    两个按钮分开是有意的：验证会触发真实的 STS 调用与 dry-run 建 Job，
  *    不该在每次保存时都发生。
  */
-import { computed, reactive, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 
 import FieldLabel from '@/components/FieldLabel.vue'
+import SparkConfEditor from '@/components/SparkConfEditor.vue'
 import SectionTitle from '@/components/SectionTitle.vue'
 import TipNote from '@/components/TipNote.vue'
 import TimeText from '@/components/TimeText.vue'
@@ -153,8 +154,11 @@ const storedKubeconfigState = computed(() => state.entity?.kubeconfig?.state || 
  * 两段 Spark 参数里会被**服务端丢弃**的键。只是提示，不是拦截——
  * 真正把关的是服务端（丢弃 + 记审计），前端这里禁止提交只会让人以为「服务端也认这一套」。
  */
-const rejectedOptimizationKeys = computed(() => sparkConfRejectedKeys(state.form.optimizationSparkConf))
-const rejectedScanKeys = computed(() => sparkConfRejectedKeys(state.form.scanSparkConf))
+const sparkTab = ref('optimization')
+const sparkTabs = computed(() => [
+  { name: 'optimization', label: '表优化', field: 'optimizationSparkConf' },
+  { name: 'scan', label: '敏感识别', field: 'scanSparkConf' },
+].map(tab => ({ ...tab, rejected: sparkConfRejectedKeys(state.form[tab.field]) })))
 
 /**
  * 底部那句「保存后会怎样」——把状态机的结论提前说出来，免得保存完才发现变成了「待验证」。
@@ -213,6 +217,7 @@ watch(() => [props.modelValue, props.catalogName], ([open, name]) => {
   if (!open || !name) {
     return
   }
+  sparkTab.value = 'optimization'
   load()
 })
 
@@ -1172,67 +1177,33 @@ const probeConsequence = computed(() => {
             </TipNote>
           </template>
         </SectionTitle>
-        <el-form label-position="top" size="small" class="pc-form exec-grid2">
-          <el-form-item>
+        <el-tabs v-model="sparkTab" class="spark-tabs">
+          <el-tab-pane v-for="tab in sparkTabs" :key="tab.name" :name="tab.name">
             <template #label>
-              <FieldLabel
-                label="表优化的 Spark 参数"
-                tip="逐行 k=v；# 开头是注释，保存时会被去掉。留空 = 用镜像级默认。"
-              />
+              {{ tab.label }}
+              <span v-if="tab.rejected.length" class="spark-warning">（{{ tab.rejected.length }} 项将丢弃）</span>
             </template>
-            <el-input
-              v-model="state.form.optimizationSparkConf"
-              type="textarea"
-              :rows="5"
-              class="pc-mono"
-              :placeholder="sparkConfPlaceholder('optimization')"
+            <SparkConfEditor
+              v-model="state.form[tab.field]"
+              :label="tab.label + '的 Spark 参数'"
+              :placeholder="sparkConfPlaceholder(tab.name)"
             />
-            <div v-if="rejectedOptimizationKeys.length" class="pc-field-note pc-field-note-warn">
-              这些键不在白名单里，保存时会被<b>丢弃并记审计</b>：
-              <span class="pc-mono">{{ rejectedOptimizationKeys.join('、') }}</span>
+            <div v-if="tab.rejected.length" class="pc-field-note pc-field-note-warn">
+              以下参数不在白名单内，保存时将丢弃并记录审计日志：
+              <span class="pc-mono">{{ tab.rejected.join('、') }}</span>
             </div>
-          </el-form-item>
-          <el-form-item>
-            <template #label>
-              <FieldLabel
-                label="敏感识别的 Spark 参数"
-                tip="同一套白名单。这组多一行 spark.sql.files.maxPartitionBytes（按列分区读样本时定并行粒度）。"
-              />
-            </template>
-            <el-input
-              v-model="state.form.scanSparkConf"
-              type="textarea"
-              :rows="5"
-              class="pc-mono"
-              :placeholder="sparkConfPlaceholder('scan')"
-            />
-            <div v-if="rejectedScanKeys.length" class="pc-field-note pc-field-note-warn">
-              这些键不在白名单里，保存时会被<b>丢弃并记审计</b>：
-              <span class="pc-mono">{{ rejectedScanKeys.join('、') }}</span>
-            </div>
-          </el-form-item>
-          <el-form-item class="span2">
-            <div class="exec-note-block exec-note-warn">
-              <b>这一栏不承载安全语义。</b>只允许调内存 / 并行度 / 分区这类键（前缀
-              <span class="pc-mono">spark.driver.*</span> / <span class="pc-mono">spark.executor.*</span> /
-              <span class="pc-mono">spark.sql.shuffle.*</span> / <span class="pc-mono">spark.sql.files.*</span> /
-              <span class="pc-mono">spark.memory.*</span> / 精确键 <span class="pc-mono">spark.default.parallelism</span>）。
-              <b>白名单外一律丢弃并记审计</b>——尤其是
-              <span class="pc-mono">spark.sql.catalog.*.token</span> /
-              <span class="pc-mono">.storage.*</span> / <span class="pc-mono">.rest.auth.type</span>
-              这类<b>连接与认证键</b>：那些由服务端按本次任务自己构造。用黑名单挡不住
-              （<span class="pc-mono">spark.sql.catalog.*</span> 是通配前缀，写不全）。
-            </div>
-          </el-form-item>
-          <el-form-item class="span2">
-            <div class="pc-field-note">
-              <span class="pc-mono">spark.sql.session.timeZone=UTC</span> 是任务代码里钉死的，<b>不在这里配</b>——
-              Iceberg 的 <span class="pc-mono">older_than</span> 按它折算时刻。填同名键会被丢弃并告警，不会静默生效。
-              <span class="pc-mono">spark.executor.*</span> 在容器即 driver（
-              <span class="pc-mono">--master local[*]</span>）的形态下是死配置，默认故意不配。
-            </div>
-          </el-form-item>
-        </el-form>
+          </el-tab-pane>
+        </el-tabs>
+        <div class="exec-note-block exec-note-warn">
+          每行填写一个 <code>key=value</code>，以 <code>#</code> 开头的注释不会保存。留空使用镜像默认值。
+          <br />
+          允许的前缀为 <code>spark.driver.*</code>、<code>spark.executor.*</code>、
+          <code>spark.sql.shuffle.*</code>、<code>spark.sql.files.*</code>、<code>spark.memory.*</code>，
+          另支持 <code>spark.default.parallelism</code>。请勿填写连接信息或凭据。
+        </div>
+        <div class="pc-field-note">
+          时区固定为 UTC。使用 <code>local[*]</code> 时，<code>spark.executor.*</code> 不生效。
+        </div>
 
       </div>
     </template>
@@ -1328,6 +1299,15 @@ const probeConsequence = computed(() => {
 
 .exec-clear-token {
   margin-top: 4px;
+}
+
+.spark-tabs {
+  margin-bottom: 12px;
+}
+
+.spark-warning {
+  color: var(--el-color-warning);
+  font-size: 12px;
 }
 
 /* Spark 参数那一段的「白名单」说明。比 `.pc-field-note` 重、比 `el-alert` 轻：

@@ -24,6 +24,7 @@ import {
   SPARK_CONF_MAX_VALUE,
   sparkConfKeyAllowed,
   sparkConfPlaceholder,
+  sparkConfTokens,
   sparkConfRejectedKeys,
 } from '../../src/utils/executionCluster.js'
 
@@ -147,4 +148,13 @@ test('取值范围两对对称（优化的上限就是扫描的上限）', () =>
 
 test('单行值的上限与服务端同一量级（列是 TEXT，但没必要放开）', () => {
   assert.equal(SPARK_CONF_MAX_VALUE, 1024)
+})
+
+test('高亮保留原文、缩进、空行及值内的等号和井号', () => {
+  for (const line of ['', '  # a=b', 'spark.driver.cores', ' spark.driver.memory = 4g', 'a=<x>=#1']) {
+    assert.equal(sparkConfTokens(line).map(t => t.text).join(''), line)
+  }
+  assert.equal(sparkConfTokens(' # key=value')[0].type, 'comment')
+  assert.deepEqual(sparkConfTokens('spark.driver.cores=2').map(t => t.type), ['key', 'operator', 'value'])
+  assert.equal(sparkConfTokens('spark.sql.catalog.x.token=foo')[0].type, 'invalid')
 })

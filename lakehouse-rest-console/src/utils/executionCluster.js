@@ -299,3 +299,16 @@ export function sparkConfPlaceholder(kind) {
   const lines = SPARK_CONF_IMAGE_DEFAULTS[kind] || []
   return `留空 = 用镜像级默认：\n${lines.join('\n')}`
 }
+
+/** 高亮必须保留原文与空白，避免编辑层的光标和着色层错位。 */
+export function sparkConfTokens(line) {
+  if (line.trimStart().startsWith('#')) return [{ type: 'comment', text: line }]
+  const eq = line.indexOf('=')
+  if (eq < 0) return [{ type: 'key', text: line }]
+  const key = line.slice(0, eq)
+  return [
+    { type: sparkConfKeyAllowed(key.trim()) ? 'key' : 'invalid', text: key },
+    { type: 'operator', text: '=' },
+    { type: 'value', text: line.slice(eq + 1) },
+  ]
+}
