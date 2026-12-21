@@ -143,6 +143,9 @@ class AuthorizationTests {
         try {
             assertThrows(ApiException.class, () -> authorizationService.require(
                     CATALOG, type, namespace, object, access, "test"));
+            if (type == ResourceType.TABLE && object != null && access == Access.SELECT) {
+                assertFalse(authorizationService.tableSelector(CATALOG).test(String.join(".", namespace), object));
+            }
         } finally {
             RequestContext.clear();
         }
@@ -153,6 +156,9 @@ class AuthorizationTests {
         RequestContext.setPrincipal(principal);
         try {
             authorizationService.require(CATALOG, type, namespace, object, access, "test");
+            if (type == ResourceType.TABLE && object != null && access == Access.SELECT) {
+                assertTrue(authorizationService.tableSelector(CATALOG).test(String.join(".", namespace), object));
+            }
         } finally {
             RequestContext.clear();
         }

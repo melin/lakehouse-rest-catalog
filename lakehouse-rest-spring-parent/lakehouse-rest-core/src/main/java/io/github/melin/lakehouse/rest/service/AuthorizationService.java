@@ -246,6 +246,38 @@ public class AuthorizationService {
 
     // ------------------------------------------------------------------ 判定内部
 
+    /** 每次搜索重新读取有效授权。表授权按库和表名索引，列授权不能放大为整表 SELECT。 */
+    public java.util.function.BiPredicate<String, String> tableSelector(String catalog) {
+        String principal = RequestContext.principal();
+        if (!enabled() || isServiceAdmin(principal)) return (db, table) -> true;
+        var tables = new java.util.HashMap<String, Set<String>>();
+        var inherited = new java.util.HashSet<String>();
+        for (var grant : effectiveAssignments(principal, catalog)) {
+            if (!grantsAccess(grant.getAccess(), Access.SELECT)) continue;
+            var scope = ResourceType.parse(grant.getResourceType()).orElse(null);
+            if (scope == ResourceType.CATALOG_ALL) return (db, table) -> true;
+            if (scope == ResourceType.DATABASE_ALL) {
+                String path = grant.getDatabaseName();
+                if (path == null || path.isEmpty()) return (db, table) -> true;
+                inherited.add(path);
+            }
+            if (scope == ResourceType.TABLE && grant.getObjectName() != null) {
+                tables.computeIfAbsent(grant.getDatabaseName(), k -> new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER))
+                        .add(grant.getObjectName());
+            }
+        }
+        return (db, table) -> {
+            String path = db.indexOf('.') < 0 ? db : joinNamespace(List.of(db.split("\\.")));
+            if (tables.getOrDefault(path, Set.of()).contains(table)) return true;
+            while (!inherited.contains(path)) {
+                int boundary = path.lastIndexOf(NAMESPACE_SEPARATOR);
+                if (boundary < 0) return false;
+                path = path.substring(0, boundary);
+            }
+            return true;
+        };
+    }
+
     private boolean satisfies(String principalName, String catalogId, ResourceType resourceType,
                               List<String> namespace, String objectName, Access required) {
         List<String> candidates = principalCandidates(principalName);
