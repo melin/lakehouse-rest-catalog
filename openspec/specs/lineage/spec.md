@@ -122,6 +122,35 @@
 - **WHEN** 普通读者读取含临时视图、不可见底表和可见持久视图的历史运行
 - **THEN** 仅返回可验权的持久视图和底表白名单字段，隐藏未授权资产及任意附加属性。
 
+### Requirement: Flink 血缘采集
+
+系统 SHALL 为通过 FlinkLineage 提交的单条 INSERT SELECT 解析持久表身份，在批作业成功或流式提交已确认后生成可单独重放的血缘报告。覆盖 Flink 1.20.5 和 2.3.0 的 Paimon、Iceberg 表。
+
+#### Scenario: 投影重排与历史快照
+
+- **WHEN** 从同一源表先按别名重排、再按原顺序写入同一目标
+- **THEN** 表边的来源和方向正确，每次按目标位置保存独立直接列映射，后续写入不改动首次快照。
+
+#### Scenario: 复杂投影降级
+
+- **WHEN** 投影含不能确定直接映射的算术表达式
+- **THEN** 保留已解析的表边，记录降级原因，不生成部分直接列映射。
+
+#### Scenario: 流式取消与保存点恢复
+
+- **WHEN** 首次检查点前取消作业，随后正常写入并从已完成保存点恢复，追加新数据并重放前一次提交
+- **THEN** 取消未产生成功运行，恢复后数据无重复、无遗漏，已提交边界各记一次，尝试号变化不影响去重。
+
+#### Scenario: 提交重放与内容冲突
+
+- **WHEN** 同一运行标识重复上报，或保留 SQL 摘要但更改来源或列映射
+- **THEN** 相同内容不重复计数，内容冲突返回 409，保留原快照。
+
+#### Scenario: 上报授权与历史列可见性
+
+- **WHEN** 未授权主体重放或查询他人的运行，或在写入后隐藏来源列
+- **THEN** 重放返回 403，不可见的运行返回 404，历史快照仅展示当前可见的列关系。
+
 ## 依据
 
 - [第三批真实表读写与血缘验收](../../../docs/frs/p1-warehouse-acceptance.md#frs-0113)
@@ -133,3 +162,4 @@
 - [LineageReporterTests.scala](../../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/lineage/LineageReporterTests.scala)
 - [LineageReporter.java](../../../lakehouse-rest-spark/lakehouse-rest-spark-common/src/main/java/io/github/melin/lakehouse/rest/spark/lineage/LineageReporter.java)
 - [P2 第二批复验记录](../../../docs/frs/p2-governance.md)
+- Flink · [执行入口](../../../lakehouse-rest-flink/shared/src/main/java/io/github/melin/lakehouse/rest/flink/FlinkLineage.java)、[关系树提取](../../../lakehouse-rest-flink/shared/src/main/java/io/github/melin/lakehouse/rest/flink/FlinkInsertPlan.java)、[真实表回归](../../../lakehouse-rest-flink/shared/src/test/java/io/github/melin/lakehouse/rest/flink/FlinkLineageTests.java)、[验收记录](../../../docs/frs/p4-flink-lineage.md)

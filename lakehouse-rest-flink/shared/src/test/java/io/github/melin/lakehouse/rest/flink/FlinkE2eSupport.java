@@ -37,6 +37,11 @@ final class FlinkE2eSupport {
             .connectTimeout(Duration.ofSeconds(10))
             .build();
 
+    static {
+        // Hadoop 退出钩子必须在应用加载器上初始化，不能持有已关闭的作业加载器。
+        org.apache.hadoop.util.ShutdownHookManager.get();
+    }
+
     private FlinkE2eSupport() {
     }
 
@@ -144,9 +149,13 @@ final class FlinkE2eSupport {
 
     /** 读服务端原始响应，用来核对「引擎写下的东西服务端真的存成了这样」。 */
     static HttpResponse<String> send(String method, String path, String body) {
+        return sendAs(method, path, body, token());
+    }
+
+    static HttpResponse<String> sendAs(String method, String path, String body, String principalToken) {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(catalogUrl() + path))
                 .timeout(Duration.ofSeconds(30))
-                .header("Authorization", "Bearer " + token())
+                .header("Authorization", "Bearer " + principalToken)
                 .header("Accept", "application/json");
         if (body == null) {
             builder.method(method, HttpRequest.BodyPublishers.noBody());

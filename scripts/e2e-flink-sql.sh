@@ -44,6 +44,7 @@ echo "== 启动服务端（端口 ${PORT}，日志 ${LOG}） =="
   --server.port="$PORT" \
   --lakehouse.rest.auto-create-catalog=true \
   --lakehouse.rest.auth.enabled=true \
+  '--lakehouse.rest.auth.tokens[1]=denied' \
   '--lakehouse.rest.auth.tokens[0]=root' \
   --lakehouse.rest.authorization.enabled=true \
   '--lakehouse.rest.authorization.service-admins[0]=root' \
@@ -97,14 +98,15 @@ for module in "${MODULES[@]}"; do
   #                          值被后写覆盖（主键更新/upsert 语义），并核对服务端存下 primaryKeys
   #   IcebergFlinkSqlTests : 建 Iceberg 表（format-version=2）→ 写三行 → 再写一批 →
   #                          读回行数与合计，并核对服务端存下 metadata-location / format-version
+  #   FlinkLineageTests    : 两种格式的投影、重放、权限隔离和保存点恢复
   marker=$(mktemp "${TMPDIR:-/tmp}/flink-e2e.XXXXXX") || exit 1
   "$MVN" -o -pl "$module" test \
-    -Dtest=PaimonFlinkSqlTests,IcebergFlinkSqlTests \
+    -Dtest=PaimonFlinkSqlTests,IcebergFlinkSqlTests,FlinkLineageTests \
     -Dsurefire.failIfNoSpecifiedTests=false \
     -De2e.management.url="$BASE/api/management/v1" \
     -De2e.management.token=root
   code=$?
-  for suite in PaimonFlinkSqlTests IcebergFlinkSqlTests; do
+  for suite in PaimonFlinkSqlTests IcebergFlinkSqlTests FlinkLineageTests; do
     report="$ROOT/lakehouse-rest-flink/${module#:}/target/surefire-reports/io.github.melin.lakehouse.rest.flink.$suite.txt"
     if [[ ! "$report" -nt "$marker" ]] || ! grep -Eq 'Tests run: [1-9][0-9]*, Failures: 0, Errors: 0, Skipped: 0,' "$report"; then
       echo "没有本轮完整通过的报告 $suite"

@@ -27,16 +27,12 @@
 		**自己的 Flink / Paimon / Iceberg 构件**编译与跑测试。
 
 		两个子模块的职责：
-		  lakehouse-rest-flink-1.20   Flink 1.20.1 + Paimon 2.0.0 + Iceberg 1.11.0
+		  lakehouse-rest-flink-1.20   Flink 1.20.5 + Paimon 2.1.0 + Iceberg 1.11.0
 		  lakehouse-rest-flink-2.3    Flink 2.3.0 + Iceberg 1.12.0（Paimon 见下面的说明）
 
 		shared/ 不是 Maven 模块（没有 pom），它是两个版本模块共用的**源码目录**：
-		  shared/src/main/java   目录选项与 DDL 的唯一一份（纯 Java，不碰 Flink API）
-		  shared/src/test/java   端到端用例（唯一一份，两个版本各跑一遍）
-
-		为什么主源码不碰 Flink API：一旦主源码 `import org.apache.flink.*`，它就必须选一个
-		Flink 版本编译，而 1.20 与 2.3 的字节码互不兼容——共享源码的意义就没了。
-		这里只需要「拼 catalog 选项 / 拼 CREATE CATALOG DDL」，用 Map 与 String 就够。
+		  shared/src/main/java   目录选项、DDL 与按版本编译的血缘采集器
+		  shared/src/test/java   端到端用例（两个版本各跑一遍）
 	-->
 
 	<modules>
@@ -54,7 +50,7 @@
 			本来就是绑定的（连接器只认自己编译时的 Flink 小版本）。只改一半的症状是
 			「编译过、运行期 NoSuchMethodError」或者「Catalog 建不出来但没有任何提示」。
 		-->
-		<flink.version>1.20.1</flink.version>
+		<flink.version>1.20.5</flink.version>
 		<!--
 			Paimon 的 Flink 连接器。构件名带 Flink 主次版本后缀，因此用属性承载完整名字，
 			dependencyManagement 里只引用属性。
@@ -63,7 +59,7 @@
 			它决定「引擎侧把 schema / 提交信息写成什么样」，必须与服务端
 			（spring-parent 的 paimon.version）一致，否则症状是引擎读不回自己刚写的表。
 			2.1.0 的 `paimon-flink-1.20` / `paimon-flink-2.2` 都还在发，且 1.20 版的 POM 里
-			flink.version 仍是 1.20.1，与这里钉的版本对得上，因此两侧都只改版本号即可。
+			flink.version 仍是 1.20.1，这里用 1.20.5 实测补丁版本兼容性。
 		-->
 		<paimon.flink.artifact>paimon-flink-1.20</paimon.flink.artifact>
 		<!--
@@ -89,7 +85,7 @@
 	<dependencyManagement>
 		<dependencies>
 			<!--
-				Flink 自身：**只用于测试**。主源码不依赖 Flink，发布 jar 里也没有 Flink。
+				Table API 由部署环境提供，Planner 与连接器只用于测试。
 
 				为什么测试必须引真实 Flink：`CREATE CATALOG ... WITH ('type'='paimon', ...)`
 				由 Flink 的 CatalogFactory 发现机制 + 连接器自己的 Catalog 实现执行，
@@ -101,7 +97,7 @@
 				<groupId>org.apache.flink</groupId>
 				<artifactId>flink-table-api-java</artifactId>
 				<version>${flink.version}</version>
-				<scope>test</scope>
+				<scope>provided</scope>
 			</dependency>
 			<dependency>
 				<groupId>org.apache.flink</groupId>
@@ -137,7 +133,7 @@
 				<groupId>org.apache.flink</groupId>
 				<artifactId>flink-runtime</artifactId>
 				<version>${flink.version}</version>
-				<scope>test</scope>
+				<scope>provided</scope>
 			</dependency>
 
 			<dependency>

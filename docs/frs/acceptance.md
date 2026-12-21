@@ -1340,6 +1340,18 @@ FRS-0117 通过
 
 FRS-0118 通过
 
+## FRS-0119
+
+[lineage · Flink 血缘采集](../../openspec/specs/lineage/spec.md#requirement-flink-血缘采集) · [真实表矩阵](p4-flink-lineage.md) · [FlinkLineageTests](../../lakehouse-rest-flink/shared/src/test/java/io/github/melin/lakehouse/rest/flink/FlinkLineageTests.java)
+
+- 场景验收 FRS-0119 · 投影重排与历史快照 · 通过 · 两引擎版本各两种格式，按位置核对直接投影、上游表边与第一次运行详情。
+- 场景验收 FRS-0119 · 复杂投影降级 · 通过 · b + 1 仅保留表边及降级标记。
+- 场景验收 FRS-0119 · 流式取消与保存点恢复 · 通过 · 首次取消无记录，恢复追加后两条数据、两个已确认提交边界。
+- 场景验收 FRS-0119 · 提交重放与内容冲突 · 通过 · 重发去重，换列返回 409。另见 [LineageApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/LineageApiTests.java) 的 flinkReplayChecksSourceAndColumnsEvenWithSameSqlHash。
+- 场景验收 FRS-0119 · 上报授权与历史列可见性 · 通过 · 无权限重放 403、查询 404，隐藏 b 后首次快照只返回 a 到 y。
+
+FRS-0119 通过
+
 ## FRS-0120
 
 [preview · 列投影和历史快照](../../openspec/specs/preview/spec.md#requirement-列投影和历史快照) · [第一批复验说明](p2-preview-monitoring.md) · [原始范围](backlog-review-plan.md#frs-0120)
