@@ -2,7 +2,7 @@
 
 [需求台账](../../FRS.md) · [正式规格](../../openspec/specs) · [接入指南](../integration/README.md) · [验收记录](acceptance.md)
 
-按 [39ce955](https://github.com/melin/lakehouse-rest-catalog/commit/39ce9550cd2e78121cbc8622106f9accc399f620) 的实现、测试断言和已有验收记录复核，补入[原生 Lance 本地实表验收](lance-preview.md)及[三格式字段身份复验](schema-governance.md)。未访问云资源。已补入 [Spark 远程扫描验收](spark-remote-scan.md)。183 项中 171 项已完成，7 项待验收，1 项待规划，4 项已取消。正式场景通过 315/322。下表按用户操作拆分，编号链接直达验收记录或规划决策。
+按 [39ce955](https://github.com/melin/lakehouse-rest-catalog/commit/39ce9550cd2e78121cbc8622106f9accc399f620) 的实现、测试断言和已有验收记录复核，补入[原生 Lance 本地实表验收](lance-preview.md)及[三格式字段身份复验](schema-governance.md)。未访问云资源。已补入 [Spark 远程扫描验收](spark-remote-scan.md)。183 项中 171 项已完成，7 项待验收，1 项待规划，4 项已取消。正式场景通过 318/325。下表按用户操作拆分，编号链接直达验收记录或规划决策。
 
 **选型结论**　三个格式都已有 Spark 实表读写、受管 Spark 策略、批量质量、运行血缘和资产检索。本地服务端预览覆盖三格式。需要 Flink 血缘时选 Paimon 或 Iceberg。需要 Lance 数据集时使用原生 Namespace，客户端负责数据文件和清单。Paimon 内的 `lance-table` 不计作原生 Lance 验收。
 
@@ -32,10 +32,11 @@
 
 ## Schema 演进与治理
 
-[复验方法与 V20 升级要求](schema-governance.md)。下表的实测均使用 Spark 3.5.9、4.1.2 和本地 FILE 表。列改名需人工复核表达式，不自动把旧列名替换成新列名。
+[复验方法与 V20 升级要求](schema-governance.md) · [第四批并发验收](schema-concurrency.md)。下表的实测均使用 Spark 3.5.9、4.1.2 和本地 FILE 表。列改名需人工复核表达式，不自动把旧列名替换成新列名。
 
 | 能力 | Paimon | Iceberg | Lance | FRS |
 | --- | --- | --- | --- | --- |
+| 同表并发加列与策略竞争 | Spark SQL、REST 实测 | Spark SQL、REST 实测 | 原生客户端改列、REST 发布 | [0179](acceptance.md#frs-0179) |
 | 改名并复用原列名 | Spark SQL 实测 | Spark SQL 实测 | Spark 写入，原生客户端改清单 | [0179](acceptance.md#frs-0179) |
 | 旧策略、旧标签与历史预览 | 实测拒绝，复核后恢复当前预览 | 同左 | 同左 | [0179](acceptance.md#frs-0179) [0180](acceptance.md#frs-0180) |
 | 启用规则申请新质量运行 | 实测冲突与重发 | 同左 | 同左 | [0181](acceptance.md#frs-0181) |
@@ -149,5 +150,5 @@ Flink 需通过 `FlinkLineage` 提交并确认成功或流式提交。Spark 视�
 
 1. **P0 先核对访问边界。** 有隔离云资源后，对三格式用同一主体执行取票、加策略、再次取票、旧票直读和过期重试。按后端记录拒绝原因与到期时间。对独立存储身份另做负例。交付环境五项沿用原验收条件。
 2. **P1 核对远端读路径。** 本地预览和进程内采样已通过。对象存储接入前先验证服务端凭据范围与到期行为，另行验收集群调度与云端取数。
-3. **P1 补充跨格式回归。** 字段绑定与同名复用已复验，后续补并发结构变更及存量血缘身份核对。维护后续可补分支与标签引用保护、对象存储删除异常。对搜索记录大目录下的耗时、内存及 Lance 清单读取次数。
+3. **P1 补充跨格式回归。** 字段绑定、并发改列、同名复用和历史列身份已复验。维护后续可补分支与标签引用保护、对象存储删除异常。对搜索记录大目录下的耗时、内存及 Lance 清单读取次数。
 4. **按实际客户端需求启动。** Lance 批量建版本保留 FRS-0059。Flink 接入 Lance、自动续票、指标扫描分别以连接器能力和真实业务用例评估，暂不承诺交付。
