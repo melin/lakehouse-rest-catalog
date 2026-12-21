@@ -1461,13 +1461,13 @@ FRS-0129 通过
 
 ## FRS-0130
 
-**P1 · 缺验收证据**　已完成配置与探活回归，仍需自建、EKS、AKS 三类真实环境。 [第六批记录](p1-maintenance-acceptance.md#frs-0130)。
+**P1 · 缺验收证据**　自建集群已完成探活及控制台核对，仍需 EKS、AKS 真实环境。 [第六批记录](p1-maintenance-acceptance.md#frs-0130)。
 
 [execution-cluster · 集群类型与探活](../../openspec/specs/execution-cluster/spec.md#requirement-集群类型与探活) · [原始范围](../../docs/catalog-execution-cluster-design.md) · 自建 Kubernetes、EKS、AKS 分别核对认证、探活及失败反馈。
 
 - 实现与配置 · [ExecutionClusterService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/exec/ExecutionClusterService.java)
 - 场景验收 FRS-0130 · 录入自建 Kubernetes、EKS、AKS 或未知类型 · 通过 · 按类型验证配置并解析上下文，拒绝未知类型。[ExecutionClusterApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ExecutionClusterApiTests.java) `createsSelfHostedClusterWithoutEchoingTheKubeconfig`、`eksAndAksAreValidatedAndTheirSecretsStayWriteOnly`、`unknownClusterTypeIsRejected`、`parsesKubeconfigForEveryContextWithoutPersistingIt`
-- 场景验收 FRS-0130 · 分别连接三类集群，核实认证、探活失败及界面反馈 · 待验收 · 分别返回对应集群的探活结果与失败阶段。
+- 场景验收 FRS-0130 · 分别连接三类集群，核实认证、探活失败及界面反馈 · 待验收 · [自建集群实测](k8s-optimizer-acceptance.md#frs-0130)确认认证失败、恢复和五步反馈。未验证 EKS、AKS。
 
 ## FRS-0131
 
@@ -1508,13 +1508,16 @@ FRS-0133 通过
 
 ## FRS-0134
 
-**P1 · 缺验收证据**　本地 Spark 独立执行进程与服务端回调分开验收，尚缺同一批次的真实集群、控制台联合记录。 [第六批记录](p1-maintenance-acceptance.md#frs-0134)。
+**P1 · 通过**　[真实集群联合验收](k8s-optimizer-acceptance.md#frs-0134)覆盖失败回调、取消和独立 RustFS 测试目录的成功合并。 [第六批记录](p1-maintenance-acceptance.md#frs-0134)。
 
 [table-optimization · 优化任务执行](../../openspec/specs/table-optimization/spec.md#requirement-优化任务执行) · [原始范围](../../docs/table-optimization.md) · 核对 Spark 任务提交、回调授权、超时、取消及控制台详情。
 
 - 实现与配置 · [OptimizationJobService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/OptimizationJobService.java)
 - 场景验收 FRS-0134 · 提交优化任务后取消、超时或收到过期回报 · 通过 · 记录提交及回报，终态不可重复推进，拒绝过期回报。[OptimizationApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/OptimizationApiTests.java) `submitFetchSubmissionAndReportResults`、`cancelTimesOutAndSubmitFailure`、`terminalStateIsWrittenOnceAndNeverDowngraded`、`staleReportIsRejectedByFence` [OptimizerJobTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/OptimizerJobTests.java) `builtJobSurvivesFabric8Serialization`
-- 场景验收 FRS-0134 · 在真实 Spark 集群检查回调身份、任务取消和控制台详情 · 待验收 · 未授权回调不改变任务，详情反映最终执行状态。
+- 场景验收 FRS-0134 · 在真实 Spark 集群检查回调身份、任务取消和控制台详情 · 通过 · [真实批次](k8s-optimizer-acceptance.md#frs-0134)失败结果已回写，控制台取消后 Job 停止。错误令牌和迟到回调分别返回 403、400，明细未变。
+- 场景验收 FRS-0134 · 在 Kubernetes 上合并 Paimon 小文件并复核数据 · 通过 · [RustFS 实测](k8s-optimizer-acceptance.md#rustfs-非空表合并)批次 b5136907 回调成功，文件 6 → 1，新会话读取快照 7，逐行结果一致。
+
+FRS-0134 通过
 
 ## FRS-0135
 
