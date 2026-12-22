@@ -88,7 +88,7 @@ class AssetSearchLoadTests {
                 @Override protected boolean acquirePermit() throws InterruptedException {
                     long start = System.nanoTime();
                     boolean held = super.acquirePermit();
-                    current.get().queue += System.nanoTime() - start;
+                    if (current.get() != null) current.get().queue += System.nanoTime() - start;
                     return held;
                 }
             };
@@ -171,14 +171,22 @@ class AssetSearchLoadTests {
             if (format.equals("PAIMON") && Boolean.parseBoolean(System.getenv("SEARCH_MIXED_WIDTH"))) {
                 // 按搜索游标排列，让第一批全是窄表，随后连续的宽表落在扩容页内。
                 rows.sort(Comparator.comparing(row -> (String) row[0]));
-                var fields = new StringJoiner(",", "{\"fields\":[", "],\"comment\":\"销售\"}");
+                String profile = System.getenv().getOrDefault("SEARCH_SCHEMA_PROFILE", "same");
+                assertTrue(Set.of("same", "distinct", "ultra").contains(profile));
+                int width = profile.equals("ultra") ? 4096 : 512;
+                int count = profile.equals("ultra") ? 128 : 512;
+                var fields = new StringJoiner(",", "{\"fields\":[", "");
                 fields.add("{\"id\":1,\"name\":\"amount\",\"type\":\"int\"}");
-                for (int field = 2; field <= 512; field++) {
+                for (int field = 2; field < width; field++) {
                     fields.add("{\"id\":" + field + ",\"name\":\"field_" + field + "\",\"type\":\"int\"}");
                 }
-                String wide = fields.toString();
-                for (int i = 512; i < 1024; i++) rows.get(i)[6] = wide;
-                System.out.println("LOAD wide=512 fields=512 chars=" + wide.length());
+                String prefix = fields + ",{\"id\":" + width + ",\"name\":\"";
+                for (int i = 0; i < count; i++) {
+                    String last = profile.equals("same") ? "field_" + width : "marker_" + i + "_end";
+                    rows.get(512 + i)[6] = prefix + last + "\",\"type\":\"int\"}],\"comment\":\"销售\"}";
+                }
+                System.out.printf("LOAD wide=%d fields=%d profile=%s chars=%d%n",
+                        count, width, profile, rows.get(512)[6].toString().length());
             }
             jdbc.batchUpdate("""
                     insert into lakehouse_table (id,catalog_id,database_id,name,table_type,path_value,schema_doc,
@@ -189,6 +197,27 @@ class AssetSearchLoadTests {
         jdbc.execute(MYSQL ? "analyze table lakehouse_table" : "analyze lakehouse_table");
         System.out.println("LOAD version=" + jdbc.queryForObject("select version()", String.class));
         names.sort(Comparator.naturalOrder());
+        if (Boolean.parseBoolean(System.getenv("SEARCH_MIXED_WIDTH"))
+                && !"same".equals(System.getenv().getOrDefault("SEARCH_SCHEMA_PROFILE", "same"))) {
+            // 独立从主键顺序确定目标，不允许把首张表的列定义误用于后续表。
+            int count = "ultra".equals(System.getenv("SEARCH_SCHEMA_PROFILE")) ? 128 : 512;
+            for (int index : List.of(0, count - 1)) {
+                String expected = jdbc.queryForObject("""
+                        select name from lakehouse_table where catalog_id='bench_paimon'
+                        order by id limit 1 offset ?
+                        """, String.class, 512 + index);
+                String last = "marker_" + index + "_end";
+                RequestContext.setPrincipal("root");
+                try {
+                    var result = search.search(new Query(last, Kind.COLUMN, "bench_paimon", null, null, 0, 20));
+                    assertEquals(1, result.total());
+                    assertEquals(expected, result.hits().get(0).table());
+                    assertEquals(last, result.hits().get(0).column());
+                } finally {
+                    RequestContext.clear();
+                }
+            }
+        }
         var duration = System.getenv("SEARCH_SOAK_SECONDS");
         if (duration != null) {
             AssetSearchSoak.run(this, Integer.parseInt(duration));
