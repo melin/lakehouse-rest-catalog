@@ -3,18 +3,10 @@ package io.github.melin.lakehouse.rest.spark
 import io.github.melin.lakehouse.rest.spark.LiveSparkSession.catalog
 import org.apache.spark.sql.SparkSession
 
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "LAKEHOUSE_S3_TEST_TOKEN", matches = ".+")
 class PaimonS3Test {
 
-  def baseUrl: String = s"http://127.0.0.1:8080/api/management/v1"
-
-  /*
-    获取 token:
-    curl -s -X POST http://127.0.0.1:8080/api/catalog/v1/oauth/tokens \
-      -d grant_type=client_credentials \
-      -d client_id="230698be-b91b-4262-b208-179cc530e54c" -d client_secret="nUmM_Y2nvcCLNxqBP7U-TM9uA3bENYFW1_Io2Cjumss" \
-      -d scope=PRINCIPAL_ROLE:ALL | jq -r .access_token
-   */
-  val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJwYWltb24tcmVzdCIsInN1YiI6InJvb3QiLCJpYXQiOjE3OTMzNDc4MTksImV4cCI6MTc5MzM1MTQxOSwianRpIjoiM2E2YWNiMzItODZmZC00OWNkLTk3NDktZjViZDY3OGNkYzJhIiwic2NvcGUiOiJQUklOQ0lQQUxfUk9MRTpBTEwifQ.IMjC4JfMtARHfSzrDi4XbY9_qZJCG5sLCxWbyjYnUfI"
+  private def token: String = sys.env("LAKEHOUSE_S3_TEST_TOKEN")
 
   @org.junit.jupiter.api.Test
   def test(): Unit = {
@@ -40,10 +32,6 @@ class PaimonS3Test {
       .config("spark.sql.catalog." + catalog + ".token.provider", "bear")
       .config("spark.sql.catalog." + catalog + ".token", token)
 
-      // .config("spark.sql.catalog." + catalog + ".s3.endpoint", "http://172.18.6.181:9330")
-      // .config("spark.sql.catalog." + catalog + ".s3.access-key", "McvVnpOziVsWv7Qlyut7")
-      // .config("spark.sql.catalog." + catalog + ".s3.secret-key", "PbICbD6H7iyq0PuefHa383YoqJn3JCjedQHSYmbp")
-      // .config("spark.sql.catalog." + catalog + ".s3.path.style.access", "true")
       .config("spark.lakehouse.rest.lineage.enabled", "true")
       .config("spark.lakehouse.rest.policy.enforced", "true")
 
@@ -51,56 +39,60 @@ class PaimonS3Test {
       .config("spark.lakehouse.rest.token", token)
       .getOrCreate()
 
-    spark.catalog.setCurrentCatalog(catalog)
-    //spark.sql("SELECT current_catalog()").show()
-    //spark.sql("CREATE DATABASE IF NOT EXISTS demo")
-    // spark.sql("SHOW TABLES IN demo").show()
+    try {
+      spark.catalog.setCurrentCatalog(catalog)
+      //spark.sql("SELECT current_catalog()").show()
+      //spark.sql("CREATE DATABASE IF NOT EXISTS demo")
+      // spark.sql("SHOW TABLES IN demo").show()
 
-    // spark.sql("show PRINCIPAL ROLES").show(false)
+      // spark.sql("show PRINCIPAL ROLES").show(false)
 
-    // spark.sql("DROP TABLE if exists demo.paimon_sample2")
-    val paimonCreateTableDdl =
-      """
-        |create table if not exists demo.paimon_sample2 (
-        |    k int,
-        |    v string,
-        |    pt string
-        |) USING paimon
-        |PARTITIONED BY (pt)
-        |tblproperties (
-        |    'primary-key' = 'k, pt'
-        |)
-        |""".stripMargin
-    // query paimon table
-    // spark.sql(paimonCreateTableDdl)
+      // spark.sql("DROP TABLE if exists demo.paimon_sample2")
+      val paimonCreateTableDdl =
+        """
+          |create table if not exists demo.paimon_sample2 (
+          |    k int,
+          |    v string,
+          |    pt string
+          |) USING paimon
+          |PARTITIONED BY (pt)
+          |tblproperties (
+          |    'primary-key' = 'k, pt'
+          |)
+          |""".stripMargin
+      // query paimon table
+      // spark.sql(paimonCreateTableDdl)
 
 
-    val paimonCreateTableDdl3 =
-      """
-        |create table if not exists demo.paimon_sample4 (
-        |    k int,
-        |    v string,
-        |    pt string
-        |) USING paimon
-        |PARTITIONED BY (pt)
-        |tblproperties (
-        |    'primary-key' = 'k, pt'
-        |)
-        |""".stripMargin
-    //spark.sql(paimonCreateTableDdl3)
+      val paimonCreateTableDdl3 =
+        """
+          |create table if not exists demo.paimon_sample4 (
+          |    k int,
+          |    v string,
+          |    pt string
+          |) USING paimon
+          |PARTITIONED BY (pt)
+          |tblproperties (
+          |    'primary-key' = 'k, pt'
+          |)
+          |""".stripMargin
+      //spark.sql(paimonCreateTableDdl3)
 
-    // spark.sql("show create table demo.paimon_sample2").show(false)
+      // spark.sql("show create table demo.paimon_sample2").show(false)
 
-    val insertSql = "insert into table demo.paimon_sample2 values(1, 'xx', '20240813')"
-    //spark.sql(insertSql)
+      val insertSql = "insert into table demo.paimon_sample2 values(1, 'xx', '20240813')"
+      //spark.sql(insertSql)
 
-    val insertSql1 = "insert into table demo.paimon_sample2 values(1, 'yy', '20240813')"
-    //spark.sql(insertSql1)
+      val insertSql1 = "insert into table demo.paimon_sample2 values(1, 'yy', '20240813')"
+      //spark.sql(insertSql1)
 
-    val insertSql2 = "insert into table demo.paimon_sample4 select * from demo.paimon_sample2"
-    //spark.sql(insertSql2)
+      val insertSql2 = "insert into table demo.paimon_sample4 select * from demo.paimon_sample2"
+      //spark.sql(insertSql2)
 
-    spark.sql("explain select * from demo.paimon_sample2").show(false)
-    spark.sql("select * from demo.paimon_sample2").show(false)
+      spark.sql("explain select * from demo.paimon_sample2").show(false)
+      spark.sql("select * from demo.paimon_sample2").show(false)
+    } finally {
+      spark.stop()
+    }
   }
 }

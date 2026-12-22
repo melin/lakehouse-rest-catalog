@@ -1031,10 +1031,9 @@ JAVA_HOME=/path/to/jdk-17 mvn test
 
 Spark 子模块（175 个，其中 6 个类共 38 个用例需要显式指向服务端）：
 
-> `example/` 下的 `PaimonS3Test` **当前跑不过**，与 S3 环境无关：它在加载 Spark
-> catalog 时被 Paimon 的 `requiredSparkConfsCheck` 挡下（会话里没有
-> `spark.sql.extensions`），报错发生在任何 REST 调用之前。因此 `mvn test` 会停在
-> Spark 模块的 BUILD FAILURE，而服务端模块（473 个）是绿的。
+> Spark 3.5 的三个 S3 示例依赖 127.0.0.1:8080 的专用测试服务和预置目录。
+> 仅在隔离环境中设置 `LAKEHOUSE_S3_TEST_TOKEN` 为短期测试令牌后运行。
+> Lance 示例会重建 `demo.lance_users`。未提供令牌时跳过这三个示例，不能据此认定真实云端验收通过。
 
 | 测试类 | 覆盖 |
 | --- | --- |
@@ -1050,7 +1049,7 @@ Spark 子模块（175 个，其中 6 个类共 38 个用例需要显式指向服
 | `SparkSqlDocExamplesTests` | 抽出 `docs/spark-sql-reference.md` 第 10 节的示例并逐条执行，断言作用范围落到哪几列、列范围与有效期的回读、撤销一项 access 不影响同资源其它 access（默认跳过，见下） |
 | `PaimonRestCatalogTest` | 对象存储仓库的凭据链路：建表后服务端返回的 `path` 由 warehouse 模板展开、`INSERT` 写入分区主键表并逐列读回（默认跳过，见下）。它同时压住「类路径缺 `s3://` FileIO 实现」与「凭据没按引擎认的键名下发」这两种失败 |
 | `PaimonRestManagementTests` | 配置解析的容错 |
-| `PaimonS3Test` | `example` 包里的示例链路。**当前失败**，失败点在 Spark 会话的配置检查（缺 `spark.sql.extensions`），不在它要验的逻辑上 |
+| `PaimonS3Test`、`IcebergS3Test`、`LanceS3Test` | 本机隔离服务的三格式 S3 示例，需预置测试表及令牌 |
 | `PolicySparkTests` | 数据策略的引擎侧注入（3.5 / 4.1 跑同一份用例，独立桩服务端 + Iceberg hadoop catalog 真表，见 `docs/row-filter-column-mask-design.md` §10.2）：`SELECT *` 被行过滤且列脱敏后 **schema 透明**（列名 / 类型 / 顺序不变）；行过滤读**原值**、用户谓词比较的是脱敏后的值（§5.7 语义表）；策略穿过子查询 / CTE / 视图 / 自连接；**优化器既不能移除也不能绕过**（列裁剪被 `anchors` 挡住、谓词推不进 mask 之下）；DML 目标豁免——UPDATE / DELETE / MERGE 的目标读取不套策略且**脱敏值绝不被写回表**（Spark 4.0 起 UPDATE 在分析期已是 `RowLevelWrite` 节点，测试里有数据完整性断言）；服务端不可达时 fail-closed（可配开关改 fail-open）；豁免主体（EXEMPT）读原值、无策略的表不做任何包裹、`lakehouse.rest.policy.enforced` 缺省 false（默认关闭）；P3 两项——`EXPLAIN EXTENDED` 物理计划的策略字面量被 `PolicyOpaque` 打码（含 `policy_expr`、不含字面量与 mask 函数名，执行结果不变）与 `hiddenColumns`（星号只返回可读列、显式引用指名失败、DML 不受阻、EXEMPT 主体全列可见） |
 
 ### 端到端验收脚本
