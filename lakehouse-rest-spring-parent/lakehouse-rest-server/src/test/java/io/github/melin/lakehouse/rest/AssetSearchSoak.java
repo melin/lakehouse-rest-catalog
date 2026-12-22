@@ -145,7 +145,10 @@ public final class AssetSearchSoak {
         var checks = new ArrayList<Long>();
         // 按实际执行的查询归类，任务完成顺序与请求分配顺序不同。
         var byCase = queries.stream().map(q -> new ConcurrentLinkedQueue<AssetSearchLoadTests.Timing>()).toList();
+        var heap = java.lang.management.ManagementFactory.getMemoryMXBean();
+        var peakHeap = new java.util.concurrent.atomic.AtomicLong();
         var job = probe.scheduleWithFixedDelay(() -> {
+            peakHeap.accumulateAndGet(heap.getHeapMemoryUsage().getUsed(), Math::max);
             peak.accumulateAndGet(metrics.getActiveConnections(), Math::max);
             waiting.accumulateAndGet(metrics.getThreadsAwaitingConnection(), Math::max);
             long start = System.nanoTime();
@@ -215,10 +218,10 @@ public final class AssetSearchSoak {
                 (total - queue - sql - lance) / divisor);
         Collections.sort(checks);
         System.out.printf(Locale.ROOT, "SOAK node=%s phase=%d sec=%.2f n=%d qps=%.2f p50=%.1f p95=%.1f p99=%.1f "
-                        + "active=%d waiting=%d checks=%d probe95=%.1f probeMax=%.1f manifests=%d cases=%s%n",
+                        + "active=%d waiting=%d checks=%d probe95=%.1f probeMax=%.1f manifests=%d peakHeapMiB=%.1f cases=%s%n",
                 node, phase, elapsed, latency.size(), latency.size() / elapsed, percentile(latency, .50),
                 percentile(latency, .95), percentile(latency, .99), peak.get(), waiting.get(), checks.size(),
-                percentile(checks, .95), percentile(checks, 1), manifests, Arrays.toString(counts));
+                percentile(checks, .95), percentile(checks, 1), manifests, peakHeap.get() / 1048576.0, Arrays.toString(counts));
     }
 
     private static double percentile(List<Long> sorted, double fraction) {

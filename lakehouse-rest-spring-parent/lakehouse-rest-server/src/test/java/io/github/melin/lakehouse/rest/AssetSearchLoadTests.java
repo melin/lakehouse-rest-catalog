@@ -168,6 +168,18 @@ class AssetSearchLoadTests {
                 var key = UUID.nameUUIDFromBytes((id + i).getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 rows.add(new Object[]{key.toString(),id,id,name,format,path,external ? null : schema});
             }
+            if (format.equals("PAIMON") && Boolean.parseBoolean(System.getenv("SEARCH_MIXED_WIDTH"))) {
+                // 按搜索游标排列，让第一批全是窄表，随后连续的宽表落在扩容页内。
+                rows.sort(Comparator.comparing(row -> (String) row[0]));
+                var fields = new StringJoiner(",", "{\"fields\":[", "],\"comment\":\"销售\"}");
+                fields.add("{\"id\":1,\"name\":\"amount\",\"type\":\"int\"}");
+                for (int field = 2; field <= 512; field++) {
+                    fields.add("{\"id\":" + field + ",\"name\":\"field_" + field + "\",\"type\":\"int\"}");
+                }
+                String wide = fields.toString();
+                for (int i = 512; i < 1024; i++) rows.get(i)[6] = wide;
+                System.out.println("LOAD wide=512 fields=512 chars=" + wide.length());
+            }
             jdbc.batchUpdate("""
                     insert into lakehouse_table (id,catalog_id,database_id,name,table_type,path_value,schema_doc,
                       managed_versioning,external_flag,schema_id,properties_json,owner)
