@@ -36,12 +36,6 @@ const routes = [
     meta: { title: '控制台概览', icon: 'Odometer', group: '概览', nav: true },
   },
   {
-    path: '/search',
-    name: 'assetSearch',
-    component: () => import('@/views/AssetSearchView.vue'),
-    meta: { title: '资产搜索', icon: 'Search', group: '概览', nav: true },
-  },
-  {
     path: '/browse',
     name: 'browse',
     component: () => import('@/views/BrowseView.vue'),
