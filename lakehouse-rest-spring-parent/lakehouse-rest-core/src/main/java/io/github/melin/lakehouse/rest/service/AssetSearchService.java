@@ -110,11 +110,22 @@ public class AssetSearchService {
     private static final class InlineColumns {
         private String previous;
         private List<ScanColumn> columns;
+        private SearchSchemaText.Projection wide;
+
+        SearchSchemaText.Projection project(String doc) {
+            if (!doc.equals(previous)) {
+                wide = SearchSchemaText.read(doc, true);
+                previous = doc;
+                columns = wide.columns();
+            }
+            return wide;
+        }
 
         List<ScanColumn> read(String doc, GovernanceSchemaService.SearchSchema schema) {
             if (doc == null || doc.isBlank()) return schema.columns();
             if (!doc.equals(previous)) {
-                columns = doc.length() > COMPACT_SCHEMA ? SearchSchemaText.columns(doc) : schema.columns();
+                if (doc.length() > COMPACT_SCHEMA) return project(doc).columns();
+                columns = schema.columns();
                 previous = doc;
             }
             return columns;
@@ -187,7 +198,11 @@ public class AssetSearchService {
             String db = namespaces.get(row.databaseId());
             var asset = new Asset(catalog, db, row);
             if (q.accepts(Kind.TABLE)) {
-                asset.add(matches, rank, Kind.TABLE, row.name(), null, comments.read(row));
+                String doc = row.schemaDoc();
+                String comment = q.accepts(Kind.COLUMN) && doc != null && doc.length() > COMPACT_SCHEMA
+                        && !doc.isBlank() && row.properties().get("comment") == null
+                        ? inline.project(doc).comment() : comments.read(row);
+                asset.add(matches, rank, Kind.TABLE, row.name(), null, comment);
             }
             if (scope == null) return;
             var labels = byTable.getOrDefault(new Key(db, row.name()), List.of());

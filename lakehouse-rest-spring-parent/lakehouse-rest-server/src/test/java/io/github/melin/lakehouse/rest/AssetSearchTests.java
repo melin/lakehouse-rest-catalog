@@ -269,6 +269,31 @@ class AssetSearchTests {
                 .hits().get(0).description());
     }
 
+    @Test void combinedSearchKeepsMasksOverridesAndSameLengthChanges() {
+        var prefix = "{\"padding\":\"" + "x".repeat(1100) + "\",\"fields\":[{\"name\":\"marker_";
+        var suffix = "\"}],\"comment\":\"marker_table\"}";
+        var first = new TableRepository.SearchRow("a", "paimon", "paimon", "a", "ops", null,
+                prefix + "a" + suffix, Map.of());
+        var changed = new TableRepository.SearchRow("a", "paimon", "paimon", "a", "ops", null,
+                prefix + "b" + suffix, Map.of());
+        var masked = new TableRepository.SearchRow("b", "paimon", "paimon", "b", "ops", null,
+                first.schemaDoc(), Map.of("comment", "覆盖"));
+        when(tables.searchRows(eq("paimon"), eq(""), any())).thenReturn(List.of(first, masked))
+                .thenReturn(List.of(changed, masked));
+        when(schemas.searchSchema(any())).thenReturn(mock(GovernanceSchemaService.SearchSchema.class));
+        when(scope.preview(any(), argThat(t -> "b".equals(t.getName())), any(), any()))
+                .thenReturn(new DataPolicyService.PreviewPolicy(
+                        "hash", 1, null, Map.of("marker_a", Map.of()), List.of(), List.of()));
+        var query = new Query("marker", null, "paimon", null, null, 0, 20);
+        for (String expected : List.of("marker_a", "marker_b")) {
+            var result = search.search(query);
+            assertEquals(2, result.total());
+            assertEquals(List.of(expected, "a"), result.hits().stream().map(Hit::name).toList());
+            assertEquals("marker_table", result.hits().get(1).description());
+        }
+        verify(scope, times(4)).preview(any(), any(), any(), any());
+    }
+
     @Test void differentWideSchemasKeepLastColumnAndPerTableMasks() {
         String prefix = "{\"padding\":\"" + "x".repeat(1024) + "\",\"fields\":[{\"name\":\"marker_";
         var rows = List.of("a", "b", "c").stream().map(name -> new TableRepository.SearchRow(

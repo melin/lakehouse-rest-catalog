@@ -11,26 +11,26 @@ import tools.jackson.core.JsonToken;
 final class SearchSchemaText {
     private SearchSchemaText() {}
 
+    record Projection(String comment, List<ScanColumn> columns) {}
+
     static String comment(String doc) {
-        try (var parser = Json.parser(doc)) {
-            if (parser.nextToken() != JsonToken.START_OBJECT) return "";
-            String comment = null;
-            for (String key; (key = parser.nextName()) != null; ) {
-                parser.nextToken();
-                if ("comment".equals(key)) comment = text(parser);
-                parser.skipChildren();
-            }
-            return comment == null ? "" : comment;
-        }
+        return read(doc, false).comment();
     }
 
     static List<ScanColumn> columns(String doc) {
+        return read(doc, true).columns();
+    }
+
+    /** 综合搜索一次读取表注释和字段。表名搜索跳过字段数组。 */
+    static Projection read(String doc, boolean columns) {
         try (var parser = Json.parser(doc)) {
-            if (parser.nextToken() != JsonToken.START_OBJECT) return List.of();
+            if (parser.nextToken() != JsonToken.START_OBJECT) return new Projection("", List.of());
+            String comment = null;
             var result = new ArrayList<ScanColumn>();
             for (String key; (key = parser.nextName()) != null; ) {
                 var token = parser.nextToken();
-                if ("fields".equals(key)) {
+                if ("comment".equals(key)) comment = text(parser);
+                if (columns && "fields".equals(key)) {
                     result.clear();
                     if (token == JsonToken.START_ARRAY) {
                         while (parser.nextToken() != JsonToken.END_ARRAY) {
@@ -42,10 +42,11 @@ final class SearchSchemaText {
                 }
                 parser.skipChildren();
             }
-            return result;
+            return new Projection(comment == null ? "" : comment, List.copyOf(result));
         } catch (tools.jackson.core.JacksonException invalid) {
-            // 与 SchemaColumns.parse 一致，丢弃整份无效文档，不能返回已读的部分字段。
-            return List.of();
+            // 不允许截断的文档留下可搜索的部分字段。
+            if (!columns) throw invalid;
+            return new Projection("", List.of());
         }
     }
 
