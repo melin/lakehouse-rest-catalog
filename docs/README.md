@@ -41,6 +41,7 @@
 | --- | --- |
 | [`catalog-api-endpoints.md`](catalog-api-endpoints.md) | 按目录格式路由请求，约束注册、重命名和物理数据的关系。 |
 | [`management-api-overview.md`](management-api-overview.md) | 要读 Management API——Paimon 官方权限端点与服务端扩展端点各落在哪几个控制器上、几处容易读错的语义 |
+| [`paimon-management-contract.md`](paimon-management-contract.md) | Paimon 管理端点、参数和响应 |
 | [`management-api-contract.md`](management-api-contract.md) | **存档**：由已移除的 Polaris 管理规格生成的字段与权限枚举（catalog role、64 项 privilege 已不存在）；当前契约看上一行与 [`authorization.md`](authorization.md) |
 | [`data-model.md`](data-model.md) | 要改实体或看表结构——37 张表的划分、摘要列与审计列的设计理由、实体与仓储分在哪两个模块 |
 | [`spark-sql-reference.md`](spark-sql-reference.md) | 要用 SQL 管理主体与授权——语句级参考，含完整示例 |
@@ -106,5 +107,5 @@
 | `verify-k8s-manifests.py` | `deploy/kubernetes/` 清单内部引用自洽 |
 
 生成物**不要手改**：`sql/schema-mysql.sql`、`sql/schema-postgres.sql`、
-`db/migration/{vendor}/V1__baseline.sql`、`management-api-contract.md` 由脚本重生成。
+`db/migration/{vendor}/V1__baseline.sql`、`paimon-management-contract.md` 由脚本重生成。
 反向的一条：迁移目录里的 `V2` 及更高版本**必须手写**（增量语句只能人来写），写进去之后就不能再改。

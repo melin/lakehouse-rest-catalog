@@ -1165,8 +1165,7 @@ MockMvc 永远看不见」的报文错位（请求体 `id` 是数组、`ListName
 规格或实体变更后重新生成派生产物：
 
 ```bash
-python3 scripts/gen-management-contract.py   # docs/management-api-contract.md
-python3 scripts/gen-management-privileges.py # dto/Privilege.java
+python3 scripts/gen-management-contract.py   # docs/paimon-management-contract.md
 
 # 生成后校验：反解文档表格，与规格逐行比对
 python3 scripts/verify-management-contract.py
@@ -1225,8 +1224,7 @@ Iceberg 协议面落地的 9 个新列也由它产出（`catalog_format` 是
 
 `verify-management-contract.py` 刻意不复用生成器的任何函数——它把 Markdown 表格反解回结构化
 数据再独立比对，因此能发现生成器自身的推导错误（两者共用代码时错误会互相掩盖）。
-校验覆盖 §1 端点清单、§4.1 成功响应形状、§4.4 成功码分布与 §4.5 错误码计数；
-生成器另有一组断言，规格结构变化时会直接失败，而不是写出一份错位的基线。
+校验覆盖 [Paimon 管理契约](docs/paimon-management-contract.md) 的方法、路径、操作名、参数组件、请求体、成功响应与错误码。
 
 ---
 

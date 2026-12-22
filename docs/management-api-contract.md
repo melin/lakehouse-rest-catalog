@@ -10,8 +10,7 @@
 > 本文件里出现的 catalog role、grants、64 项 privilege 都已不存在。
 
 本文档由 Polaris 的 `polaris-management-service.yml` 直接生成（**该规格文件已从仓库移除**，
-本文是它的快照），表格内容与规格逐字一致，不含人工推断。生成方式见
-`scripts/gen-management-contract.py`（需要自备那份规格才能重新生成）。
+本文是它的快照），表格内容与规格逐字一致，不含人工推断。当前脚本生成 [Paimon 管理契约](paimon-management-contract.md)。
 §4.5 末尾有一处标为「实现侧说明」的段落，是本文件唯一的非规格内容。
 
 - 规格来源：Apache Polaris `polaris-management-service.yml`（`main` 分支；**已从本仓库移除**）
