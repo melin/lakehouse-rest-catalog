@@ -19,8 +19,18 @@ final class KeywordRank {
 
     private static String normalize(String value) {
         if (value == null) return "";
+        // 常见 ASCII 标识符没有兼容字符和空白，无需正则及 Unicode 规范化。
+        if (printableToken(value)) return value.toLowerCase(Locale.ROOT);
         String normalized = Normalizer.normalize(value, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
         return SPACES.matcher(normalized).replaceAll(" ").strip();
+    }
+
+    private static boolean printableToken(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c <= ' ' || c >= 127) return false;
+        }
+        return true;
     }
 
     boolean empty() {

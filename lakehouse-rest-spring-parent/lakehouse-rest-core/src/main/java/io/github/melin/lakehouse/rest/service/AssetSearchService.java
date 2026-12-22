@@ -5,7 +5,6 @@ import io.github.melin.lakehouse.rest.support.Json;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
 import io.github.melin.lakehouse.rest.domain.entity.ColumnTagEntity;
 import org.springframework.data.domain.PageRequest;
-import io.github.melin.lakehouse.rest.domain.entity.TableEntity;
 import io.github.melin.lakehouse.rest.domain.repo.CatalogRepository;
 import io.github.melin.lakehouse.rest.domain.repo.ColumnTagRepository;
 import io.github.melin.lakehouse.rest.domain.repo.DatabaseRepository;
@@ -86,13 +85,23 @@ public class AssetSearchService {
         }
     }
 
-    private static String commentOf(TableEntity table) {
-        String comment = table.getPropertiesJson().get("comment");
-        if (comment == null && table.getSchemaDoc() != null && !table.getSchemaDoc().isBlank()) {
-            var value = Json.readTree(table.getSchemaDoc()).get("comment");
-            if (value != null && value.isString()) comment = value.asString();
+    /** 仅在本次目录遍历中复用相邻的相同 schema，表属性注释始终优先。 */
+    private static final class TableComments {
+        private String previous;
+        private String comment;
+
+        String read(TableRepository.SearchRow row) {
+            String override = row.properties().get("comment");
+            if (override != null) return override;
+            String doc = row.schemaDoc();
+            if (doc == null || doc.isBlank()) return "";
+            if (!doc.equals(previous)) {
+                var value = Json.readTree(doc).get("comment");
+                comment = value != null && value.isString() ? value.asString() : "";
+                previous = doc;
+            }
+            return comment;
         }
-        return comment == null ? "" : comment;
     }
 
     private static void check(boolean ok, String error) {
@@ -151,12 +160,13 @@ public class AssetSearchService {
         for (var db : databases.findAllByCatalogIdOrderByNameAsc(catalog.getId())) {
             namespaces.put(db.getId(), db.getName());
         }
+        var comments = new TableComments();
         java.util.function.Consumer<TableRepository.SearchRow> collect = row -> {
             String db = namespaces.get(row.databaseId());
             if (db == null || !q.matches(q.owner(), row.owner()) || !selector.test(db, row.name())) return;
-            var asset = new Asset(catalog, db, row.table());
+            var asset = new Asset(catalog, db, row);
             if (q.accepts(Kind.TABLE)) {
-                asset.add(matches, rank, Kind.TABLE, row.name(), null, commentOf(asset.table()));
+                asset.add(matches, rank, Kind.TABLE, row.name(), null, comments.read(row));
             }
             if (scope == null) return;
             var labels = byTable.getOrDefault(new Key(db, row.name()), List.of());
@@ -176,8 +186,12 @@ public class AssetSearchService {
         while (true) {
             var rows = tables.searchRows(catalog.getId(), after, page);
             rows.forEach(collect);
-            if (rows.size() < BATCH) break;
+            if (rows.size() < page.getPageSize()) break;
             after = rows.get(rows.size() - 1).id();
+            // 小元数据页减少数据库往返，宽表批次回到初始大小。始终按实际请求的页长判定末页。
+            boolean compact = rows.stream().allMatch(row ->
+                    (row.schemaDoc() == null || row.schemaDoc().length() <= 1024) && row.properties().isEmpty());
+            page = PageRequest.of(0, compact ? 4 * BATCH : BATCH);
         }
     }
 
@@ -200,7 +214,7 @@ public class AssetSearchService {
 
     private void columns(Query q, KeywordRank rank, Window matches, Asset asset, DataPolicyService.SearchPolicies scope,
                          List<ColumnTagEntity> labels, boolean showTags) {
-        var table = asset.table();
+        var table = asset.row().table();
         var visible = new HashSet<String>();
         try {
             var schema = schemas.searchSchema(table);
@@ -227,17 +241,17 @@ public class AssetSearchService {
         }
     }
 
-    private record Asset(CatalogEntity catalog, String database, TableEntity table) {
+    private record Asset(CatalogEntity catalog, String database, TableRepository.SearchRow row) {
         void add(Window matches, KeywordRank rank, Kind kind, String name, String column, String text) {
             String path = null;
             if (kind != Kind.TAG && rank.qualified()) {
-                path = catalog.getPrefix() + "." + database + "." + table.getName();
+                path = catalog.getPrefix() + "." + database + "." + row.name();
                 if (!ColumnRefs.isTableLevel(column)) path += "." + column;
             }
             int score = rank.score(name, path, text);
             if (score > 0) {
-                matches.add(new Ranked(score, new Hit(kind, name, text, table.getOwner(), catalog.getPrefix(),
-                        catalog.getCatalogFormat(), database, table.getName(), column)));
+                matches.add(new Ranked(score, new Hit(kind, name, text, row.owner(), catalog.getPrefix(),
+                        catalog.getCatalogFormat(), database, row.name(), column)));
             }
         }
     }

@@ -208,6 +208,35 @@ class AssetSearchTests {
         verify(tables, times(1)).searchNamedRows(any(), any(), any());
     }
 
+    @Test void identicalSchemasKeepPerTableCommentsAndUnicodeRanking() {
+        var doc = "{\"comment\":\"ＯＲＤＥＲ   详情\"}";
+        var rows = List.of(
+                new TableRepository.SearchRow("1", "paimon", "paimon", "a", "ops", null, doc, Map.of()),
+                new TableRepository.SearchRow("2", "paimon", "paimon", "b", "ops", null, doc, Map.of("comment", "私有")),
+                new TableRepository.SearchRow("3", "paimon", "paimon", "c", "ops", null, doc, Map.of()),
+                new TableRepository.SearchRow("4", "paimon", "paimon", "d", "ops", null, "{}", Map.of()));
+        when(tables.searchRows(eq("paimon"), eq(""), any())).thenReturn(rows);
+        var result = search.search(new Query("order 详情", Kind.TABLE, "paimon", null, null, 0, 20));
+        assertEquals(List.of("a", "c"), result.hits().stream().map(Hit::name).toList());
+        assertEquals("私有", search.search(new Query("b", Kind.TABLE, "paimon", null, null, 0, 20))
+                .hits().get(0).description());
+    }
+
+    @Test void wideRowsReduceNextPageSizeWithoutLosingCursor() {
+        var first = new TableRepository.SearchRow("a", "paimon", "paimon", "a", "ops", null, null, Map.of());
+        var wide = new TableRepository.SearchRow("b", "paimon", "paimon", "b", "ops", null,
+                "{\"comment\":\"" + "x".repeat(1025) + "\"}", Map.of());
+        var last = new TableRepository.SearchRow("c", "paimon", "paimon", "target", "ops", null, null, Map.of());
+        var small = org.springframework.data.domain.PageRequest.of(0, 512);
+        var large = org.springframework.data.domain.PageRequest.of(0, 2048);
+        when(tables.searchRows("paimon", "", small)).thenReturn(java.util.Collections.nCopies(512, first));
+        when(tables.searchRows("paimon", "a", large)).thenReturn(java.util.Collections.nCopies(2048, wide));
+        when(tables.searchRows("paimon", "b", small)).thenReturn(List.of(last));
+        var result = search.search(new Query("target", Kind.TABLE, "paimon", null, null, 0, 1));
+        assertEquals(1, result.total());
+        assertEquals("target", result.hits().get(0).name());
+    }
+
     @Test void laterBatchCanDisplaceEarlierHitsAndOffsetsCannotOverflow() {
         var first = new ArrayList<TableRepository.SearchRow>();
         for (int i = 0; i < 512; i++) {
@@ -223,6 +252,8 @@ class AssetSearchTests {
             if (offset > 512) assertTrue(page.hits().isEmpty());
             else assertEquals(offset == 0 ? "sales" : "sales_" + (999 + offset), page.hits().get(0).name());
         }
+        verify(tables, times(6)).searchRows(eq("paimon"), eq("id511"),
+                eq(org.springframework.data.domain.PageRequest.of(0, 2048)));
         verifyNoInteractions(schemas, policy, tags);
     }
 
