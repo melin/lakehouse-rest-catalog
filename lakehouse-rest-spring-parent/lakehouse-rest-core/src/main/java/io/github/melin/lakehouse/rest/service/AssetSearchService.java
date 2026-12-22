@@ -1,7 +1,6 @@
 package io.github.melin.lakehouse.rest.service;
 
 import io.github.melin.lakehouse.rest.config.RequestContext;
-import io.github.melin.lakehouse.rest.support.Json;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
 import io.github.melin.lakehouse.rest.domain.entity.ColumnTagEntity;
 import org.springframework.data.domain.PageRequest;
@@ -58,6 +57,7 @@ public class AssetSearchService {
             .thenComparing(r -> Objects.toString(r.hit().column(), ""));
 
     private static final int BATCH = 512;
+    private static final int COMPACT_SCHEMA = 1024;
     private record Key(String database, String table) {}
 
     /** 堆顶为当前窗口最差结果。总数独立累加，超大偏移不会预分配数组或整数溢出。 */
@@ -97,8 +97,7 @@ public class AssetSearchService {
             String doc = row.schemaDoc();
             if (doc == null || doc.isBlank()) return "";
             if (!doc.equals(previous)) {
-                var value = Json.readTree(doc).get("comment");
-                comment = value != null && value.isString() ? value.asString() : "";
+                comment = SearchSchemaText.comment(doc);
                 previous = doc;
             }
             return comment;
@@ -113,7 +112,7 @@ public class AssetSearchService {
         List<ScanColumn> read(String doc, GovernanceSchemaService.SearchSchema schema) {
             if (doc == null || doc.isBlank()) return schema.columns();
             if (!doc.equals(previous)) {
-                columns = schema.columns();
+                columns = doc.length() > COMPACT_SCHEMA ? SearchSchemaText.columns(doc) : schema.columns();
                 previous = doc;
             }
             return columns;
@@ -207,7 +206,7 @@ public class AssetSearchService {
             after = rows.get(rows.size() - 1).id();
             // 小元数据页减少数据库往返，宽表批次回到初始大小。始终按实际请求的页长判定末页。
             boolean compact = rows.stream().allMatch(row ->
-                    (row.schemaDoc() == null || row.schemaDoc().length() <= 1024) && row.properties().isEmpty());
+                    (row.schemaDoc() == null || row.schemaDoc().length() <= COMPACT_SCHEMA) && row.properties().isEmpty());
             page = PageRequest.of(0, compact ? 4 * BATCH : BATCH);
         }
     }

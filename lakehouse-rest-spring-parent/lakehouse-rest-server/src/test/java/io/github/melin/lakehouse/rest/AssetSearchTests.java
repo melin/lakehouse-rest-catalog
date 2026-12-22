@@ -222,6 +222,21 @@ class AssetSearchTests {
                 .hits().get(0).description());
     }
 
+    @Test void differentWideSchemasKeepLastColumnAndPerTableMasks() {
+        String prefix = "{\"padding\":\"" + "x".repeat(1024) + "\",\"fields\":[{\"name\":\"marker_";
+        var rows = List.of("a", "b", "c").stream().map(name -> new TableRepository.SearchRow(
+                name, "paimon", "paimon", name, "ops", null, prefix + name + "\"}]}", Map.of())).toList();
+        when(tables.searchRows(eq("paimon"), eq(""), any())).thenReturn(rows);
+        when(schemas.searchSchema(any())).thenReturn(mock(GovernanceSchemaService.SearchSchema.class));
+        when(scope.preview(any(), argThat(t -> "b".equals(t.getName())), any(), any()))
+                .thenReturn(new DataPolicyService.PreviewPolicy(
+                        "hash", 1, null, Map.of("marker_b", Map.of()), List.of(), List.of()));
+        var result = search.search(new Query("marker", Kind.COLUMN, "paimon", null, null, 0, 20));
+        assertEquals(2, result.total());
+        assertEquals(List.of("marker_a", "marker_c"), result.hits().stream().map(Hit::column).toList());
+        verify(scope, times(3)).preview(any(), any(), any(), any());
+    }
+
     @Test void identicalInlineColumnsStillApplyEachTablePolicy() {
         var rows = List.of("a", "b", "c").stream().map(name -> new TableRepository.SearchRow(
                 name, "paimon", "paimon", name, "ops", null, "{}", Map.of())).toList();

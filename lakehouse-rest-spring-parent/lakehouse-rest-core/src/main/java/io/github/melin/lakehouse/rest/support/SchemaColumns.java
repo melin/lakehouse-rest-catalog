@@ -94,7 +94,7 @@ public final class SchemaColumns {
      * 数组里的元素类型不是这一层的判据。
      */
     private static String typeOf(JsonNode type) {
-        if (type == null || type.isMissingNode() || type.isNull()) {
+        if (type == null || type.isMissingNode() || type.isNull() || type.isArray()) {
             return null;
         }
         if (type.isTextual()) {

@@ -22,6 +22,11 @@ public final class Json {
     private Json() {
     }
 
+    /** 复用同一映射器的解析选项，调用方负责关闭流。 */
+    public static tools.jackson.core.JsonParser parser(String json) {
+        return MAPPER.createParser(json);
+    }
+
     /** 序列化为 JSON 文本。 */
     public static String write(Object value) {
         return MAPPER.writeValueAsString(value);
