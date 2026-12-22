@@ -13,8 +13,6 @@ import org.springframework.data.repository.query.Param;
  */
 public interface ColumnMaskRepository extends JpaRepository<ColumnMaskEntity, Long> {
 
-    List<ColumnMaskEntity> findByPolicyIdIn(List<Long> policyIds);
-
     List<ColumnMaskEntity> findByPolicyId(Long policyId);
 
     /**

@@ -1,10 +1,6 @@
 package io.github.melin.lakehouse.rest;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
-import io.github.melin.lakehouse.rest.service.AssetSearchService;
-import io.github.melin.lakehouse.rest.lance.service.LanceCatalogSupport;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 
 import io.github.melin.lakehouse.rest.domain.repo.CatalogRepository;
@@ -37,19 +33,8 @@ import tools.jackson.databind.JsonNode;
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
 class MultiFormatGovernanceTests {
-    @Autowired AssetSearchService search;
-    @MockitoSpyBean LanceCatalogSupport support;
     @Autowired AttributePolicies attributes;
 
-    private int searchColumns(String catalog, String keyword) {
-        io.github.melin.lakehouse.rest.config.RequestContext.setPrincipal("alice");
-        try {
-            return search.search(new AssetSearchService.Query(keyword, AssetSearchService.Kind.COLUMN,
-                    catalog, null, null, 0, 20)).total();
-        } finally {
-            io.github.melin.lakehouse.rest.config.RequestContext.clear();
-        }
-    }
     private static final String M = "/api/management/v1";
     private static final String LANCE = "/lance/v1/table/gov-lance$";
     private static final String POLICY = M + "/policies/tables/";
@@ -321,13 +306,8 @@ class MultiFormatGovernanceTests {
         Files.write(versions.resolve("2.manifest"), LanceManifestFixture.manifest(2, null,
                 List.of(id, LanceManifestFixture.leaf("email", 2, 0, "string")), 0, 0));
         verifyPublication(catalog);
-        clearInvocations(support);
-        assertEquals(1, searchColumns(catalog, "id"));
-        verify(support, times(1)).manifest(any(), any());
-        assertEquals(0, searchColumns(catalog, "email"));
         var run = capture(catalog + ".src.orders", "field-reuse");
         Files.write(versions.resolve("3.manifest"), LanceManifestFixture.manifest(3, null, List.of(id), 0, 0));
-        assertEquals(0, searchColumns(catalog, "id"));
         call(400, put(policy), MASK.replace("{\"masks\"", "{\"baseVersion\":1,\"masks\""));
         assertEquals(1, call(200, get(policy), null).get("masks").size());
         assertThrows(ApiException.class, () -> service.previewPolicyOf(catalog, "src", "orders"));

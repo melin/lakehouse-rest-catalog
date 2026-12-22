@@ -31,11 +31,6 @@ public class CatalogMetrics {
         registry.counter("lakehouse.scheduler.lease.lost", "channel", known, "reason", reason).increment();
     }
 
-    public void search(AssetSearchService.Query query, String result, long start) {
-        String kind = query == null || query.kind() == null ? "ALL" : query.kind().name();
-        record("lakehouse.search", kind, result, start);
-    }
-
     public void previewLookup(long start) {
         record("lakehouse.repository", "preview_table", "finished", start);
     }

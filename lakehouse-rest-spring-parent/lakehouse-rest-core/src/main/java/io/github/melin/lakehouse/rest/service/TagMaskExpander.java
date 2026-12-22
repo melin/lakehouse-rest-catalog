@@ -132,23 +132,6 @@ public class TagMaskExpander {
         }
         List<ColumnTagEntity> tags = tagRepository
                 .findByCatalogNameAndDatabaseNameAndTableName(catalogName, databaseName, tableName);
-        return expandLoaded(effectiveBindings, tags, explicitColumns, hiddenColumns,
-                () -> schemas.snapshot(schemas.table(catalogName, databaseName, tableName)));
-    }
-
-    /** 策略只接收展开操作，标签实体和字段绑定校验留在展开器内。 */
-    @FunctionalInterface
-    public interface Loaded {
-        Expansion apply(List<TagMaskBindingEntity> bindings, Collection<String> explicit, Collection<String> hidden);
-    }
-
-    static Loaded loaded(List<ColumnTagEntity> tags, GovernanceSchemaService.SearchSchema schema) {
-        return (bindings, explicit, hidden) -> expandLoaded(bindings, tags, explicit, hidden, schema::snapshot);
-    }
-
-    private static Expansion expandLoaded(List<TagMaskBindingEntity> effectiveBindings, List<ColumnTagEntity> tags,
-                           Collection<String> explicitColumns, Collection<String> hiddenColumns,
-                           java.util.function.Supplier<GovernanceSchemaService.Snapshot> source) {
         if (tags.isEmpty()) {
             return Expansion.empty();
         }
@@ -173,7 +156,7 @@ public class TagMaskExpander {
                 if (!matches(binding, tag)) {
                     continue;
                 }
-                if (snapshot == null) snapshot = source.get();
+                if (snapshot == null) snapshot = schemas.snapshot(schemas.table(catalogName, databaseName, tableName));
                 snapshot.verify(tag.getFieldBinding());
                 if (explicit.contains(tag.getColumnName())) {
                     conflicts.add(new MaskConflict(tag.getColumnName(), tag.getTagKey(),
