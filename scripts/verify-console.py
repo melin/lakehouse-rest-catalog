@@ -2723,13 +2723,26 @@ def section(source, marker, count=1):
 
 form_of_block = section(drawer, "function formOf(dto) {")
 payload_block = section(drawer, "function buildPayload() {")
-template_block = drawer.split("<template>", 1)[-1]
-two_conf_ok = all(
-    name in form_of_block and name in payload_block and f'v-model="state.form.{name}"' in template_block
-    for name in ("optimizationSparkConf", "scanSparkConf"))
+# 两个标签页复用同一个编辑器。按任务核对字段，防止两页串用参数。
+spark_fields = {"optimization": "optimizationSparkConf", "scan": "scanSparkConf"}
+tab_source = re.search(r"const\s+sparkTabs\s*=.*?\[(.*?)\]", drawer, re.S)
+tab_fields = re.findall(r"""\bname:\s*['"](\w+)['"][^{}]*?\bfield:\s*['"](\w+)['"]""",
+                        tab_source[1] if tab_source else "")
+template_block = re.sub(r"<!--.*?-->", "", drawer.split("<template>", 1)[-1], flags=re.S)
+spark_pane = re.search(r'<el-tab-pane\b[^>]*\bv-for="tab in sparkTabs"[^>]*>(.*?)</el-tab-pane>',
+                       template_block, re.S)
+two_conf_ok = (
+    sorted(tab_fields) == sorted(spark_fields.items())
+    and spark_pane is not None
+    and ':name="tab.name"' in spark_pane[0].split(">", 1)[0]
+    and re.search(r'<SparkConfEditor\b[^>]*\bv-model="state\.form\[tab\.field\]"', spark_pane[1]) is not None
+    and all(re.search(rf"^\s*{name}:\s*dto\.{name}\b", form_of_block, re.M)
+            and re.search(rf"^\s*{name}:\s*form\.{name}\b", payload_block, re.M)
+            for name in spark_fields.values())
+)
 check("两段 Spark 参数在回填 / 提交报文 / 模板三处都齐全",
       two_conf_ok,
-      "缺某一处：回填缺=保存后看不到，提交缺=填了存不进去，模板缺=没有输入框")
+      "请核对表优化、敏感识别的标签页字段映射、编辑器绑定以及同名字段的回填和提交")
 
 # 两组策略的 5 个数字同样要三处齐全（与上一条同一类错法）。
 # 注意是 5 而不是 6：`maxConcurrentJobs` 一项被两类任务共用，
