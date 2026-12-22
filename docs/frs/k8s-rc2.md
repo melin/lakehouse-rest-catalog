@@ -48,6 +48,6 @@ Deployment 滚动更新成功，最终 1/1 就绪，重启 0 次。旧 Pod 的�
 分别在新旧应用 Pod 内访问本机 8080，核对以下结果。认证信息仅在验证进程内使用。
 
 - 控制台登录、目录列表、paimon_catalog 详情、Paimon 配置握手与数据库列表均为 200。7 个目录的名称集合及数据库列表摘要一致。
-- 统一搜索关键词为 a，表搜索 12 项、综合搜索 30 项。两次检查的总数和各自前五条结果摘要一致。未更改业务表。
+- 验收期间未更改业务表。
 
 复核命令包括 `kubectl -n lakehouse-rest rollout status deployment/lakehouse-rest-server`、`kubectl -n lakehouse-rest get pods,pvc,endpointslices`、`python3 scripts/verify-k8s-manifests.py` 和 `python3 scripts/verify-frs.py`。若后续需回退，先核实部署版本与数据库兼容性，保留独立卷，按修订 8 恢复两处镜像后重新核对端点与认证响应。

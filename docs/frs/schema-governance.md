@@ -41,7 +41,7 @@
 python3 scripts/verify-console.py
 bash scripts/test-coordination.sh governance
 mvn -o -pl :lakehouse-rest-server -am -Dfrontend.skip=true -Dsurefire.failIfNoSpecifiedTests=false \
-  '-Dtest=MultiFormatGovernanceTests,DataPolicyApiTests,*Quality*Tests,*Sensitivity*Tests,*Tag*Tests,*Lineage*Tests,*Preview*Tests,*ArchitectureTests,FlywayBaselineTests,AssetSearchTests' package
+  '-Dtest=MultiFormatGovernanceTests,DataPolicyApiTests,*Quality*Tests,*Sensitivity*Tests,*Tag*Tests,*Lineage*Tests,*Preview*Tests,*ArchitectureTests,FlywayBaselineTests' package
 PORT=35541 POLICY=1 bash scripts/e2e-lance-spark.sh
 ~~~
 

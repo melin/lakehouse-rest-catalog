@@ -164,10 +164,6 @@
 | FRS-0169 | vending | [云存储兼容矩阵](openspec/specs/vending/spec.md#requirement-云存储兼容矩阵) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0169) |
 | FRS-0170 | operations | [接口文档与兼容检查](openspec/specs/operations/spec.md#requirement-接口文档与兼容检查) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0170) |
 | FRS-0171 | data-quality | [画像与采样](openspec/specs/data-quality/spec.md#requirement-画像与采样) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0171) |
-| FRS-0173 | asset-search | [统一资产搜索](openspec/specs/asset-search/spec.md#requirement-统一资产搜索) | 已完成 | 5/5 | [核对](docs/frs/acceptance.md#frs-0173) |
-| FRS-0174 | asset-search | [关键词与相关性排序](openspec/specs/asset-search/spec.md#requirement-关键词与相关性排序) | 已完成 | 5/5 | [核对](docs/frs/acceptance.md#frs-0174) |
-| FRS-0175 | asset-search | [搜索可见性](openspec/specs/asset-search/spec.md#requirement-搜索可见性) | 已完成 | 6/6 | [核对](docs/frs/acceptance.md#frs-0175) |
-| FRS-0176 | asset-search | [搜索效果统计](openspec/specs/asset-search/spec.md#requirement-搜索效果统计) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0176) |
 | FRS-0177 | preview | [原生 Lance 版本预览](openspec/specs/preview/spec.md#requirement-原生-lance-版本预览) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0177) |
 | FRS-0178 | sensitive-data | [原生 Lance 进程内采样](openspec/specs/sensitive-data/spec.md#requirement-原生-lance-进程内采样) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0178) |
 | FRS-0179 | data-policy | [治理字段身份校验](openspec/specs/data-policy/spec.md#requirement-治理字段身份校验) | 已完成 | 5/5 | [核对](docs/frs/acceptance.md#frs-0179) |
@@ -195,13 +191,17 @@
 | FRS-0151 | 已下线 | [知识提升与证据](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
 | FRS-0152 | 已下线 | [检索与 MCP](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
 | FRS-0153 | 已下线 | [受治理的指标执行](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
-| FRS-0154 | asset-search | [原需求取消，拆分为 FRS-0173 至 FRS-0176](docs/frs/backlog-review-plan.md#frs-0154) | 已取消 | 0/0 | — |
+| FRS-0154 | 已下线 | [原需求取消](docs/frs/backlog-review-plan.md#frs-0154) | 已取消 | 0/0 | — |
 | FRS-0155 | 已下线 | [域工作台与关系浏览](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
 | FRS-0156 | 已下线 | [版本评审与影响分析](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
 | FRS-0157 | 已下线 | [健康度分析](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
 | FRS-0158 | 已下线 | [反馈与建议工单](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
 | FRS-0159 | 已下线 | [来源运维与受限分析](docs/frs/backlog-review-plan.md#retired) | 已取消 | 0/0 | — |
 | FRS-0172 | job-recovery | [Spark 作业故障诊断](docs/frs/backlog-review-plan.md#frs-0172) | 已取消 | 0/0 | — |
+| FRS-0173 | 已下线 | [资产搜索已取消](docs/frs/backlog-review-plan.md#frs-0154) | 已取消 | 0/0 | — |
+| FRS-0174 | 已下线 | [资产搜索已取消](docs/frs/backlog-review-plan.md#frs-0154) | 已取消 | 0/0 | — |
+| FRS-0175 | 已下线 | [资产搜索已取消](docs/frs/backlog-review-plan.md#frs-0154) | 已取消 | 0/0 | — |
+| FRS-0176 | 已下线 | [资产搜索已取消](docs/frs/backlog-review-plan.md#frs-0154) | 已取消 | 0/0 | — |
 
 ## 待验收复核
 

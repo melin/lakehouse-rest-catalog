@@ -1613,7 +1613,7 @@ FRS-0141 通过
 
 - 场景验收 FRS-0142 · 关闭指标与拒绝匿名抓取 · 通过 · 默认上下文无指标组件。授权与拒绝见同批 QualityAlertMetricsTests，重复回写不增加计数。 [QualityScheduleTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/QualityScheduleTests.java) `metricsAreDisabledByDefault`
 - 场景验收 FRS-0142 · 采集业务和基础指标 · 通过 · 核对导出名称、分桶及未命中增量，StorageCredentialCacheTests 另核对一次命中和一次未命中。 [CatalogMetricsTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/CatalogMetricsTests.java) `fixedLabelSetAndBuckets`
-- 场景验收 FRS-0142 · 检索耗时与租约失效诊断 · 通过 · 验证直方图和计数器，检索词与非登记通道名没有进入导出文本。 [可靠性复验](reliability-checks.md)
+- 场景验收 FRS-0142 · 租约失效诊断 · 通过 · 验证租约失效计数器，非登记通道名没有进入导出文本。 [可靠性复验](reliability-checks.md)
 
 FRS-0142 通过
 
@@ -1715,7 +1715,7 @@ FRS-0166 通过
 
 - 实现与配置 · [lakehouse-rest.yaml](../../deploy/kubernetes/lakehouse-rest.yaml)
 - 场景验收 FRS-0167 · 加载 Deployment 与 Service 配置 · 通过 · 探针端口匹配容器，Service 选择目标 Pod。[verify-k8s-manifests.py](../../scripts/verify-k8s-manifests.py)（静态校验）
-- 场景验收 FRS-0167 · 实际滚动升级时记录新旧 Pod 时序及鉴权下 NodePort 和控制台响应 · 通过 · 修订 8 升至 9，新端点就绪后旧端点退出。590 轮控制台 200、匿名配置与目录 401，登录后目录与搜索结果一致。 [实测记录](k8s-rc2.md#frs-0167)
+- 场景验收 FRS-0167 · 实际滚动升级时记录新旧 Pod 时序及鉴权下 NodePort 和控制台响应 · 通过 · 修订 8 升至 9，新端点就绪后旧端点退出。590 轮控制台 200、匿名配置与目录 401，登录后目录和数据库列表一致。 [实测记录](k8s-rc2.md#frs-0167)
 
 FRS-0167 通过
 
@@ -1763,52 +1763,6 @@ FRS-0170 通过
 - 场景验收 FRS-0171 · 明细单独授权与失效 · 通过 · 核对五分钟过期、未知总体、服务管理员、SELECT、表保护及运行详情。 [QualityScheduleTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/QualityScheduleTests.java) `sampleExpiryAndCoverage、sampleAccessRechecked`
 
 FRS-0171 通过
-
-## FRS-0173
-
-[统一资产搜索](../../openspec/specs/asset-search/spec.md#requirement-统一资产搜索) · [复验记录](asset-search.md) · [搜索回归](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AssetSearchTests.java)
-
-- 场景验收 FRS-0173 · 多格式物理资产 · 通过 · 三格式表、字段和治理标签按主体可见性计数，逐项核对目录与表坐标。
-- 场景验收 FRS-0173 · 筛选与详情导航 · 通过 · 控制台三格式表路由、格式及负责人筛选测试通过。
-- 场景验收 FRS-0173 · 大目录按需读取 · 通过 · 4,100 张表中，表名和空标签查询读取 0 份清单，受限列查询只读取 1 份。 [第五批复验](asset-search.md#第五批大目录性能对比)
-- 场景验收 FRS-0173 · 并发搜索与连接保护 · 通过 · MySQL、PostgreSQL 各以 12 个连接验收 24 和 48 并发，另验证中断与异常释放。 [双库复验](asset-search-load.md)
-- 场景验收 FRS-0173 · 多实例持续搜索与连接保护 · 通过 · MySQL 与 PostgreSQL 各运行 5 段持续负载，每段 180 秒，每实例 24 个客户端。 [双实例持续压测](asset-search-soak.md) · [RC 常开服务器对照](../releases/v1.0.0-rc.1-stability.md#常开服务器搜索对照) · [混合宽表与 MySQL 调优](asset-search-width.md) · [差异宽表与超宽表](asset-search-distinct.md) · [Schema 字节分批与连续超宽表](asset-search-bytes.md) · [分页回查与单次解析](asset-search-page.md) · [64 客户端 GC 与尾延迟复验](asset-search-page64.md)
-
-FRS-0173 通过
-
-## FRS-0174
-
-[关键词与相关性排序](../../openspec/specs/asset-search/spec.md#requirement-关键词与相关性排序) · [复验记录](asset-search.md) · [搜索回归](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AssetSearchTests.java)
-
-- 场景验收 FRS-0174 · 多字段与归一化 · 通过 · 全角、双词、注释与字面量匹配通过。
-- 场景验收 FRS-0174 · 相关性优先与稳定分页 · 通过 · 比较精确名称、前缀、包含及说明的优先级，核对稳定顺序。
-- 场景验收 FRS-0174 · 跨批排名与深分页 · 通过 · 第 513 张表精确命中排在首位，检查跨批页、尾页、越界与最大整数偏移。 [第五批复验](asset-search.md#第五批大目录性能对比)
-- 场景验收 FRS-0174 · 双库并发分页一致性 · 通过 · 10,100 张表，偏移 0 与 8,000 的前 20 条逐条核对。 [双库复验](asset-search-load.md)
-- 场景验收 FRS-0174 · 跨实例连续翻页坐标核验 · 通过 · 逐请求校验偏移 0、8,000 和 10,091 的表页，另校验偏移 4,999 的跨格式列页。 [双实例持续压测](asset-search-soak.md) · [RC 常开服务器对照](../releases/v1.0.0-rc.1-stability.md#常开服务器搜索对照) · [混合宽表与 MySQL 调优](asset-search-width.md) · [差异宽表与超宽表](asset-search-distinct.md)
-
-FRS-0174 通过
-
-## FRS-0175
-
-[搜索可见性](../../openspec/specs/asset-search/spec.md#requirement-搜索可见性) · [复验记录](asset-search.md) · [搜索回归](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AssetSearchTests.java)
-
-- 场景验收 FRS-0175 · 撤权与目录隔离 · 通过 · 撤销 Lance 表权限后只返回另外两个目录的命中。无表权限时不读取表和清单。
-- 场景验收 FRS-0175 · 字段策略和标签权限 · 通过 · 验证隐藏列、脱敏列、失效标签、停用标签和目录权限。
-- 场景验收 FRS-0175 · 请求内授权与清单一致性 · 通过 · 对比逐表判权与批量判权，核验显式脱敏、一次清单读取及后续字段删除时拒绝展示。 [第五批复验](asset-search.md#第五批大目录性能对比)
-- 场景验收 FRS-0175 · 少量授权与并发隔离 · 通过 · 三个主体并发校验可见结果和每请求清单读取次数，撤权后列总数从 3 降至 2，清单读取从 1 降至 0。 [双库复验](asset-search-load.md)
-- 场景验收 FRS-0175 · 跨实例撤权恢复与清单切换 · 通过 · 两实例受限列搜索的命中数依次为 3、2、3、2、3，每请求清单读取次数依次为 1、0、1、1、1。 [双实例持续压测](asset-search-soak.md) · [RC 常开服务器对照](../releases/v1.0.0-rc.1-stability.md#常开服务器搜索对照) · [混合宽表与 MySQL 调优](asset-search-width.md) · [差异宽表与超宽表](asset-search-distinct.md)
-- 场景验收 FRS-0175 · 先过滤不匹配的标签表 · 通过 · 100 张 Lance 表、1,000 个标签，未命中读取零份清单，单表命中读取一份。 [可靠性复验](reliability-checks.md)
-
-FRS-0175 通过
-
-## FRS-0176
-
-[搜索效果统计](../../openspec/specs/asset-search/spec.md#requirement-搜索效果统计) · [复验记录](asset-search.md) · [前端统计](../../lakehouse-rest-console/tools/governance-tests/assetSearch.test.mjs) · [搜索回归](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AssetSearchTests.java)
-
-- 场景验收 FRS-0176 · 分页与点击去重 · 通过 · 统计结果为三次搜索、两次命中、一次点击，重放及过期点击不计入。
-- 场景验收 FRS-0176 · 统计隐私与空分母 · 通过 · 管理面有汇总，普通用户无汇总，空分母显示占位符。
-
-FRS-0176 通过
 
 ## FRS-0177
 

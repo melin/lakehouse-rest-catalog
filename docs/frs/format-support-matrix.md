@@ -4,7 +4,7 @@
 
 按 [39ce955](https://github.com/melin/lakehouse-rest-catalog/commit/39ce9550cd2e78121cbc8622106f9accc399f620) 的实现、测试断言和已有验收记录复核，补入[原生 Lance 本地实表验收](lance-preview.md)及[三格式字段身份复验](schema-governance.md)。未访问云资源。已补入 [Spark 远程扫描验收](spark-remote-scan.md)。183 项中 171 项已完成，7 项待验收，1 项待规划，4 项已取消。正式场景通过 318/325。下表按用户操作拆分，编号链接直达验收记录或规划决策。
 
-**选型结论**　三个格式都已有 Spark 实表读写、受管 Spark 策略、批量质量、运行血缘和资产检索。本地服务端预览覆盖三格式。需要 Flink 血缘时选 Paimon 或 Iceberg。需要 Lance 数据集时使用原生 Namespace，客户端负责数据文件和清单。Paimon 内的 `lance-table` 不计作原生 Lance 验收。
+**选型结论**　三个格式都已有 Spark 实表读写、受管 Spark 策略、批量质量和运行血缘。本地服务端预览覆盖三格式。需要 Flink 血缘时选 Paimon 或 Iceberg。需要 Lance 数据集时使用原生 Namespace，客户端负责数据文件和清单。Paimon 内的 `lance-table` 不计作原生 Lance 验收。
 
 **读表方式**　“实测”有对应实表或运行记录。“支持”按现有接口和测试范围判断。“共享”表示复用平台服务，不能推导每种格式均有独立端到端验收。“限”标出约束。“缺证”表示未找到对应组合的实测。“无”指仓库当前没有该入口。“不适用”表示协议模型不同。待验收与待规划沿用 FRS 状态。差异不自动转为新增需求。
 
@@ -95,10 +95,7 @@ Flink 需通过 `FlinkLineage` 提交并确认成功或流式提交。Spark 视�
 | 元数据探测、人工复核与标签迁移 | 目录 schema | 目录 schema | 读取最新 manifest 顶层列，坏清单逐表计失败 | [0029](acceptance.md#frs-0029) [0030](acceptance.md#frs-0030) [0031](acceptance.md#frs-0031) [0107](acceptance.md#frs-0107) |
 | 进程内值采样 | 限预览可读表 | 限预览可读表 | 实测 FILE，限当前版本 | [0178](acceptance.md#frs-0178) [0108](acceptance.md#frs-0108) |
 | 扫描调度、执行路由、回调、传播与结果消费 | 共享 | 共享 | 共享 | [0109](acceptance.md#frs-0109) [0110](acceptance.md#frs-0110) [0111](acceptance.md#frs-0111) [0112](acceptance.md#frs-0112) |
-| 资产关键词、相关性、权限和统计 | 实测 | 实测 | 实测，字段依赖 manifest | [0173](acceptance.md#frs-0173) [0174](acceptance.md#frs-0174) [0175](acceptance.md#frs-0175) [0176](acceptance.md#frs-0176) |
 | Spark 指定列值扫描、打码回传与重启 | snapshot-id 实测 | snapshot ID 实测 | version 实测 | [0183](acceptance.md#frs-0183) |
-
-[统一搜索](asset-search.md)按权限过滤，统计限当前实例。[第五批大目录复验](asset-search.md#第五批大目录性能对比)覆盖 4,100 张表。分批读取表元数据，按请求复用授权，只保留到页末的候选。Lance 表名与空标签查询跳过清单，物理列搜索每张可见候选表读一次。[双库并发复验](asset-search-load.md)覆盖 MySQL 8.0、PostgreSQL 16 上的 10,100 张表和 24、48 并发。[双实例持续压测](asset-search-soak.md)覆盖每库 15 分钟并发、独立连接池、跨实例撤权与恢复、深页和尾页、Lance 清单更新。云端延迟和跨主机网络仍未验证。[Spark 扫描作业](../../lakehouse-rest-optimizer/src/main/java/io/github/melin/lakehouse/rest/optimizer/SensitivityScannerJob.java)已用独立 JVM 和本地文件仓库验证。容器调度、对象存储及跨节点恢复未纳入本轮。
 
 ## 数据质量
 
@@ -119,7 +116,7 @@ Flink 需通过 `FlinkLineage` 提交并确认成功或流式提交。Spark 视�
 
 ## 维护、运行与交付
 
-[可靠性复验](reliability-checks.md)覆盖三格式跨清理读取、部分删除后的重试、新 JVM 重放、双库租约失效和密集标签检索。双实例并发加列本轮使用 Paimon 表。
+[可靠性复验](reliability-checks.md)覆盖三格式跨清理读取、部分删除后的重试、新 JVM 重放及双库租约失效。双实例并发加列本轮使用 Paimon 表。
 
 [维护验收](p1-maintenance-acceptance.md)实测本地文件合并或分片合并均为 4 → 1。Paimon、Iceberg 各清理一个孤儿文件。[第三批复验](maintenance-cleanup.md)覆盖两版 Spark，逐个检查旧文件删除、有效文件保留、并发追加、重复清理和回报重试。
 
@@ -147,5 +144,5 @@ Flink 需通过 `FlinkLineage` 提交并确认成功或流式提交。Spark 视�
 
 1. **P0 先核对访问边界。** 有隔离云资源后，对三格式用同一主体执行取票、加策略、再次取票、旧票直读和过期重试。按后端记录拒绝原因与到期时间。对独立存储身份另做负例。交付环境五项沿用原验收条件。
 2. **P1 核对远端读路径。** 本地预览和进程内采样已通过。对象存储接入前先验证服务端凭据范围与到期行为，另行验收集群调度与云端取数。
-3. **P1 补充跨格式回归。** 字段绑定、并发改列、同名复用和历史列身份已复验。已复验分支、标签和本地文件删除异常，真实对象存储故障仍待验证。搜索已记录耗时、线程分配量、SQL 和清单读取次数，已完成双库多实例持续搜索，已测本地密集标签，远端清单和跨主机压力尚未验证。
+3. **P1 补充跨格式回归。** 字段绑定、并发改列、同名复用和历史列身份已复验。已复验分支、标签和本地文件删除异常，真实对象存储故障仍待验证。
 4. **按实际客户端需求启动。** Lance 批量建版本保留 FRS-0059。Flink 接入 Lance、自动续票、指标扫描分别以连接器能力和真实业务用例评估，暂不承诺交付。

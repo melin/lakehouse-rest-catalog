@@ -1,4 +1,4 @@
-# 清理安全、多实例恢复与搜索验收
+# 清理安全与多实例恢复验收
 
 本轮从 `d9dcaa7` 开始，限本机临时仓库、独立服务和隔离数据库。验收不写入生产集群和云端。FRS-0075、0078、0130、0134、0165、0166、0167 继续待验收。FRS-0059 保留[按客户端需要启动的条件](backlog-review-plan.md#frs-0059)。
 
@@ -25,22 +25,10 @@
 - 两个服务同时发起 Paimon 加列，最终 id、parent_note、child_note 均保留，字段 ID 互异。三格式并发改列另见[单服务 Spark 实表回归](schema-concurrency.md)。
 - 关闭独立调度器的数据库时钟连接，续租失败后旧执行立即失效，再次申请不获授权。健康实例依据数据库时间接管，过期接管要求代次递增。恢复后重新领取。该测试未中断其他实例或重启数据库。
 - 强制结束持有租约的子进程，核对旧代次无法续租、释放或覆盖新结果。本次 30 秒 TTL 下，MySQL 和 PostgreSQL 从库内到期到接管分别为 85 ms 和 53 ms，代次均从 2 变为 3。每库两个维护任务各提交一次，三次外部尝试得到两个去重副作用、两条审计和两次确认。
-- 撤权与恢复沿用[双 JVM 持续搜索](asset-search-soak.md)。质量调度与回写、扫描派发和回调重放分别由 QualityScheduleTests、QualityAlertMetricsTests、SensitivityPushScanTests 和 SensitivityScheduleApiTests 回归。未将这些接口测试计作真实集群验收。
-
-## 密集标签检索
-
-用 AssetSearchPerformanceTests 和 `-Dsearch.benchmark=true` 在 H2 上构造 4,100 张表，其中 100 张 Lance 表各有 10 个标签。每组预热后测五次，耗时和当前线程分配取中位数，SQL 数和清单读取取最后一次。改造前后结果摘要一致。并行测试负载会影响耗时，回归断言采用读取次数和命中数。
-
-| 标签查询 | 耗时 ms | 分配 MiB | SQL | 本地清单读取 |
-| --- | --- | --- | --- | --- |
-| 无匹配 | 340.98 → 26.56 | 15.21 → 1.23 | 15 → 13 | 100 → 0 |
-| 命中一张表的 10 个标签 | 400.01 → 31.32 | 15.18 → 1.50 | 15 → 15 | 100 → 1 |
-
-并行执行 Spark、双库和服务端回归时再测，未命中和单表命中的中位耗时为 88.13 ms、636.85 ms。清单读取仍为 0、1，分配为 1.23、1.49 MiB，SQL 为 13、15，结果摘要不变。上述时间只反映各次本地运行，不能推断线上延迟或保证所有查询更快。
+- 质量调度与回写、扫描派发和回调重放分别由 QualityScheduleTests、QualityAlertMetricsTests、SensitivityPushScanTests 和 SensitivityScheduleApiTests 回归。未将这些接口测试计作真实集群验收。
 
 ## 监控
 
 沿用受保护的 Prometheus 端点和现有开关。以下指标仅在开启监控时导出。
 
-- `lakehouse_search_seconds_bucket` 按 operation 区分 ALL、TABLE、COLUMN、TAG，按 result 区分 hit、miss、error。计时包含搜索排队和查询，不含点击凭证生成。未记录关键词和资产坐标。
 - `lakehouse_scheduler_lease_lost_total` 按已登记通道和失效原因计数，未知通道归入 other。renewal_error 优先排查连接池和数据库，timeout 检查长停顿及心跳延迟，owner_changed_or_expired 核对数据库租约及代次。正常关闭不计入失效。
