@@ -14,7 +14,7 @@ import org.springframework.test.context.TestContextManager;
 
 /** 两个 JVM 独立启动应用上下文，共用临时库和 FILE 仓库。阶段间排空请求后变更授权或清单。 */
 public final class AssetSearchSoak {
-    private static final int CLIENTS = 24;
+    private static final int CLIENTS = Integer.parseInt(System.getenv().getOrDefault("SEARCH_CLIENTS", "24"));
     private final AssetSearchLoadTests fixture;
     private final Path root;
     private final String node;
@@ -90,6 +90,7 @@ public final class AssetSearchSoak {
     }
 
     private void exercise(int seconds) throws Exception {
+        assertTrue(CLIENTS >= 6 && CLIENTS <= 96);
         var grant = fixture.grants.findById("bench_lance").orElseThrow();
         System.out.printf("SOAK node=%s pid=%d vendor=%s%n", node, ProcessHandle.current().pid(),
                 System.getenv("SEARCH_VENDOR"));
@@ -120,6 +121,12 @@ public final class AssetSearchSoak {
             }
             barrier("record" + phase);
         }
+        if (Boolean.parseBoolean(System.getenv("SEARCH_MIXED_WIDTH"))) {
+            assertTrue(AssetSearchLoadTests.refills.get() > 0);
+        }
+        assertTrue(AssetSearchLoadTests.maxBatch.get() > 0);
+        System.out.printf("SOAK budget=%s clients=%d maxBytes=%d refills=%d%n",
+                node, CLIENTS, AssetSearchLoadTests.maxBatch.get(), AssetSearchLoadTests.refills.get());
     }
 
     private List<Case> cases(int phase) {

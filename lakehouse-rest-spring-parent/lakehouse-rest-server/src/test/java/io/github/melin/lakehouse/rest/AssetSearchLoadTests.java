@@ -76,6 +76,41 @@ class AssetSearchLoadTests {
         }
     }
 
+    static final java.util.concurrent.atomic.AtomicLong maxBatch = new java.util.concurrent.atomic.AtomicLong();
+    static final AtomicInteger refills = new AtomicInteger();
+    private static final AtomicInteger oversized = new AtomicInteger();
+
+    private static Object measuredRepository(Object bean) {
+        var proxy = new ProxyFactory(bean);
+        proxy.addAdvice((MethodInterceptor) call -> {
+            Object result = call.proceed();
+            String method = call.getMethod().getName();
+            if (method.equals("searchRows") || method.equals("searchNamedRows") || method.equals("searchByIds")) {
+                if (method.equals("searchByIds")) refills.incrementAndGet();
+                List<?> rows = (List<?>) result;
+                long bytes = 0;
+                for (var item : rows) {
+                    var row = (TableRepository.SearchRow) item;
+                    if (row.schemaDoc() == null) continue;
+                    if (current.get() == null) {
+                        // 仅串行预检额外编码，避免计时阶段为统计再分配一份大字节数组。
+                        assertEquals(row.schemaDoc().getBytes(java.nio.charset.StandardCharsets.UTF_8).length,
+                                row.schemaBytes());
+                    }
+                    bytes += row.schemaBytes();
+                }
+                if (bytes > TableRepository.SEARCH_BATCH_BYTES) {
+                    assertEquals(1, rows.size(), "超出字节预算必须单独读取");
+                    oversized.incrementAndGet();
+                } else {
+                    maxBatch.accumulateAndGet(bytes, Math::max);
+                }
+            }
+            return result;
+        });
+        return proxy.getProxy();
+    }
+
     // 长时间压测不保留调用历史，只统计当前线程在本次搜索中读取了几份真实清单。
     @TestConfiguration(proxyBeanMethods = false)
     static class ManifestCounter {
@@ -99,6 +134,7 @@ class AssetSearchLoadTests {
             return new BeanPostProcessor() {
                 @Override
                 public Object postProcessAfterInitialization(Object bean, String name) {
+                    if (bean instanceof TableRepository) return measuredRepository(bean);
                     if (!(bean instanceof LanceCatalogSupport)) return bean;
                     var proxy = new ProxyFactory(bean);
                     proxy.setProxyTargetClass(true);
@@ -172,8 +208,8 @@ class AssetSearchLoadTests {
                 // 按搜索游标排列，让第一批全是窄表，随后连续的宽表落在扩容页内。
                 rows.sort(Comparator.comparing(row -> (String) row[0]));
                 String profile = System.getenv().getOrDefault("SEARCH_SCHEMA_PROFILE", "same");
-                assertTrue(Set.of("same", "distinct", "ultra").contains(profile));
-                int width = profile.equals("ultra") ? 4096 : 512;
+                assertTrue(Set.of("same", "distinct", "ultra", "continuous").contains(profile));
+                int width = profile.equals("ultra") || profile.equals("continuous") ? 4096 : 512;
                 int count = profile.equals("ultra") ? 128 : 512;
                 var fields = new StringJoiner(",", "{\"fields\":[", "");
                 fields.add("{\"id\":1,\"name\":\"amount\",\"type\":\"int\"}");
@@ -188,11 +224,14 @@ class AssetSearchLoadTests {
                 System.out.printf("LOAD wide=%d fields=%d profile=%s chars=%d%n",
                         count, width, profile, rows.get(512)[6].toString().length());
             }
-            jdbc.batchUpdate("""
+            // 分段插入，避免超宽表夹具本身触发驱动报文上限。
+            for (int from = 0; from < rows.size(); from += 64) {
+                jdbc.batchUpdate("""
                     insert into lakehouse_table (id,catalog_id,database_id,name,table_type,path_value,schema_doc,
                       managed_versioning,external_flag,schema_id,properties_json,owner)
                     values (?,?,?,?,?,?,?,false,false,0,'{}','root')
-                    """, rows);
+                    """, rows.subList(from, Math.min(from + 64, rows.size())));
+            }
         }
         jdbc.execute(MYSQL ? "analyze table lakehouse_table" : "analyze lakehouse_table");
         System.out.println("LOAD version=" + jdbc.queryForObject("select version()", String.class));
@@ -201,6 +240,9 @@ class AssetSearchLoadTests {
                 && !"same".equals(System.getenv().getOrDefault("SEARCH_SCHEMA_PROFILE", "same"))) {
             // 独立从主键顺序确定目标，不允许把首张表的列定义误用于后续表。
             int count = "ultra".equals(System.getenv("SEARCH_SCHEMA_PROFILE")) ? 128 : 512;
+            if ("continuous".equals(System.getenv("SEARCH_SCHEMA_PROFILE"))) {
+                checkOversized();
+            }
             for (int index : List.of(0, count - 1)) {
                 String expected = jdbc.queryForObject("""
                         select name from lakehouse_table where catalog_id='bench_paimon'
@@ -238,6 +280,26 @@ class AssetSearchLoadTests {
         grants.deleteById("bench_lance");
         execute(new Case("revoke", "reader", Kind.COLUMN, 0, 2, 0,
                 List.of("orders_0/bench_iceberg", "orders_0/bench_paimon")));
+    }
+
+    private void checkOversized() {
+        String id = jdbc.queryForObject("""
+                select id from lakehouse_table where catalog_id='bench_paimon' order by id limit 1 offset 512
+                """, String.class);
+        String original = jdbc.queryForObject("select schema_doc from lakehouse_table where id=?", String.class, id);
+        String large = "{\"padding\":\"" + "界".repeat(700000) + "\"," + original.substring(1);
+        int before = oversized.get();
+        try {
+            jdbc.update("update lakehouse_table set schema_doc=? where id=?", large, id);
+            RequestContext.setPrincipal("root");
+            assertEquals(1, search.search(new Query("marker_0_end", Kind.COLUMN,
+                    "bench_paimon", null, null, 0, 20)).total());
+            assertEquals(before + 1, oversized.get());
+            System.out.println("LOAD oversizedBytes=" + large.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+        } finally {
+            RequestContext.clear();
+            jdbc.update("update lakehouse_table set schema_doc=? where id=?", original, id);
+        }
     }
 
     record Case(String label, String user, Kind kind, int offset, int total, int manifests,
