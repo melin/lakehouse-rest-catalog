@@ -1,5 +1,7 @@
 # Kubernetes 部署
 
+使用 [v1.0.0 正式版](../../docs/releases/v1.0.0.md) 时，将下方应用清单副本中 `prepare-warehouse` 与 `lakehouse-rest-server` 的本地构建镜像同时替换为 `registry.cn-hangzhou.aliyuncs.com/melin_1204/lakehouse-rest-catalog@sha256:cc403d1d51753bf1d2079b0bb4d833beaacba60b80c95cbacaae7b54da8d5069`。已有部署可只更新这两个容器的镜像，保留原有配置和 PVC。
+
 应用和仓库卷独立管理。首次部署先检查存储类，再创建 PVC 和应用。
 
 ```bash

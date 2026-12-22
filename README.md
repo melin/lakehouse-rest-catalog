@@ -1,6 +1,6 @@
 # LakeHouse Catalog Server（Spring Boot + JPA）
 
-[版本记录](CHANGELOG.md) · [功能需求台账（FRS）](FRS.md) · 按编号查看需求、验收场景和核对记录。
+[v1.0.0 正式版](https://github.com/melin/lakehouse-rest-catalog/releases/tag/v1.0.0) · [版本记录](CHANGELOG.md) · [功能需求台账（FRS）](FRS.md) · 按编号查看需求、验收场景和核对记录。
 
 自托管的多协议 **LakeHouse Catalog 服务端**：一个 Spring Boot 进程、一套 MySQL 元数据，同时提供
 **Apache Paimon**、**Apache Iceberg** 与 **Lance** 三套 REST Catalog 协议。Flink / Spark 等引擎通过
