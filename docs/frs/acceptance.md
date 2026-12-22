@@ -1697,23 +1697,27 @@ FRS-0165 通过
 
 ## FRS-0166
 
-**P1 · 缺验收证据**　只读确认现有 longhorn RWX 卷 Bound，未进行迁移、跨节点写入或卸载。 [第六批记录](p1-maintenance-acceptance.md#frs-0166)。
+**P1 · 已通过**　[RC.2 集群验收](k8s-rc2.md#frs-0166) · [第六批只读基线](p1-maintenance-acceptance.md#frs-0166)。
 
 [deployment · 共享仓库持久化](../../openspec/specs/deployment/spec.md#requirement-共享仓库持久化) · [原始范围](../../deploy/kubernetes/README.md) · 核对 Longhorn RWX PVC、原仓库路径、跨节点读写、卸载保留及迁移前检查。
 
 - 实现与配置 · [warehouse-pvc.yaml](../../deploy/kubernetes/warehouse-pvc.yaml)、[lakehouse-rest.yaml](../../deploy/kubernetes/lakehouse-rest.yaml)
 - 场景验收 FRS-0166 · 加载部署和独立仓库 PVC 清单 · 通过 · 仓库卷引用独立 PVC，禁止 hostPath。[verify-k8s-manifests.py](../../scripts/verify-k8s-manifests.py)（静态校验）
-- 场景验收 FRS-0166 · 检查 Longhorn RWX 与原路径、迁移前状态、跨节点读写和卸载后的卷保留 · 待验收 · 卷可跨节点挂载，卸载应用后保留已有数据。
+- 场景验收 FRS-0166 · 检查 Longhorn RWX 与原路径、迁移前状态、跨节点读写和卸载后的卷保留 · 通过 · 原 Longhorn RWX 卷在 node1、node4、node2 读写校验通过，卸载独立测试工作负载并重建后 PVC 身份与文件摘要不变。 [实测记录](k8s-rc2.md#frs-0166)
+
+FRS-0166 通过
 
 ## FRS-0167
 
-**P1 · 缺验收证据**　只读确认现有工作负载使用 RollingUpdate，未触发升级。 [第六批记录](p1-maintenance-acceptance.md#frs-0167)。
+**P1 · 已通过**　[RC.2 集群验收](k8s-rc2.md#frs-0167) · [第六批只读基线](p1-maintenance-acceptance.md#frs-0167)。
 
 [deployment · 滚动升级与服务探针](../../openspec/specs/deployment/spec.md#requirement-滚动升级与服务探针) · [原始范围](../../deploy/kubernetes/README.md) · 验证新 Pod 就绪后旧 Pod 退出，鉴权开启时 NodePort 和控制台可用。
 
 - 实现与配置 · [lakehouse-rest.yaml](../../deploy/kubernetes/lakehouse-rest.yaml)
 - 场景验收 FRS-0167 · 加载 Deployment 与 Service 配置 · 通过 · 探针端口匹配容器，Service 选择目标 Pod。[verify-k8s-manifests.py](../../scripts/verify-k8s-manifests.py)（静态校验）
-- 场景验收 FRS-0167 · 实际滚动升级时记录新旧 Pod 时序及鉴权下 NodePort 和控制台响应 · 待验收 · 新副本就绪后切换流量，公开入口和受保护接口遵循认证配置。
+- 场景验收 FRS-0167 · 实际滚动升级时记录新旧 Pod 时序及鉴权下 NodePort 和控制台响应 · 通过 · 修订 8 升至 9，新端点就绪后旧端点退出。590 轮控制台 200、匿名配置与目录 401，登录后目录与搜索结果一致。 [实测记录](k8s-rc2.md#frs-0167)
+
+FRS-0167 通过
 
 ## FRS-0168
 

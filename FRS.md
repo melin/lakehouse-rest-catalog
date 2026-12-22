@@ -158,8 +158,8 @@
 | FRS-0163 | operations | [数据库初始化与升级](openspec/specs/operations/spec.md#requirement-数据库初始化与升级) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0163) |
 | FRS-0164 | operations | [生产配置与运行保护](openspec/specs/operations/spec.md#requirement-生产配置与运行保护) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0164) |
 | FRS-0165 | operations | [双架构镜像发布](openspec/specs/operations/spec.md#requirement-双架构镜像发布) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0165) |
-| FRS-0166 | deployment | [共享仓库持久化](openspec/specs/deployment/spec.md#requirement-共享仓库持久化) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0166) |
-| FRS-0167 | deployment | [滚动升级与服务探针](openspec/specs/deployment/spec.md#requirement-滚动升级与服务探针) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0167) |
+| FRS-0166 | deployment | [共享仓库持久化](openspec/specs/deployment/spec.md#requirement-共享仓库持久化) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0166) |
+| FRS-0167 | deployment | [滚动升级与服务探针](openspec/specs/deployment/spec.md#requirement-滚动升级与服务探针) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0167) |
 | FRS-0168 | storage | [读写票据隔离](openspec/specs/storage/spec.md#requirement-读写票据隔离) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0168) |
 | FRS-0169 | vending | [云存储兼容矩阵](openspec/specs/vending/spec.md#requirement-云存储兼容矩阵) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0169) |
 | FRS-0170 | operations | [接口文档与兼容检查](openspec/specs/operations/spec.md#requirement-接口文档与兼容检查) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0170) |
@@ -242,11 +242,11 @@
 
 ### 其余模块（62 条）
 
-[P1 复核与开发验收计划](docs/frs/p1-review-plan.md)初始有 61 条待验收需求、67 个开放场景。[第一批目录协议验收](docs/frs/p1-catalog-acceptance.md)通过 13 条，含原已通过的 FRS-0020。[第二批存量库与多实例验收](docs/frs/p1-coordination-acceptance.md)通过 7 条。[第三批实表读写与血缘验收](docs/frs/p1-warehouse-acceptance.md)通过 13 条、15 个场景。[第四批数据质量与写入恢复验收](docs/frs/p1-quality-acceptance.md)通过 9 条、13 个场景。[第五批扫描、预览与控制台验收](docs/frs/p1-scan-console-acceptance.md)通过 11 条、11 个场景。[第六批维护与交付环境验收](docs/frs/p1-maintenance-acceptance.md)通过 3 条，集群联调与外部发布仍待验收。[K8s 实测](docs/frs/k8s-optimizer-acceptance.md)已核对自建集群探活、失败回调与取消。FRS-0130 仍缺 EKS、AKS，FRS-0134 已通过 RustFS STS 非空表合并、回调及一致性验收。[RC.1](docs/releases/v1.0.0-rc.1.md) 已核对 ACR 双架构发布。P1 累计通过 59/62，剩余 3 条、3 个开放场景。
+[P1 复核与开发验收计划](docs/frs/p1-review-plan.md)初始有 61 条待验收需求、67 个开放场景。[第一批目录协议验收](docs/frs/p1-catalog-acceptance.md)通过 13 条，含原已通过的 FRS-0020。[第二批存量库与多实例验收](docs/frs/p1-coordination-acceptance.md)通过 7 条。[第三批实表读写与血缘验收](docs/frs/p1-warehouse-acceptance.md)通过 13 条、15 个场景。[第四批数据质量与写入恢复验收](docs/frs/p1-quality-acceptance.md)通过 9 条、13 个场景。[第五批扫描、预览与控制台验收](docs/frs/p1-scan-console-acceptance.md)通过 11 条、11 个场景。[第六批维护与交付环境验收](docs/frs/p1-maintenance-acceptance.md)通过 3 条，集群联调与外部发布仍待验收。[K8s 实测](docs/frs/k8s-optimizer-acceptance.md)已核对自建集群探活、失败回调与取消。FRS-0130 仍缺 EKS、AKS，FRS-0134 已通过 RustFS STS 非空表合并、回调及一致性验收。[RC.1](docs/releases/v1.0.0-rc.1.md) 已核对 ACR 双架构发布。[RC.2 集群复验](docs/frs/k8s-rc2.md)通过 FRS-0166、FRS-0167。P1 累计通过 61/62，剩余 FRS-0130 的 EKS、AKS 验收。
 
-**缺验收证据（3）**
+**缺验收证据（1）**
 
-- [FRS-0130 集群类型与探活](docs/frs/acceptance.md#frs-0130)、[FRS-0166 共享仓库持久化](docs/frs/acceptance.md#frs-0166)、[FRS-0167 滚动升级与服务探针](docs/frs/acceptance.md#frs-0167)
+- [FRS-0130 集群类型与探活](docs/frs/acceptance.md#frs-0130)
 
 **已有证据通过（1）**
 
