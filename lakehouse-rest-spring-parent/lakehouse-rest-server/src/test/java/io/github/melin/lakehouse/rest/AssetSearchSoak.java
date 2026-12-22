@@ -144,7 +144,7 @@ public final class AssetSearchSoak {
         var latency = new ArrayList<Long>();
         var checks = new ArrayList<Long>();
         // 按实际执行的查询归类，任务完成顺序与请求分配顺序不同。
-        var byCase = queries.stream().map(q -> new ConcurrentLinkedQueue<Long>()).toList();
+        var byCase = queries.stream().map(q -> new ConcurrentLinkedQueue<AssetSearchLoadTests.Timing>()).toList();
         var job = probe.scheduleWithFixedDelay(() -> {
             peak.accumulateAndGet(metrics.getActiveConnections(), Math::max);
             waiting.accumulateAndGet(metrics.getThreadsAwaitingConnection(), Math::max);
@@ -164,9 +164,9 @@ public final class AssetSearchSoak {
                     while (!Thread.currentThread().isInterrupted()
                             && System.nanoTime() - start < TimeUnit.SECONDS.toNanos(seconds)) {
                         int index = next.getAndIncrement() % queries.size();
-                        long duration = fixture.execute(queries.get(index));
-                        times.add(duration);
-                        byCase.get(index).add(duration);
+                        var timing = fixture.timed(queries.get(index));
+                        times.add(timing.total);
+                        byCase.get(index).add(timing);
                     }
                     return times;
                 }));
@@ -188,14 +188,31 @@ public final class AssetSearchSoak {
             manifests += queries.get(i % queries.size()).manifests();
         }
         for (int i = 0; i < queries.size(); i++) {
-            var samples = new ArrayList<>(byCase.get(i));
+            var samples = byCase.get(i).stream().map(t -> t.total).sorted().toList();
             assertEquals(counts[i], samples.size());
-            Collections.sort(samples);
+
             System.out.printf(Locale.ROOT, "SOAK case=%s node=%s phase=%d n=%d p95=%.1f p99=%.1f max=%.1f%n",
                     queries.get(i).label(), node, phase, samples.size(), percentile(samples, .95),
                     percentile(samples, .99), percentile(samples, 1));
         }
         Collections.sort(latency);
+        // 只统计同一批尾部请求，避免把不同请求的分位数相加。
+        long threshold = latency.get((int) Math.ceil(latency.size() * .99) - 1);
+        long queue = 0, sql = 0, lance = 0, total = 0, slow = 0;
+        for (var group : byCase) {
+            for (var t : group) {
+                if (t.total < threshold) continue;
+                slow++;
+                total += t.total;
+                queue += t.queue;
+                sql += t.sql;
+                lance += t.lance;
+            }
+        }
+        double divisor = slow * 1e6;
+        System.out.printf(Locale.ROOT, "SOAK tail=%s phase=%d n=%d total=%.2f queue=%.2f sql=%.2f lance=%.2f other=%.2f%n",
+                node, phase, slow, total / divisor, queue / divisor, sql / divisor, lance / divisor,
+                (total - queue - sql - lance) / divisor);
         Collections.sort(checks);
         System.out.printf(Locale.ROOT, "SOAK node=%s phase=%d sec=%.2f n=%d qps=%.2f p50=%.1f p95=%.1f p99=%.1f "
                         + "active=%d waiting=%d checks=%d probe95=%.1f probeMax=%.1f manifests=%d cases=%s%n",

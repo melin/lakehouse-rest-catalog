@@ -7,6 +7,7 @@ import io.github.melin.lakehouse.rest.domain.entity.*;
 import io.github.melin.lakehouse.rest.domain.repo.*;
 import io.github.melin.lakehouse.rest.lance.LanceManifestFixture;
 import io.github.melin.lakehouse.rest.lance.service.LanceCatalogSupport;
+import io.github.melin.lakehouse.rest.service.AssetSearchExecution;
 import io.github.melin.lakehouse.rest.service.AssetSearchService;
 import io.github.melin.lakehouse.rest.service.AssetSearchService.*;
 import java.nio.file.*;
@@ -45,6 +46,7 @@ class AssetSearchLoadTests {
         config.add("spring.flyway.locations", () -> "classpath:db/migration/" + (MYSQL ? "mysql" : "postgresql"));
         config.add("spring.datasource.url", () -> url + (MYSQL ? "?sslMode=DISABLED&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true" : "?reWriteBatchedInserts=true"));
         config.add("spring.datasource.driver-class-name", () -> MYSQL ? "com.mysql.cj.jdbc.Driver" : "org.postgresql.Driver");
+        config.add("spring.jpa.properties.hibernate.session.events.auto", () -> SqlListener.class.getName());
         config.add("spring.datasource.username", () -> MYSQL ? "root" : "postgres");
         config.add("spring.datasource.password", () -> System.getenv("SEARCH_DB_PASS"));
     }
@@ -58,9 +60,40 @@ class AssetSearchLoadTests {
     @TempDir Path root;
     private static final ThreadLocal<AtomicInteger> reads = ThreadLocal.withInitial(AtomicInteger::new);
 
+    static final class Timing {
+        long queue, sql, lance, total;
+    }
+
+    private static final ThreadLocal<Timing> current = new ThreadLocal<>();
+
+    public static class SqlListener implements org.hibernate.SessionEventListener {
+        private long start;
+
+        @Override public void jdbcExecuteStatementStart() { start = System.nanoTime(); }
+        @Override public void jdbcExecuteStatementEnd() {
+            var timing = current.get();
+            if (timing != null) timing.sql += System.nanoTime() - start;
+        }
+    }
+
     // 长时间压测不保留调用历史，只统计当前线程在本次搜索中读取了几份真实清单。
     @TestConfiguration(proxyBeanMethods = false)
     static class ManifestCounter {
+        @Bean
+        @org.springframework.context.annotation.Primary
+        AssetSearchExecution timedExecution(org.springframework.transaction.PlatformTransactionManager manager,
+                @org.springframework.beans.factory.annotation.Value("${spring.datasource.hikari.maximum-pool-size}") int size,
+                @org.springframework.beans.factory.annotation.Value("${lakehouse.rest.search.max-concurrent:0}") int limit) {
+            return new AssetSearchExecution(manager, size, limit) {
+                @Override protected boolean acquirePermit() throws InterruptedException {
+                    long start = System.nanoTime();
+                    boolean held = super.acquirePermit();
+                    current.get().queue += System.nanoTime() - start;
+                    return held;
+                }
+            };
+        }
+
         @Bean
         static BeanPostProcessor countManifestReads() {
             return new BeanPostProcessor() {
@@ -70,8 +103,16 @@ class AssetSearchLoadTests {
                     var proxy = new ProxyFactory(bean);
                     proxy.setProxyTargetClass(true);
                     proxy.addAdvice((MethodInterceptor) call -> {
-                        if (call.getMethod().getName().equals("manifest")) reads.get().incrementAndGet();
-                        return call.proceed();
+                        if (!call.getMethod().getName().equals("manifest") || current.get() == null) {
+                            return call.proceed();
+                        }
+                        reads.get().incrementAndGet();
+                        long start = System.nanoTime();
+                        try {
+                            return call.proceed();
+                        } finally {
+                            current.get().lance += System.nanoTime() - start;
+                        }
                     });
                     return proxy.getProxy();
                 }
@@ -161,7 +202,11 @@ class AssetSearchLoadTests {
     record Case(String label, String user, Kind kind, int offset, int total, int manifests,
                         List<String> expected) {}
 
-    long execute(Case q) {
+    long execute(Case q) { return timed(q).total; }
+
+    Timing timed(Case q) {
+        var timing = new Timing();
+        current.set(timing);
         RequestContext.setPrincipal(q.user);
         var query = new Query(q.kind == Kind.TABLE ? "orders" : "amount", q.kind, null, null, null, q.offset, 20);
         try {
@@ -171,8 +216,12 @@ class AssetSearchLoadTests {
             assertEquals(q.total, result.total(), q.label);
             assertEquals(q.expected, result.hits().stream().map(h -> h.table() + "/" + h.catalog()).toList(), q.label);
             assertEquals(q.manifests, reads.get().get(), q.label);
-            return duration;
+            timing.total = duration;
+            assertTrue(timing.queue > 0 && timing.sql > 0, "未采集到搜索排队或 SQL 耗时");
+            assertEquals(q.manifests > 0, timing.lance > 0);
+            return timing;
         } finally {
+            current.remove();
             reads.remove();
             RequestContext.clear();
         }

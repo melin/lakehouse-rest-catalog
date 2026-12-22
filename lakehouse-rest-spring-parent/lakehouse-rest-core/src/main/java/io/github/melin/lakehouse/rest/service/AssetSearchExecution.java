@@ -25,9 +25,13 @@ public class AssetSearchExecution {
         transaction.setReadOnly(true);
     }
 
+    protected boolean acquirePermit() throws InterruptedException {
+        return permits.tryAcquire(30, TimeUnit.SECONDS);
+    }
+
     public <T> T read(Supplier<T> operation) {
         try {
-            if (!permits.tryAcquire(30, TimeUnit.SECONDS)) {
+            if (!acquirePermit()) {
                 throw new ApiException(503, null, null, "Asset search is busy, retry later");
             }
         } catch (InterruptedException interrupted) {
