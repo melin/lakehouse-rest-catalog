@@ -222,6 +222,24 @@ class AssetSearchTests {
                 .hits().get(0).description());
     }
 
+    @Test void identicalInlineColumnsStillApplyEachTablePolicy() {
+        var rows = List.of("a", "b", "c").stream().map(name -> new TableRepository.SearchRow(
+                name, "paimon", "paimon", name, "ops", null, "{}", Map.of())).toList();
+        when(tables.searchRows(eq("paimon"), eq(""), any())).thenReturn(rows);
+        var schema = mock(GovernanceSchemaService.SearchSchema.class);
+        when(schemas.searchSchema(any())).thenReturn(schema);
+        when(schema.columns()).thenReturn(List.of(new ScanColumn("amount", "int", null)));
+        when(scope.preview(any(), argThat(t -> "b".equals(t.getName())), any(), any()))
+                .thenReturn(new DataPolicyService.PreviewPolicy(
+                        "hash", 1, null, Map.of("amount", Map.of()), List.of(), List.of()));
+        var q = new Query("amount", Kind.COLUMN, "paimon", null, null, 0, 10);
+        assertEquals(List.of("a", "c"), search.search(q).hits().stream().map(Hit::table).toList());
+        verify(schema).columns();
+        verify(scope, times(3)).preview(any(), any(), any(), any());
+        search.search(q);
+        verify(schema, times(2)).columns();
+    }
+
     @Test void wideRowsReduceNextPageSizeWithoutLosingCursor() {
         var first = new TableRepository.SearchRow("a", "paimon", "paimon", "a", "ops", null, null, Map.of());
         var wide = new TableRepository.SearchRow("b", "paimon", "paimon", "b", "ops", null,

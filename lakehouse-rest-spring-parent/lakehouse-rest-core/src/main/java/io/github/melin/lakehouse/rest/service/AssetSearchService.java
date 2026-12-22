@@ -12,6 +12,7 @@ import io.github.melin.lakehouse.rest.domain.repo.TableRepository;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos.Access;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos.ResourceType;
 import io.github.melin.lakehouse.rest.scan.ColumnRefs;
+import io.github.melin.lakehouse.rest.scan.ScanColumn;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.LanceErrors.LanceException;
 import java.util.*;
@@ -104,6 +105,21 @@ public class AssetSearchService {
         }
     }
 
+    /** 仅复用同一目录本次遍历中内容相同的内联列定义。授权、绑定和标签仍逐表校验。 */
+    private static final class InlineColumns {
+        private String previous;
+        private List<ScanColumn> columns;
+
+        List<ScanColumn> read(String doc, GovernanceSchemaService.SearchSchema schema) {
+            if (doc == null || doc.isBlank()) return schema.columns();
+            if (!doc.equals(previous)) {
+                columns = schema.columns();
+                previous = doc;
+            }
+            return columns;
+        }
+    }
+
     private static void check(boolean ok, String error) {
         if (!ok) throw ApiException.badRequest(error);
     }
@@ -161,6 +177,7 @@ public class AssetSearchService {
             namespaces.put(db.getId(), db.getName());
         }
         var comments = new TableComments();
+        var inline = new InlineColumns();
         java.util.function.Consumer<TableRepository.SearchRow> collect = row -> {
             String db = namespaces.get(row.databaseId());
             if (db == null || !q.matches(q.owner(), row.owner()) || !selector.test(db, row.name())) return;
@@ -171,7 +188,7 @@ public class AssetSearchService {
             if (scope == null) return;
             var labels = byTable.getOrDefault(new Key(db, row.name()), List.of());
             if (q.kind() == Kind.TAG && labels.isEmpty()) return;
-            columns(q, rank, matches, asset, scope, labels, showTags);
+            columns(q, rank, matches, asset, scope, labels, showTags, inline);
         };
         if (explicit.isPresent()) {
             namespaces.forEach((id, db) -> {
@@ -213,13 +230,13 @@ public class AssetSearchService {
     }
 
     private void columns(Query q, KeywordRank rank, Window matches, Asset asset, DataPolicyService.SearchPolicies scope,
-                         List<ColumnTagEntity> labels, boolean showTags) {
+                         List<ColumnTagEntity> labels, boolean showTags, InlineColumns inline) {
         var table = asset.row().table();
         var visible = new HashSet<String>();
         try {
             var schema = schemas.searchSchema(table);
             var policy = scope.preview(asset.database(), table, schema, TagMaskExpander.loaded(labels, schema));
-            for (var col : schema.columns()) {
+            for (var col : inline.read(table.getSchemaDoc(), schema)) {
                 if (policy != null && (policy.hiddenColumns().contains(col.name())
                         || policy.masks().containsKey(col.name()))) continue;
                 if (showTags && !labels.isEmpty()) visible.add(col.name());
