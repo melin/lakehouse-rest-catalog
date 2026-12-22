@@ -1768,7 +1768,7 @@ FRS-0171 通过
 - 场景验收 FRS-0173 · 筛选与详情导航 · 通过 · 控制台三格式表路由、格式及负责人筛选测试通过。
 - 场景验收 FRS-0173 · 大目录按需读取 · 通过 · 4,100 张表中，表名和空标签查询读取 0 份清单，受限列查询只读取 1 份。 [第五批复验](asset-search.md#第五批大目录性能对比)
 - 场景验收 FRS-0173 · 并发搜索与连接保护 · 通过 · MySQL、PostgreSQL 各以 12 个连接验收 24 和 48 并发，另验证中断与异常释放。 [双库复验](asset-search-load.md)
-- 场景验收 FRS-0173 · 多实例持续搜索与连接保护 · 通过 · MySQL 与 PostgreSQL 各运行 5 段持续负载，每段 180 秒，每实例 24 个客户端。 [双实例持续压测](asset-search-soak.md) · [RC 常开服务器对照](../releases/v1.0.0-rc.1-stability.md#常开服务器搜索对照) · [混合宽表与 MySQL 调优](asset-search-width.md) · [差异宽表与超宽表](asset-search-distinct.md) · [Schema 字节分批与连续超宽表](asset-search-bytes.md)
+- 场景验收 FRS-0173 · 多实例持续搜索与连接保护 · 通过 · MySQL 与 PostgreSQL 各运行 5 段持续负载，每段 180 秒，每实例 24 个客户端。 [双实例持续压测](asset-search-soak.md) · [RC 常开服务器对照](../releases/v1.0.0-rc.1-stability.md#常开服务器搜索对照) · [混合宽表与 MySQL 调优](asset-search-width.md) · [差异宽表与超宽表](asset-search-distinct.md) · [Schema 字节分批与连续超宽表](asset-search-bytes.md) · [分页回查与单次解析](asset-search-page.md)
 
 FRS-0173 通过
 
