@@ -61,7 +61,7 @@ class AssetSearchLoadTests {
     private static final ThreadLocal<AtomicInteger> reads = ThreadLocal.withInitial(AtomicInteger::new);
 
     static final class Timing {
-        long queue, sql, lance, total;
+        long queue, sql, lance, total, fetchedSchemas;
     }
 
     private static final ThreadLocal<Timing> current = new ThreadLocal<>();
@@ -88,6 +88,7 @@ class AssetSearchLoadTests {
             if (method.equals("searchRows") || method.equals("searchNamedRows") || method.equals("searchByIds")) {
                 if (method.equals("searchByIds")) refills.incrementAndGet();
                 List<?> rows = (List<?>) result;
+                if (current.get() != null && method.equals("searchByIds")) current.get().fetchedSchemas += rows.size();
                 long bytes = 0;
                 for (var item : rows) {
                     var row = (TableRepository.SearchRow) item;
@@ -317,6 +318,9 @@ class AssetSearchLoadTests {
             var result = search.search(query);
             long duration = System.nanoTime() - start;
             assertEquals(q.total, result.total(), q.label);
+            if (q.kind == Kind.TABLE) {
+                assertTrue(timing.fetchedSchemas <= result.hits().size(), "表名命中只回查当前页");
+            }
             assertEquals(q.expected, result.hits().stream().map(h -> h.table() + "/" + h.catalog()).toList(), q.label);
             assertEquals(q.manifests, reads.get().get(), q.label);
             timing.total = duration;

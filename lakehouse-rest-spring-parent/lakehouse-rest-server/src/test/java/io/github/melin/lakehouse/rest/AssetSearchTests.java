@@ -252,6 +252,32 @@ class AssetSearchTests {
         var result = search.search(new Query("orders", Kind.TABLE, "paimon", null, null, 0, 10));
         assertEquals(1, result.total());
         assertEquals("orders_a", result.hits().get(0).name());
+        // 展示页失效后只允许一次普通扫描，重新计算权限、总数和页内排名。
+        verify(tables, times(2)).searchByIds(any(), any(), anyLong());
+    }
+
+    @Test void onlyDisplayedWideNamesReadTheirComments() {
+        var rows = List.of(deferred("c", 2048), deferred("b", 2048), deferred("a", 2048));
+        when(tables.searchRows(eq("paimon"), eq(""), any())).thenReturn(rows);
+        when(tables.searchByIds("paimon", List.of("b"), Integer.MAX_VALUE)).thenReturn(List.of(loaded("b")));
+        var page = search.search(new Query("orders", Kind.TABLE, "paimon", null, null, 1, 1));
+        assertEquals(3, page.total());
+        assertEquals("orders_b", page.hits().get(0).name());
+        assertEquals("完整", page.hits().get(0).description());
+        assertTrue(search.search(new Query("orders", Kind.TABLE, "paimon", null, null, 3, 1)).hits().isEmpty());
+        verify(tables, times(1)).searchByIds(any(), any(), anyLong());
+    }
+
+    @Test void propertyOverrideAndMultiWordCommentStillDetermineRank() {
+        var a = new TableRepository.SearchRow("a", "paimon", "paimon", "orders_a",
+                "ops", null, null, Map.of("comment", "覆盖"), 4096);
+        var b = new TableRepository.SearchRow("ab", "paimon", "paimon", "orders_ab",
+                "ops", null, "{\"comment\":\"orders a\"}", Map.of());
+        when(tables.searchRows(eq("paimon"), eq(""), any())).thenReturn(List.of(a, deferred("ab", 2048)));
+        when(tables.searchByIds("paimon", List.of("ab"), Integer.MAX_VALUE)).thenReturn(List.of(b));
+        var page = search.search(new Query("orders a", Kind.TABLE, "paimon", null, null, 0, 10));
+        assertEquals(List.of("orders_ab", "orders_a"), page.hits().stream().map(Hit::name).toList());
+        assertEquals("覆盖", page.hits().get(1).description());
         verify(tables).searchByIds(any(), any(), anyLong());
     }
 

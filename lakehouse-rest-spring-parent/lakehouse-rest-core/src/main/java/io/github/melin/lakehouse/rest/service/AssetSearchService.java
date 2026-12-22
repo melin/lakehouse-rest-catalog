@@ -49,7 +49,9 @@ public class AssetSearchService {
                       String format, String database, String table, String column) {}
     public record Result(List<Hit> hits, int total) {}
 
-    private record Ranked(int score, Hit hit) {}
+    private record Pending(String catalog, String database, String id, long bytes,
+                           Predicate<TableRepository.SearchRow> visible) {}
+    private record Ranked(int score, Hit hit, Pending pending) {}
     private static final Comparator<Ranked> ORDER = Comparator.comparingInt(Ranked::score).reversed()
             .thenComparing(r -> r.hit().kind())
             .thenComparing(r -> r.hit().name())
@@ -63,12 +65,16 @@ public class AssetSearchService {
     private record Key(String database, String table) {}
 
     /** 堆顶为当前窗口最差结果。总数独立累加，超大偏移不会预分配数组或整数溢出。 */
-    private static final class Window {
+    private final class Window {
         private final long end;
         private final PriorityQueue<Ranked> best = new PriorityQueue<>(ORDER.reversed());
         private int total;
+        private final boolean defer;
 
-        Window(Query q) { end = (long) q.offset() + q.limit(); }
+        Window(Query q, boolean defer) {
+            end = (long) q.offset() + q.limit();
+            this.defer = defer;
+        }
 
         void add(Ranked candidate) {
             total++;
@@ -81,10 +87,39 @@ public class AssetSearchService {
 
         Result page(Query q) {
             if (q.offset() >= total) return new Result(List.of(), total);
+            var page = new ArrayList<Ranked>();
+            while (best.size() > q.offset()) page.add(best.remove());
+            Collections.reverse(page);
             var hits = new ArrayList<Hit>();
-            while (best.size() > q.offset()) hits.add(best.remove().hit());
-            Collections.reverse(hits);
-            return new Result(List.copyOf(hits), total);
+            var groups = new LinkedHashMap<String, List<Pending>>();
+            var positions = new HashMap<String, Integer>();
+            for (var item : page) {
+                var ref = item.pending();
+                if (ref != null) {
+                    positions.put(ref.id(), hits.size());
+                    groups.computeIfAbsent(ref.catalog(), k -> new ArrayList<>()).add(ref);
+                }
+                hits.add(item.hit());
+            }
+            for (var group : groups.entrySet()) {
+                var comments = new TableComments();
+                var refs = group.getValue();
+                loadBatches(group.getKey(), refs, row -> {
+                    var index = positions.get(row.id());
+                    if (index == null) return false;
+                    var ref = page.get(index).pending();
+                    return ref.database().equals(row.databaseId()) && ref.visible().test(row);
+                }, row -> {
+                    int index = positions.get(row.id());
+                    var hit = hits.get(index);
+                    if (!hit.name().equals(row.name()) || !Objects.equals(hit.owner(), row.owner())) return;
+                    hits.set(index, new Hit(hit.kind(), hit.name(), comments.read(row), hit.owner(),
+                            hit.catalog(), hit.format(), hit.database(), hit.table(), null));
+                    positions.remove(row.id());
+                });
+            }
+            // 回查前发生删除、改名或权限变化，交给普通扫描重新计算总数及分页。
+            return positions.isEmpty() ? new Result(List.copyOf(hits), total) : null;
         }
     }
 
@@ -148,11 +183,14 @@ public class AssetSearchService {
         }
         var rank = new KeywordRank(q.query());
         check(!rank.empty(), "Keyword required");
-        return execution.read(() -> search(q, rank));
+        return execution.read(() -> {
+            var result = search(q, rank, q.kind() == Kind.TABLE);
+            return result != null ? result : search(q, rank, false);
+        });
     }
 
-    private Result search(Query q, KeywordRank rank) {
-        var matches = new Window(q);
+    private Result search(Query q, KeywordRank rank, boolean defer) {
+        var matches = new Window(q, defer);
         for (var catalog : catalogs.findAll()) {
             if (q.matches(q.catalog(), catalog.getPrefix()) && q.matches(q.format(), catalog.getCatalogFormat())) {
                 collect(q, catalog, rank, matches);
@@ -194,7 +232,27 @@ public class AssetSearchService {
             String db = namespaces.get(row.databaseId());
             return db != null && q.matches(q.owner(), row.owner()) && selector.test(db, row.name());
         };
-        Consumer<List<TableRepository.SearchRow>> collect = rows -> collectPage(catalog.getId(), rows, visible, row -> {
+        Predicate<TableRepository.SearchRow> needsSchema = row -> {
+            if (!visible.test(row)) return false;
+            String db = namespaces.get(row.databaseId());
+            if (q.kind() == Kind.TAG) return byTable.containsKey(new Key(db, row.name()));
+            if (!matches.defer || !row.deferred()) return true;
+            var asset = new Asset(catalog, db, row);
+            var override = row.properties().get("comment");
+            if (override != null) {
+                asset.add(matches, rank, Kind.TABLE, row.name(), null, override);
+                return false;
+            }
+            // 名称或完整路径已命中时，注释不会提高分数，仅展示页需要它。
+            int score = rank.scoreWithoutDescription(row.name(), asset.path(rank, Kind.TABLE, null));
+            if (score == 0) return true;
+            var hit = new Hit(Kind.TABLE, row.name(), null, row.owner(), prefix,
+                    catalog.getCatalogFormat(), db, row.name(), null);
+            matches.add(new Ranked(score, hit, new Pending(catalog.getId(), row.databaseId(),
+                    row.id(), row.schemaBytes(), visible)));
+            return false;
+        };
+        Consumer<List<TableRepository.SearchRow>> collect = rows -> collectPage(catalog.getId(), rows, needsSchema, visible, row -> {
             String db = namespaces.get(row.databaseId());
             var asset = new Asset(catalog, db, row);
             if (q.accepts(Kind.TABLE)) {
@@ -232,23 +290,30 @@ public class AssetSearchService {
     }
 
     private void collectPage(String catalog, List<TableRepository.SearchRow> rows,
+                             Predicate<TableRepository.SearchRow> needsSchema,
                              Predicate<TableRepository.SearchRow> visible, Consumer<TableRepository.SearchRow> collect) {
+        var refs = new ArrayList<Pending>();
+        for (var row : rows) {
+            if (!needsSchema.test(row)) continue;
+            if (!row.deferred()) collect.accept(row);
+            else refs.add(new Pending(catalog, row.databaseId(), row.id(), row.schemaBytes(), visible));
+        }
+        if (!refs.isEmpty()) loadBatches(catalog, refs, visible, collect);
+    }
+
+    private void loadBatches(String catalog, List<Pending> refs, Predicate<TableRepository.SearchRow> visible,
+                             Consumer<TableRepository.SearchRow> collect) {
         var ids = new ArrayList<String>();
         long largest = 0;
-        for (var row : rows) {
-            if (!visible.test(row)) continue;
-            if (!row.deferred()) {
-                collect.accept(row);
-                continue;
-            }
+        for (var row : refs) {
             // 同一条 SQL 使用同一个单行上限。最大行乘以行数不超预算，单张超限表独读。
-            if (!ids.isEmpty() && Math.max(largest, row.schemaBytes()) > TableRepository.SEARCH_BATCH_BYTES / (ids.size() + 1)) {
+            if (!ids.isEmpty() && Math.max(largest, row.bytes()) > TableRepository.SEARCH_BATCH_BYTES / (ids.size() + 1)) {
                 loadSchemas(catalog, List.copyOf(ids), visible, collect);
                 ids.clear();
                 largest = 0;
             }
             ids.add(row.id());
-            largest = Math.max(largest, row.schemaBytes());
+            largest = Math.max(largest, row.bytes());
         }
         if (!ids.isEmpty()) loadSchemas(catalog, ids, visible, collect);
     }
@@ -314,16 +379,20 @@ public class AssetSearchService {
     }
 
     private record Asset(CatalogEntity catalog, String database, TableRepository.SearchRow row) {
-        void add(Window matches, KeywordRank rank, Kind kind, String name, String column, String text) {
+        String path(KeywordRank rank, Kind kind, String column) {
             String path = null;
             if (kind != Kind.TAG && rank.qualified()) {
                 path = catalog.getPrefix() + "." + database + "." + row.name();
                 if (!ColumnRefs.isTableLevel(column)) path += "." + column;
             }
-            int score = rank.score(name, path, text);
+            return path;
+        }
+
+        void add(Window matches, KeywordRank rank, Kind kind, String name, String column, String text) {
+            int score = rank.score(name, path(rank, kind, column), text);
             if (score > 0) {
                 matches.add(new Ranked(score, new Hit(kind, name, text, row.owner(), catalog.getPrefix(),
-                        catalog.getCatalogFormat(), database, row.name(), column)));
+                        catalog.getCatalogFormat(), database, row.name(), column), null));
             }
         }
     }

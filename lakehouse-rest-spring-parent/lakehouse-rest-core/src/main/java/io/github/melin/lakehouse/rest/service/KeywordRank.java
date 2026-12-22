@@ -41,13 +41,24 @@ final class KeywordRank {
         return phrase.contains(".");
     }
 
+    /** 只有完整短语命中名称或路径时，得分才不依赖注释。分词命中仍可能被注释提升。 */
+    int scoreWithoutDescription(String name, String key) {
+        return directScore(normalize(name), normalize(key));
+    }
+
+    private int directScore(String n, String id) {
+        if (n.equals(phrase) || id.equals(phrase)) return 7;
+        if (n.startsWith(phrase) || id.startsWith(phrase)) return 5;
+        if (n.contains(phrase) || id.contains(phrase)) return 4;
+        return 0;
+    }
+
     int score(String name, String key, String description) {
         if (phrase.isEmpty()) return 1;
         String n = normalize(name);
         String id = normalize(key);
-        if (n.equals(phrase) || id.equals(phrase)) return 7;
-        if (n.startsWith(phrase) || id.startsWith(phrase)) return 5;
-        if (n.contains(phrase) || id.contains(phrase)) return 4;
+        int direct = directScore(n, id);
+        if (direct > 0) return direct;
         String text = normalize(description);
         if (text.contains(phrase)) return 2;
         // 单个词已检查所有字段。重复词去重后仍须保留多词查询的匹配语义。
