@@ -208,6 +208,53 @@ class AssetSearchTests {
         verify(tables, times(1)).searchNamedRows(any(), any(), any());
     }
 
+    private TableRepository.SearchRow deferred(String id, long bytes) {
+        return new TableRepository.SearchRow(id, "paimon", "paimon", "orders_" + id,
+                "ops", null, null, Map.of(), bytes);
+    }
+
+    private TableRepository.SearchRow loaded(String id) {
+        return new TableRepository.SearchRow(id, "paimon", "paimon", "orders_" + id,
+                "ops", null, "{\"comment\":\"完整\"}", Map.of());
+    }
+
+    @Test void schemaBudgetHandlesBoundaryGrowthAndOversizedRows() {
+        long half = TableRepository.SEARCH_BATCH_BYTES / 2;
+        var a = deferred("a", half);
+        var b = deferred("b", half);
+        var big = deferred("big", half * 2 + 1);
+        var c = deferred("c", 2048);
+        assertThrows(IllegalStateException.class, big::table);
+        when(tables.searchRows(eq("paimon"), eq(""), any())).thenReturn(List.of(a, b, big, c));
+        when(tables.searchByIds("paimon", List.of("a", "b"), half))
+                .thenReturn(List.of(loaded("a"), deferred("b", half + 1)));
+        for (var id : List.of("b", "big", "c")) {
+            when(tables.searchByIds("paimon", List.of(id), Integer.MAX_VALUE)).thenReturn(List.of(loaded(id)));
+        }
+        var result = search.search(new Query("完整", Kind.TABLE, "paimon", null, null, 0, 10));
+        assertEquals(List.of("orders_a", "orders_b", "orders_big", "orders_c"),
+                result.hits().stream().map(Hit::name).toList());
+        verify(tables, times(4)).searchByIds(any(), any(), anyLong());
+    }
+
+    @Test void deferredExplicitRowsRecheckAccessAndIgnoreDeletedTables() {
+        when(auth.tableSelector("paimon")).thenReturn(new AuthorizationService.TableSelector(
+                (db, name) -> !name.equals("orders_denied"), Optional.of(Set.of("dw"))));
+        var names = List.of("orders_a", "orders_b", "orders_c");
+        when(tables.searchNames(eq("paimon"), eq("paimon"), eq(""), any())).thenReturn(names);
+        when(tables.searchNamedRows("paimon", "paimon", names)).thenReturn(List.of(
+                deferred("a", 2048), deferred("b", 2048), deferred("c", 2048), deferred("denied", 2048)));
+        // b 改名后无权，c 在回读前被删除。
+        var renamed = new TableRepository.SearchRow("b", "paimon", "paimon", "orders_denied",
+                "ops", null, "{}", Map.of());
+        when(tables.searchByIds(eq("paimon"), eq(List.of("a", "b", "c")), anyLong()))
+                .thenReturn(List.of(loaded("a"), renamed));
+        var result = search.search(new Query("orders", Kind.TABLE, "paimon", null, null, 0, 10));
+        assertEquals(1, result.total());
+        assertEquals("orders_a", result.hits().get(0).name());
+        verify(tables).searchByIds(any(), any(), anyLong());
+    }
+
     @Test void identicalSchemasKeepPerTableCommentsAndUnicodeRanking() {
         var doc = "{\"comment\":\"ＯＲＤＥＲ   详情\"}";
         var rows = List.of(

@@ -20,8 +20,20 @@ public interface TableRepository extends JpaRepository<TableEntity, String> {
 
     /** 搜索按主键游标分批投影，不加载 Iceberg 历史元数据，也不在一级缓存中保留整库实体。 */
     record SearchRow(String id, String catalogId, String databaseId, String name, String owner,
-                     String path, String schemaDoc, java.util.Map<String, String> properties) {
+                     String path, String schemaDoc, java.util.Map<String, String> properties, long schemaBytes) {
+        public SearchRow(String id, String catalogId, String databaseId, String name, String owner,
+                         String path, String schemaDoc, java.util.Map<String, String> properties) {
+            this(id, catalogId, databaseId, name, owner, path, schemaDoc, properties,
+                    schemaDoc == null ? 0 : schemaDoc.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+        }
+
+        public boolean deferred() {
+            return schemaDoc == null && schemaBytes > 0;
+        }
+
+
         public TableEntity table() {
+            if (deferred()) throw new IllegalStateException("Deferred schema must be loaded before use");
             var row = new TableEntity();
             row.setId(id);
             row.setCatalogId(catalogId);
@@ -35,11 +47,25 @@ public interface TableRepository extends JpaRepository<TableEntity, String> {
         }
     }
 
-    String SEARCH_FIELDS = """
+    // 先在数据库限制投影，不能等 JDBC 已经取完整页后再估算下一页大小。
+    int SEARCH_PAGE_ROWS = 2048;
+    int SEARCH_INLINE_BYTES = 1024;
+    int SEARCH_BATCH_BYTES = SEARCH_PAGE_ROWS * SEARCH_INLINE_BYTES;
+    String SEARCH_PREFIX = """
             select new io.github.melin.lakehouse.rest.domain.repo.TableRepository$SearchRow(
-                t.id,t.catalogId,t.databaseId,t.name,t.owner,t.path,t.schemaDoc,t.propertiesJson)
+                t.id,t.catalogId,t.databaseId,t.name,t.owner,t.path,
+                case when octet_length(t.schemaDoc) <=
+            """;
+    String SEARCH_SUFFIX = """
+                then t.schemaDoc else null end,t.propertiesJson,
+                cast(coalesce(octet_length(t.schemaDoc),0) as long))
             from TableEntity t where t.catalogId = :catalog
             """;
+    String SEARCH_FIELDS = SEARCH_PREFIX + SEARCH_INLINE_BYTES + " " + SEARCH_SUFFIX;
+
+    @Query(SEARCH_PREFIX + ":limitBytes " + SEARCH_SUFFIX + " and t.id in :ids order by t.id")
+    List<SearchRow> searchByIds(@Param("catalog") String catalog, @Param("ids") List<String> ids,
+                                @Param("limitBytes") long limitBytes);
 
     @Query("""
             select t.name from TableEntity t where t.catalogId = :catalog and t.databaseId = :db

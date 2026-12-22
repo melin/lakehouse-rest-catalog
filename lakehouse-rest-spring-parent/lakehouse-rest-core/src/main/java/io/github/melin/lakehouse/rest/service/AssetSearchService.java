@@ -15,6 +15,8 @@ import io.github.melin.lakehouse.rest.scan.ScanColumn;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.LanceErrors.LanceException;
 import java.util.*;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -57,7 +59,7 @@ public class AssetSearchService {
             .thenComparing(r -> Objects.toString(r.hit().column(), ""));
 
     private static final int BATCH = 512;
-    private static final int COMPACT_SCHEMA = 1024;
+    private static final int COMPACT_SCHEMA = TableRepository.SEARCH_INLINE_BYTES;
     private record Key(String database, String table) {}
 
     /** 堆顶为当前窗口最差结果。总数独立累加，超大偏移不会预分配数组或整数溢出。 */
@@ -177,9 +179,12 @@ public class AssetSearchService {
         }
         var comments = new TableComments();
         var inline = new InlineColumns();
-        java.util.function.Consumer<TableRepository.SearchRow> collect = row -> {
+        Predicate<TableRepository.SearchRow> visible = row -> {
             String db = namespaces.get(row.databaseId());
-            if (db == null || !q.matches(q.owner(), row.owner()) || !selector.test(db, row.name())) return;
+            return db != null && q.matches(q.owner(), row.owner()) && selector.test(db, row.name());
+        };
+        Consumer<List<TableRepository.SearchRow>> collect = rows -> collectPage(catalog.getId(), rows, visible, row -> {
+            String db = namespaces.get(row.databaseId());
             var asset = new Asset(catalog, db, row);
             if (q.accepts(Kind.TABLE)) {
                 asset.add(matches, rank, Kind.TABLE, row.name(), null, comments.read(row));
@@ -188,7 +193,7 @@ public class AssetSearchService {
             var labels = byTable.getOrDefault(new Key(db, row.name()), List.of());
             if (q.kind() == Kind.TAG && labels.isEmpty()) return;
             columns(q, rank, matches, asset, scope, labels, showTags, inline);
-        };
+        });
         if (explicit.isPresent()) {
             namespaces.forEach((id, db) -> {
                 if (explicit.get().contains(db)) {
@@ -201,27 +206,63 @@ public class AssetSearchService {
         String after = "";
         while (true) {
             var rows = tables.searchRows(catalog.getId(), after, page);
-            rows.forEach(collect);
+            collect.accept(rows);
             if (rows.size() < page.getPageSize()) break;
             after = rows.get(rows.size() - 1).id();
             // 小元数据页减少数据库往返，宽表批次回到初始大小。始终按实际请求的页长判定末页。
             boolean compact = rows.stream().allMatch(row ->
-                    (row.schemaDoc() == null || row.schemaDoc().length() <= COMPACT_SCHEMA) && row.properties().isEmpty());
-            page = PageRequest.of(0, compact ? 4 * BATCH : BATCH);
+                    row.schemaBytes() <= COMPACT_SCHEMA && row.properties().isEmpty());
+            page = PageRequest.of(0, compact ? TableRepository.SEARCH_PAGE_ROWS : BATCH);
+        }
+    }
+
+    private void collectPage(String catalog, List<TableRepository.SearchRow> rows,
+                             Predicate<TableRepository.SearchRow> visible, Consumer<TableRepository.SearchRow> collect) {
+        var ids = new ArrayList<String>();
+        long largest = 0;
+        for (var row : rows) {
+            if (!visible.test(row)) continue;
+            if (!row.deferred()) {
+                collect.accept(row);
+                continue;
+            }
+            // 同一条 SQL 使用同一个单行上限。最大行乘以行数不超预算，单张超限表独读。
+            if (!ids.isEmpty() && Math.max(largest, row.schemaBytes()) > TableRepository.SEARCH_BATCH_BYTES / (ids.size() + 1)) {
+                loadSchemas(catalog, List.copyOf(ids), visible, collect);
+                ids.clear();
+                largest = 0;
+            }
+            ids.add(row.id());
+            largest = Math.max(largest, row.schemaBytes());
+        }
+        if (!ids.isEmpty()) loadSchemas(catalog, ids, visible, collect);
+    }
+
+    private void loadSchemas(String catalog, List<String> ids, Predicate<TableRepository.SearchRow> visible,
+                             Consumer<TableRepository.SearchRow> collect) {
+        long limit = ids.size() == 1 ? Integer.MAX_VALUE : TableRepository.SEARCH_BATCH_BYTES / ids.size();
+        for (var row : tables.searchByIds(catalog, ids, limit)) {
+            if (!visible.test(row)) continue;
+            if (row.deferred()) {
+                // READ COMMITTED 下两次查询间可能扩列。SQL 再次限长，变大的行单独重读一次。
+                if (ids.size() == 1) throw new IllegalStateException("Schema still deferred after single read");
+                loadSchemas(catalog, List.of(row.id()), visible, collect);
+            } else {
+                collect.accept(row);
+            }
         }
     }
 
     /** 先按唯一索引读取表名，再用原始名称取回可见表。数据库排序规则不能替代 Java 的权限判定。 */
     private void collectExplicit(String catalog, String id, String db, AuthorizationService.TableSelector selector,
-                                 java.util.function.Consumer<TableRepository.SearchRow> collect) {
+                                 Consumer<List<TableRepository.SearchRow>> collect) {
         var page = PageRequest.of(0, 2048);
         String after = "";
         while (true) {
             var names = tables.searchNames(catalog, id, after, page);
             var allowed = names.stream().filter(name -> selector.test(db, name)).toList();
             for (int i = 0; i < allowed.size(); i += BATCH) {
-                tables.searchNamedRows(catalog, id, allowed.subList(i, Math.min(i + BATCH, allowed.size())))
-                        .forEach(collect);
+                collect.accept(tables.searchNamedRows(catalog, id, allowed.subList(i, Math.min(i + BATCH, allowed.size()))));
             }
             if (names.size() < page.getPageSize()) return;
             after = names.get(names.size() - 1);
