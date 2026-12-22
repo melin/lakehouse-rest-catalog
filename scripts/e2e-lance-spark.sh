@@ -66,7 +66,7 @@ if [ "$QUALITY_ENABLED" = true ]; then
                 --lakehouse.rest.quality.dispatch-url="http://127.0.0.1:$QUALITY_PORT/profile"
     --lakehouse.rest.quality.dispatch-token="$QUALITY_TOKEN")
 fi
-JAR=$ROOT/lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.0.0.jar
+JAR=$ROOT/lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.1.0-SNAPSHOT.jar
 LOG=$(mktemp "${TMPDIR:-/tmp}/lakehouse-rest-lance-e2e.XXXXXX") || exit 1
 export JAVA_HOME=${JAVA_HOME:-/Library/Java/JavaVirtualMachines/jdk-17.jdk/Contents/Home}
 # 本仓库没有 Maven Wrapper（见 AGENTS.md §1），一律用系统 mvn（3.9+）

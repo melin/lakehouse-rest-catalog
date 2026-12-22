@@ -169,7 +169,7 @@ JAVA_HOME=/path/to/jdk-17 mvn test
 JAVA_HOME=/path/to/jdk-17 mvn -pl :lakehouse-rest-server spring-boot:run
 
 # 打包后直接运行（同样用 17 起的 JDK）
-java -jar lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.0.0.jar
+java -jar lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.1.0-SNAPSHOT.jar
 ```
 
 `clean` 不能省：控制台产物按内容哈希命名，`maven-resources-plugin` 只覆写不删除，
@@ -184,7 +184,7 @@ java -jar lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-re
 只需一个即用即丢、不依赖 MySQL 的实例时，用内存 H2：
 
 ```bash
-java -jar lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.0.0.jar --spring.profiles.active=h2
+java -jar lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.1.0-SNAPSHOT.jar --spring.profiles.active=h2
 ```
 
 冒烟验证：
@@ -223,7 +223,7 @@ curl -s http://localhost:8080/api/management/v1/catalogs -H 'Authorization: Bear
 
 ```bash
 mvn -o -pl :lakehouse-rest-server -am clean package -DskipTests
-java -jar lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.0.0.jar \
+java -jar lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.1.0-SNAPSHOT.jar \
   --spring.profiles.active=h2
 open http://localhost:8080/console/
 ```
@@ -284,7 +284,7 @@ Knife4j 和 Swagger UI 跟随该开关，`/doc.html`、`/swagger-ui.html` 和 Op
 
 ```bash
 # 1) 用 90 秒的 TTL 起服务端（其余配置照常）
-java -jar lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.0.0.jar \
+java -jar lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.1.0-SNAPSHOT.jar \
   --spring.profiles.active=h2 \
   --lakehouse.rest.auth.enabled=true \
   --lakehouse.rest.auth.access-token.ttl=90s
@@ -350,7 +350,7 @@ prod profile 覆盖这些值，且全部走环境变量：少配任何一项必�
 启动示例：
 
 ```bash
-java -jar lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.0.0.jar \
+java -jar lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.1.0-SNAPSHOT.jar \
   --spring.profiles.active=prod
 ```
 
@@ -1057,7 +1057,7 @@ Spark 子模块（175 个，其中 6 个类共 38 个用例需要显式指向服
 ```bash
 # 需先有一个服务端实例；不指定 profile 时连 MySQL
 # （想用内存库就在启动命令上加 --spring.profiles.active=h2）
-java -jar lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.0.0.jar &
+java -jar lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.1.0-SNAPSHOT.jar &
 
 # Catalog API：覆盖规格中全部 60 个 operation
 # 脚本会创建并清理 database sales，因此要求目标实例为初始状态

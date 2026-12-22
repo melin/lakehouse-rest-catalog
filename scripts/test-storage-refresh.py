@@ -19,7 +19,7 @@ from werkzeug.serving import make_server
 from werkzeug.wrappers import Request, Response
 
 ROOT = Path(__file__).resolve().parents[1]
-JAR = ROOT / "lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.0.0.jar"
+JAR = ROOT / "lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.1.0-SNAPSHOT.jar"
 HOST = "127.0.0.1"
 TTL = 12
 logging.getLogger("werkzeug").setLevel(logging.ERROR)

@@ -38,7 +38,7 @@ WORKDIR /opt/optimizer
 
 # 本模块的产物。它是普通 jar（不是 uber jar）：Spark / Jackson 依赖都是 provided，
 # 由发行版提供。
-COPY lakehouse-rest-optimizer/target/lakehouse-rest-optimizer-1.0.0.jar /opt/optimizer/optimizer.jar
+COPY lakehouse-rest-optimizer/target/lakehouse-rest-optimizer-1.1.0-SNAPSHOT.jar /opt/optimizer/optimizer.jar
 
 # Paimon 的 Spark bundle 与 S3 FileIO 插件。它们由本模块 POM 的
 # maven-dependency-plugin 拷到 target/jars（Docker 的 COPY 不能取构建上下文之外的文件，

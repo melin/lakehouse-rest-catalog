@@ -3,7 +3,7 @@
 # 从分发包启动一次性服务。临时表会真正执行合并、过期和孤儿文件删除。
 set -euo pipefail
 cd "$(dirname "$0")/.."
-archive=${1:-lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-catalog-1.0.0.tar.gz}
+archive=${1:-lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-catalog-1.1.0-SNAPSHOT.tar.gz}
 test -s "$archive"
 work=$(mktemp -d)
 port=${PORT:-35963}

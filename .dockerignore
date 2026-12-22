@@ -2,7 +2,7 @@
 # 也没有 `COPY . .`，它们只从上下文里取几个文件。
 #
 # 必须留在上下文里的两样东西：
-#   - lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.0.0.jar
+#   - lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.1.0-SNAPSHOT.jar
 #     （服务端镜像的主体，由使用者在宿主机上先构建出来；迁移脚本在这个 jar 里）
 #   - lakehouse-rest-optimizer/target/ 下的 jar 与 jars/
 #     （优化任务镜像的主体，同样是宿主机先构建）

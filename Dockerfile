@@ -44,7 +44,7 @@ WORKDIR /app
 # `COPY --chmod=0644 a/b.sql /app/sql/b.sql` 会把权限也套到 Docker 自动创建的
 # 中间目录上，/app/sql 变成 drw-r--r--（没有 x 位就无法遍历，里面文件什么权限都
 # 读不到），而报错指向的是文件、不是目录。现在没有那一层了，这一段随之消失。
-COPY lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.0.0.jar /app/app.jar
+COPY lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.1.0-SNAPSHOT.jar /app/app.jar
 
 # 不创建专用 app 用户，容器以 root 身份运行（与 k8s 清单里去掉所有 securityContext 一致）。
 EXPOSE 8080

@@ -7,7 +7,7 @@ base=http://127.0.0.1:$port
 work=$(mktemp -d "${TMPDIR:-/tmp}/warehouse-live.XXXXXX")
 echo "验收报告和服务端日志保存在 $work"
 export SPARK_LOCAL_IP=127.0.0.1
-"${JAVA_HOME}/bin/java" -jar lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.0.0.jar \
+"${JAVA_HOME}/bin/java" -jar lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.1.0-SNAPSHOT.jar \
   --spring.profiles.active=h2 --server.address=127.0.0.1 --server.port="$port" \
   --lakehouse.rest.default-warehouse="file://$work/data/" --lakehouse.rest.auto-create-catalog=true \
   --lakehouse.rest.auth.enabled=true '--lakehouse.rest.auth.tokens[0]=root' \
