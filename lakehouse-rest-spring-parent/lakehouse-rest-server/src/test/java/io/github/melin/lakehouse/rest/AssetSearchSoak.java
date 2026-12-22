@@ -143,6 +143,8 @@ public final class AssetSearchSoak {
         var metrics = fixture.source.getHikariPoolMXBean();
         var latency = new ArrayList<Long>();
         var checks = new ArrayList<Long>();
+        // 按实际执行的查询归类，任务完成顺序与请求分配顺序不同。
+        var byCase = queries.stream().map(q -> new ConcurrentLinkedQueue<Long>()).toList();
         var job = probe.scheduleWithFixedDelay(() -> {
             peak.accumulateAndGet(metrics.getActiveConnections(), Math::max);
             waiting.accumulateAndGet(metrics.getThreadsAwaitingConnection(), Math::max);
@@ -162,7 +164,9 @@ public final class AssetSearchSoak {
                     while (!Thread.currentThread().isInterrupted()
                             && System.nanoTime() - start < TimeUnit.SECONDS.toNanos(seconds)) {
                         int index = next.getAndIncrement() % queries.size();
-                        times.add(fixture.execute(queries.get(index)));
+                        long duration = fixture.execute(queries.get(index));
+                        times.add(duration);
+                        byCase.get(index).add(duration);
                     }
                     return times;
                 }));
@@ -182,6 +186,14 @@ public final class AssetSearchSoak {
         for (int i = 0; i < latency.size(); i++) {
             counts[i % queries.size()]++;
             manifests += queries.get(i % queries.size()).manifests();
+        }
+        for (int i = 0; i < queries.size(); i++) {
+            var samples = new ArrayList<>(byCase.get(i));
+            assertEquals(counts[i], samples.size());
+            Collections.sort(samples);
+            System.out.printf(Locale.ROOT, "SOAK case=%s node=%s phase=%d n=%d p95=%.1f p99=%.1f max=%.1f%n",
+                    queries.get(i).label(), node, phase, samples.size(), percentile(samples, .95),
+                    percentile(samples, .99), percentile(samples, 1));
         }
         Collections.sort(latency);
         Collections.sort(checks);
