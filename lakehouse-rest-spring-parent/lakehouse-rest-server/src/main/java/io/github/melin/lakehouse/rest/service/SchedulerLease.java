@@ -1,5 +1,8 @@
 package io.github.melin.lakehouse.rest.service;
 
+import io.github.melin.lakehouse.rest.config.RealmTasks;
+import io.github.melin.lakehouse.rest.config.RequestContext;
+import io.github.melin.lakehouse.rest.config.RealmContext;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.domain.repo.SchedulerLeaseRepository;
 import io.github.melin.lakehouse.rest.support.DatabaseClock;
@@ -57,6 +60,7 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class SchedulerLease {
+    private final RealmTasks realmTasks;
 
     private static final Logger log = LoggerFactory.getLogger(SchedulerLease.class);
 
@@ -192,6 +196,12 @@ public class SchedulerLease {
      * 唯一的正确选择是这一拍不跑（下一拍再试）。
      */
     public Lease acquire(String channel) {
+        RealmContext current;
+        try {
+            current = realmTasks.active();
+        } catch (RuntimeException unavailable) {
+            return new Lease(channel, null, ttl(channel));
+        }
         if (!rowsEnsured) {
             ensureRowsQuietly("first tick");
         }
@@ -208,7 +218,8 @@ public class SchedulerLease {
         // 每次执行一个 run：这是 I2 的全部内容。同机两个执行体拿到两个不同的 owner，
         // 于是「owner = :me 且未过期」对其中只有一个成立
         // 容器重启后 Pod 名与 PID 都可能复用，owner 的随机段不能依赖进程序号。
-        String owner = instanceId + "#" + UUID.randomUUID();
+        String owner = current.managed() ? current.namespace() + "#" + UUID.randomUUID()
+                : instanceId + "#" + UUID.randomUUID();
         long expires = now + ttl.toMillis();
         int rows;
         try {
@@ -221,6 +232,7 @@ public class SchedulerLease {
             return new Lease(channel, null, ttl);
         }
         Lease lease = new Lease(channel, owner, ttl);
+        lease.realm = current;
         lease.lastConfirmed = started;
         if (lease.lost()) {
             lease.close();
@@ -235,6 +247,10 @@ public class SchedulerLease {
             lease.startHeartbeat();
         }
         log.debug("acquired scheduler lease {} for {} (until {})", channel, owner, expires);
+        if (current.managed() && RequestContext.boundRealm().isEmpty()) {
+            realmTasks.bindWorker(current);
+            lease.worker = Thread.currentThread();
+        }
         return lease;
     }
 
@@ -387,6 +403,8 @@ public class SchedulerLease {
         private final String owner;
         private final Duration ttl;
         private final AtomicBoolean lost = new AtomicBoolean();
+        private RealmContext realm;
+        private Thread worker;
         private volatile long lastConfirmed;
         private volatile ScheduledFuture<?> heartbeat;
 
@@ -420,6 +438,13 @@ public class SchedulerLease {
          * 那由第三层（outbox / 确定性命名）兜。
          */
         public boolean lost() {
+            if (realm != null && realm.managed() && !lost.get()) {
+                try {
+                    if (!realm.equals(realmTasks.active())) invalidate("realm_changed");
+                } catch (RuntimeException unavailable) {
+                    invalidate("realm_unavailable");
+                }
+            }
             if (owner != null && !lost.get()
                     && System.nanoTime() - lastConfirmed >= ttl.toNanos()) {
                 invalidate("timeout");
@@ -485,6 +510,10 @@ public class SchedulerLease {
          */
         @Override
         public void close() {
+            if (worker == Thread.currentThread()) {
+                RequestContext.clear();
+                worker = null;
+            }
             lost.set(true);
             cancelHeartbeat();
             if (owner == null) {

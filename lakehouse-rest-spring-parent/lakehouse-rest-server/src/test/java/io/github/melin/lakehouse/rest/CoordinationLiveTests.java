@@ -461,7 +461,7 @@ class CoordinationLiveTests {
              var connection = store.connect("frs_upgrade")) {
             var leases = app.getBean(SchedulerLeaseRepository.class);
             var source = new org.springframework.jdbc.datasource.SingleConnectionDataSource(connection, true);
-            var isolated = new SchedulerLease(leases, app.getBean(RestServerProperties.class),
+            var isolated = new SchedulerLease(app.getBean(io.github.melin.lakehouse.rest.config.RealmTasks.class), leases, app.getBean(RestServerProperties.class),
                     new DatabaseClock(source), java.util.Optional.empty());
             var channel = SchedulerLease.CHANNEL_DISPATCH;
             try (var old = isolated.acquire(channel)) {
