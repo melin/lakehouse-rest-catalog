@@ -15,7 +15,9 @@
 
 ## 运维契约
 
-路径为 `/api/operations/v1/realms/{key}`。key 为大写字母开头的 1 至 63 位大写字母、数字或下划线，DEFAULT 保留。使用独立 Bearer 运维令牌，不传域头。写操作必须携带全实例唯一的 Idempotency-Key。同键同载荷返回原操作回执，异载荷返回 409，最新状态以 GET 为准。
+[CONTROL 控制台](../realm-provisioning.md#使用-control-控制台)与脚本共用运维认证。集合接口 `GET /api/operations/v1/realms` 按 realmId 升序返回 `items`，每项与单条 GET 相同。传入上一页的 `nextAfter` 作为下一页的 `after`，无下一页时游标为空或省略。after 默认 0 且非负，limit 默认 25，范围 1 至 100。可用 query 按标识或网关域名做不区分大小写的字面子串搜索（最多 253 字符），state 按枚举值精确过滤。更改筛选条件时从头开始。
+
+单项路径为 `/api/operations/v1/realms/{key}`。key 为大写字母开头的 1 至 63 位大写字母、数字或下划线，DEFAULT 保留。使用独立 Bearer 运维令牌，不传域头。写操作必须携带全实例唯一的 Idempotency-Key。同键同载荷返回原操作回执，异载荷返回 409，最新状态以 GET 为准。
 
 | 方法 | 请求体 | 成功结果 |
 | --- | --- | --- |

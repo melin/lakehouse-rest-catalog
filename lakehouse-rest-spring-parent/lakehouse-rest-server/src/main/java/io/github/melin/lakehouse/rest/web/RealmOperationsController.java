@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -25,6 +26,14 @@ public class RealmOperationsController {
 
     public record Registration(UUID storeId, String gatewayHost) {}
     public record Transition(State state, long expectedRevision) {}
+
+    @GetMapping
+    public RealmDirectory.Page list(@RequestParam(defaultValue = "0") long after,
+                                    @RequestParam(defaultValue = "25") int limit,
+                                    @RequestParam(defaultValue = "") String query,
+                                    @RequestParam(required = false) State state) {
+        return directory.list(after, limit, query, state);
+    }
 
     @GetMapping("/{key}")
     public Entry get(@PathVariable String key) {

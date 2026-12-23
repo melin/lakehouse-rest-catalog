@@ -47,9 +47,16 @@ final class RealmFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         try {
+            String path = request.getRequestURI();
             if (settings.getMode() == RealmSettings.Mode.CONTROL) {
-                if (!request.getRequestURI().matches("/api/operations/v1/realms/[A-Z][A-Z0-9_]{0,62}")
-                        || request.getHeader("Polaris-Realm") != null
+                response.setHeader("Cache-Control", "no-store");
+                boolean read = "GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod());
+                if (request.getHeader("Polaris-Realm") != null || request.getHeader("X-Realm-Gateway") != null) {
+                    response.setStatus(403);
+                    return;
+                }
+                if (!(read && path.equals("/api/operations/v1/realms")
+                        || path.matches("/api/operations/v1/realms/[A-Z][A-Z0-9_]{0,62}"))
                         || !exact(request, "Authorization", "Bearer " + settings.getOperatorToken())) {
                     response.setStatus(403);
                     return;

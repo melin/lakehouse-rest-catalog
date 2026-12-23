@@ -322,6 +322,12 @@ class RealmDirectoryLiveTests {
                 assertEquals(0, registry.sql.queryForObject("select count(*) from " + table, Integer.class),
                         "CONTROL must not seed " + table);
             }
+            String list = OPS.substring(0, OPS.length() - 1);
+            ops.call(403, "GET", list, null, null);
+            ops.call(403, "GET", list, secret(), null);
+            ops.call(400, "GET", list + "?limit=101", operator, null);
+            ops.call(400, "GET", list + "?after=-1", operator, null);
+            assertEquals(0, ops.call(200, "GET", list, operator, null).get("items").size());
             registry.grantReader();
             ops.call(403, "GET", DATA, operator, null);
             for (Store tenant : java.util.List.of(a, b)) {
@@ -340,7 +346,21 @@ class RealmDirectoryLiveTests {
                     assertTrue(tenant.sql.queryForObject("select count(*) from lakehouse_catalog", Integer.class) > 0);
                     assertTrue(tenant.sql.queryForObject("select count(*) from lakehouse_sensitive_type", Integer.class) > 0);
                 }
+                var realmPage = ops.call(200, "GET", list + "?limit=1", operator, null);
+                assertEquals(1, realmPage.get("items").size());
+                assertEquals(a.key, realmPage.get("items").get(0).get("realmKey").asString());
+                var nextPage = ops.call(200, "GET", list + "?after=" + realmPage.get("nextAfter").asLong(), operator, null);
+                assertEquals(1, nextPage.get("items").size());
+                assertEquals(b.key, nextPage.get("items").get(0).get("realmKey").asString());
+                assertTrue(nextPage.path("nextAfter").isMissingNode() || nextPage.path("nextAfter").isNull());
+                for (var term : java.util.List.of("team_b", "TEAM-B.catalog")) {
+                    var found = ops.call(200, "GET", list + "?state=ACTIVE&query=" + term, operator, null);
+                    assertEquals(1, found.get("items").size());
+                    assertEquals(b.key, found.get("items").get(0).get("realmKey").asString());
+                }
+                assertEquals(0, ops.call(200, "GET", list + "?query=%25", operator, null).get("items").size());
                 String alice = first.login();
+                ops.call(403, "GET", list, alice, null);
                 String bob = other.login();
                 var info = first.call(200, "GET", INFO, alice, null);
                 assertEquals(a.key, info.get("realmKey").asString());
@@ -446,6 +466,9 @@ class RealmDirectoryLiveTests {
                 ops.transition(a, "PAUSED", 4, 200);
                 ops.transition(a, "ARCHIVED", 5, 200);
                 ops.transition(a, "ACTIVE", 6, 409);
+                var archived = ops.call(200, "GET", list + "?state=ARCHIVED", operator, null).get("items");
+                assertEquals(1, archived.size());
+                assertEquals(6, archived.get(0).get("revision").asLong());
                 first.call(403, "POST", LOGIN, null, Map.of());
                 other.call(200, "GET", INFO, bob, null);
             }

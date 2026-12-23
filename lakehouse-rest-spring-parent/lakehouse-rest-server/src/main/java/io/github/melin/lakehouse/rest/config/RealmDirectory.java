@@ -5,6 +5,7 @@ import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.Digests;
 import io.github.melin.lakehouse.rest.support.Json;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.springframework.core.io.ClassPathResource;
@@ -86,13 +87,43 @@ public final class RealmDirectory implements AutoCloseable {
         }
     }
 
+    private static final String ENTRIES = "select d.*, r.gateway_host from lakehouse_realm_directory d "
+            + "join lakehouse_realm_route r on r.realm_id=d.realm_id ";
+
+    private static Entry entry(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
+        return new Entry(UUID.fromString(rs.getString("instance_id")), rs.getLong("realm_id"),
+                rs.getString("realm_key"), UUID.fromString(rs.getString("store_id")),
+                State.valueOf(rs.getString("state_value")), rs.getLong("realm_revision"), rs.getString("gateway_host"));
+    }
+
     private Entry find(String key) {
-        return jdbc.query("select d.*, r.gateway_host from lakehouse_realm_directory d "
-                + "join lakehouse_realm_route r on r.realm_id=d.realm_id where d.realm_key = ?", (rs, row) ->
-                new Entry(UUID.fromString(rs.getString("instance_id")), rs.getLong("realm_id"),
-                        rs.getString("realm_key"), UUID.fromString(rs.getString("store_id")),
-                        State.valueOf(rs.getString("state_value")), rs.getLong("realm_revision"), rs.getString("gateway_host")), key)
-                .stream().findFirst().orElse(null);
+        return jdbc.query(ENTRIES + "where d.realm_key = ?", RealmDirectory::entry, key).stream().findFirst().orElse(null);
+    }
+
+    public record Page(List<Entry> items, Long nextAfter) {}
+
+    public Page list(long after, int limit, String query, State state) {
+        if (settings.getMode() != RealmSettings.Mode.CONTROL) throw ApiException.forbidden("CONTROL only");
+        if (after < 0 || limit < 1 || limit > 100 || query.length() > 253) {
+            throw ApiException.badRequest("Invalid realm list parameters");
+        }
+        String term = query.strip().toLowerCase(Locale.ROOT);
+        var params = new java.util.ArrayList<Object>();
+        String sql = ENTRIES + "where d.realm_id > ?";
+        params.add(after);
+        if (state != null) {
+            sql += " and d.state_value = ?";
+            params.add(state.name());
+        }
+        if (!term.isEmpty()) {
+            sql += " and (position(? in lower(d.realm_key)) > 0 or position(? in r.gateway_host) > 0)";
+            params.add(term);
+            params.add(term);
+        }
+        params.add(limit + 1);
+        var rows = jdbc.query(sql + " order by d.realm_id limit ?", RealmDirectory::entry, params.toArray());
+        return rows.size() > limit ? new Page(rows.subList(0, limit), rows.get(limit - 1).realmId())
+                : new Page(rows, null);
     }
 
     RealmContext resolve(boolean requireActive) {
