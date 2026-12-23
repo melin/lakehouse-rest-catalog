@@ -389,6 +389,10 @@ public class LineageService {
                 column.sources().forEach(source -> assets.field(source.table(), source.column()));
             }
         }
+        if (RequestContext.managedRealm().isPresent() && assets.ids().entrySet().stream()
+                .anyMatch(e -> !LineageRefs.isExternal(e.getKey()) && e.getValue().isEmpty())) {
+            throw new ApiException(404, null, null, "Lineage asset not found");
+        }
         run.setAssetIds(Json.write(new Identities(assets.ids())));
         run.setColumnIdentities(Json.write(new Identities(assets.fields())));
         runRepository.save(run);
@@ -1361,6 +1365,10 @@ public class LineageService {
 
     private record Cursor(long finishedAt, long id) {
 
+        private static String prefix() {
+            return RequestContext.managedRealm().map(r -> r.namespace() + ":").orElse("");
+        }
+
         static Cursor parse(String token) {
             if (token == null || token.isBlank()) {
                 return null;
@@ -1368,6 +1376,10 @@ public class LineageService {
             try {
                 String decoded = new String(Base64.getUrlDecoder().decode(token),
                         java.nio.charset.StandardCharsets.UTF_8);
+                if (!decoded.startsWith(prefix())) {
+                    throw ApiException.badRequest("Invalid cursor");
+                }
+                decoded = decoded.substring(prefix().length());
                 int colon = decoded.indexOf(':');
                 if (colon <= 0) {
                     throw ApiException.badRequest("Invalid cursor");
@@ -1385,7 +1397,7 @@ public class LineageService {
 
         String encode() {
             return Base64.getUrlEncoder().withoutPadding().encodeToString(
-                    (finishedAt + ":" + id).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    (prefix() + finishedAt + ":" + id).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }
     }
 

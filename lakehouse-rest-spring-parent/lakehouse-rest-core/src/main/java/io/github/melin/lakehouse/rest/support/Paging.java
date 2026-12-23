@@ -15,7 +15,10 @@ public final class Paging {
     public static final int DEFAULT_PAGE_SIZE = 20;
     public static final int MAX_PAGE_SIZE = 200;
 
-    private static final String PREFIX = "offset:";
+    private static String prefix() {
+        return io.github.melin.lakehouse.rest.config.RequestContext.managedRealm()
+                .map(realm -> "offset:" + realm.namespace() + ":").orElse("offset:");
+    }
 
     private Paging() {
     }
@@ -72,7 +75,7 @@ public final class Paging {
 
     public static String encode(int offset) {
         return java.util.Base64.getUrlEncoder().withoutPadding()
-                .encodeToString((PREFIX + offset).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                .encodeToString((prefix() + offset).getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     /** 解析 token；null / 空串表示第一页。 */
@@ -83,8 +86,8 @@ public final class Paging {
         try {
             String decoded = new String(java.util.Base64.getUrlDecoder().decode(token),
                     java.nio.charset.StandardCharsets.UTF_8);
-            if (decoded.startsWith(PREFIX)) {
-                return Math.max(0, Integer.parseInt(decoded.substring(PREFIX.length())));
+            if (decoded.startsWith(prefix())) {
+                return Math.max(0, Integer.parseInt(decoded.substring(prefix().length())));
             }
         } catch (RuntimeException ignored) {
             // 落到下面的统一报错

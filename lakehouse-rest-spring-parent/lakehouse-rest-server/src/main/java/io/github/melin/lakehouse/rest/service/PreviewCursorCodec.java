@@ -221,6 +221,8 @@ public class PreviewCursorCodec {
         try {
             Mac mac = Mac.getInstance(ALGORITHM);
             mac.init(new SecretKeySpec(signingKey, ALGORITHM));
+            io.github.melin.lakehouse.rest.config.RequestContext.managedRealm()
+                    .ifPresent(realm -> mac.update((realm.namespace() + ":").getBytes(java.nio.charset.StandardCharsets.UTF_8)));
             byte[] full = mac.doFinal(body);
             byte[] truncated = new byte[SIGNATURE_BYTES];
             System.arraycopy(full, 0, truncated, 0, SIGNATURE_BYTES);
