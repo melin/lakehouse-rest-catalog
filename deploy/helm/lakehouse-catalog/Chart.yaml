@@ -1,0 +1,5 @@
+apiVersion: v2
+name: lakehouse-catalog
+description: Dedicated single-realm Lakehouse Catalog
+type: application
+version: 0.1.0

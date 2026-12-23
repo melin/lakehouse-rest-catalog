@@ -1,0 +1,5 @@
+# Supply an image built with V22 and a Secret containing the prod environment.
+image: ""
+existingSecret: ""
+warehouseClaim: ""
+replicas: 1

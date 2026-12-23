@@ -1,0 +1,52 @@
+{{- $name := printf "%s-catalog" .Release.Name -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ $name }}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: catalog
+          image: {{ required "image must contain V22" .Values.image | quote }}
+          args: ["--spring.profiles.active=prod"]
+          envFrom:
+            - secretRef:
+                name: {{ required "existingSecret is required" .Values.existingSecret | quote }}
+          ports:
+            - name: http
+              containerPort: 8080
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            failureThreshold: 120
+          readinessProbe:
+            tcpSocket:
+              port: http
+          volumeMounts:
+            - name: warehouse
+              mountPath: /tmp/paimon-warehouse
+      volumes:
+        - name: warehouse
+          persistentVolumeClaim:
+            claimName: {{ required "warehouseClaim is required" .Values.warehouseClaim | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  selector:
+    app.kubernetes.io/instance: {{ $name }}
+  ports:
+    - port: 8080
+      targetPort: http
