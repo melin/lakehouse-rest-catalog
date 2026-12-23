@@ -184,7 +184,7 @@
 
 ## Realm 需求计划
 
-FRS-0184 至 FRS-0193 已覆盖独立单域及每域独立业务库的服务端场景。参见[主规范](openspec/specs/realm/spec.md)、[入口与版本切换](docs/frs/realm-gateway.md)、[后台任务与配额](docs/frs/realm-work.md)。托管域不接受外部 OIDC。共享业务库、DataPeak 与外部执行平台的[联合验收](docs/multi-tenancy-design.md)另行跟踪。
+FRS-0184 至 FRS-0193 已覆盖独立单域及每域独立业务库的服务端场景。参见[主规范](openspec/specs/realm/spec.md)、[入口与版本切换](docs/frs/realm-gateway.md)、[后台任务与配额](docs/frs/realm-work.md)、[完整回归与隔离部署](docs/frs/realm-deployment.md)。托管域不接受外部 OIDC。共享业务库、DataPeak 与外部执行平台的[联合验收](docs/multi-tenancy-design.md)另行跟踪。
 
 ## 文档补录
 

@@ -1839,7 +1839,7 @@ FRS-0183 通过
 [单域验收](realm.md) · M01 独立直连和单域发现已覆盖，[M15 可信网关](realm-gateway.md)已验，M02 平台联验另计。
 
 - 场景验收 FRS-0185 · FRS-0185-01 独立直连 · 通过 · Spark 与 Flink 实表回归、TokenExchangeTests 和三格式服务端回归。
-- 场景验收 FRS-0185 · FRS-0185-02 共享入口校验 · 通过 · Nginx TLS 模板和双库 HTTP 分段校验三格式路由，错误主机、绕行、重复、冲突、未知域拒绝，合法发现只返回目标域。
+- 场景验收 FRS-0185 · FRS-0185-02 共享入口校验 · 通过 · [实际网关到 MEMBER 的 TLS 部署](realm-deployment.md)验证登录、审计与重启，双库 HTTP 校验三格式路由，错误主机、绕行、重复、冲突、未知域拒绝，合法发现只返回目标域。
 - 场景验收 FRS-0185 · FRS-0185-03 非法路由与实例发现 · 通过 · DefaultRealmTests 核对管理员、普通身份、非法头、发现结果和线程清理。
 
 FRS-0185 通过
@@ -1894,7 +1894,7 @@ FRS-0184 通过
 
 [专属业务库](realm-directory.md) · 物理隔离。
 
-- 场景验收 FRS-0186 · FRS-0186-01 同名对象 · 通过 · RealmDirectoryLiveTests 验证同名主体、角色、目录和表，比较分页总数、跨域页令牌、独立数据预览和脱敏。ManagedRealmTests 验证预览游标拒绝跨域和旧修订。
+- 场景验收 FRS-0186 · FRS-0186-01 同名对象 · 通过 · RealmDirectoryLiveTests 验证同名主体、角色、目录和表，比较分页总数、跨域页令牌、独立数据预览和脱敏。ManagedRealmTests 验证预览游标拒绝跨域和旧修订。[部署回归](realm-deployment.md)确认 CONTROL 不写入业务初始数据。
 - 场景验收 FRS-0186 · FRS-0186-02 越界引用 · 通过 · 双库验证外域表 ID 预览返回 404，外域主体授权被外键拒绝，未解析内部血缘被拒绝且无运行记录。
 
 FRS-0186 通过
