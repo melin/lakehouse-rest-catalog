@@ -1,5 +1,6 @@
 package io.github.melin.lakehouse.rest.service;
 
+import io.github.melin.lakehouse.rest.config.RealmTasks;
 import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
@@ -116,6 +117,7 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class SensitivityScanService {
+    private final RealmTasks realmTasks;
 
     /**
      * 「同表闸门」认的在跑态。
@@ -307,7 +309,8 @@ public class SensitivityScanService {
                 scan.setStartedAt(now);
             }
             scan.markCreated(RequestContext.principal(), now);
-            scanRepository.save(scan);
+            for (var target : tables) realmTasks.table(target.entity().getId());
+            realmTasks.create(RealmTasks.Kind.SCAN, scan.getId(), () -> scanRepository.save(scan));
 
             publishStarted(scan, tables.size());
             if (pushed) {
@@ -360,6 +363,7 @@ public class SensitivityScanService {
      * 任何携带令牌的调用都不是它的作业发出来的。
      */
     public void requireCallbackToken(String scanId, String token) {
+        realmTasks.require(RealmTasks.Kind.SCAN, scanId);
         SensitivityScanEntity scan = require(scanId);
         if (token == null || token.isBlank()) {
             throw ApiException.forbidden("missing sensitivity scan token");
@@ -412,14 +416,25 @@ public class SensitivityScanService {
     private void verifyTarget(SensitivityScanEntity scan, Target target) {
         var spec = target.spec();
         var table = schemas.table(scan.getCatalogName(), spec.database(), spec.table());
+        realmTasks.table(table.getId());
         schemas.snapshot(table).verify(target.binding());
     }
 
     private static String receiptKey(String scanId, String database, String table) {
-        return Digests.sha256Hex(Json.write(List.of(scanId, database, table)));
+        String key = Json.write(List.of(scanId, database, table));
+        return RequestContext.managedRealm().map(r -> Digests.sha256Hex(r.namespace(), key))
+                .orElseGet(() -> Digests.sha256Hex(key));
+    }
+
+    void verifyDispatch(SensitivityScanEntity scan) {
+        if (!realmTasks.standalone()) {
+            realmTasks.require(RealmTasks.Kind.SCAN, scan.getId());
+            for (Target target : plan(scan).tables()) verifyTarget(scan, target);
+        }
     }
 
     public ScanJobSpec submission(String scanId, Integer offset, Integer limit) {
+        realmTasks.require(RealmTasks.Kind.SCAN, scanId);
         SensitivityScanEntity scan = require(scanId);
         if (!ScanExecution.SPARK.name().equals(scan.getExecution())) {
             throw ApiException.badRequest("submission requires SPARK");
@@ -490,6 +505,7 @@ public class SensitivityScanService {
      */
     @Transactional
     public void reportItem(String scanId, ScanItemReport report) {
+        realmTasks.require(RealmTasks.Kind.SCAN, scanId);
         SensitivityScanEntity scan = scanRepository.lockForReport(scanId)
                 .orElseThrow(() -> ApiException.managementNotExist(ResourceType.SENSITIVITY_SCAN, scanId));
         if (!ScanExecution.SPARK.name().equals(scan.getExecution())) {
@@ -581,7 +597,7 @@ public class SensitivityScanService {
             }
         } finally {
             // 必须清：Tomcat 的请求线程是复用的，留着会让下一个请求继承「扫描作业」这个身份
-            RequestContext.clear();
+            RequestContext.clearIdentity();
         }
         if (failed) {
             log.info("sensitivity scan {} reported table {}.{}.{} as failed", scanId,
@@ -849,6 +865,8 @@ public class SensitivityScanService {
      */
     @EventListener(ApplicationReadyEvent.class)
     public void cleanOrphanedRuns() {
+        // 托管域可能有其他副本仍在扫描，不能以本进程启动时间判定其任务已失效。
+        if (!realmTasks.standalone()) return;
         try {
             int cleaned = scanRepository.failOrphanedRunning(
                     "scan was left RUNNING by a previous process and never finished"
@@ -895,6 +913,8 @@ public class SensitivityScanService {
         int suppressedSkipped = 0;
 
         for (ResolvedTable candidate : tables) {
+            realmTasks.require(RealmTasks.Kind.SCAN, scan.getId());
+            realmTasks.table(candidate.entity().getId());
             tablesScanned++;
             List<ScanColumn> columns = scanColumns(candidate);
             if (columns.isEmpty()) {

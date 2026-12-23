@@ -1,5 +1,6 @@
 package io.github.melin.lakehouse.rest.service;
 
+import io.github.melin.lakehouse.rest.config.RealmTasks;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.domain.entity.SideEffectOutboxEntity;
 import io.github.melin.lakehouse.rest.domain.repo.SideEffectOutboxRepository;
@@ -32,6 +33,7 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class SideEffectOutboxDispatcher {
+    private final RealmTasks realmTasks;
 
     private static final Logger log = LoggerFactory.getLogger(SideEffectOutboxDispatcher.class);
 
@@ -90,6 +92,7 @@ public class SideEffectOutboxDispatcher {
                 log.warn("stop outbox delivery: lease {} was taken over", scope.channel());
                 return;
             }
+            if (!realmTasks.matches(RealmTasks.Kind.OUTBOX, row.getId())) continue;
             if (repository.claim(row.getId(), row.getAttempt(), now) != 1) {
                 // 另一条消费者已经拿走了：跳过，不是错误
                 continue;

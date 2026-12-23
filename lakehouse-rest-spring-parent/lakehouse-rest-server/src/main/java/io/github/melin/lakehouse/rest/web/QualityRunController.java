@@ -1,5 +1,6 @@
 package io.github.melin.lakehouse.rest.web;
 
+import io.github.melin.lakehouse.rest.config.RealmTasks;
 import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.domain.entity.QualityRunEntity;
 import io.github.melin.lakehouse.rest.domain.repo.CatalogRepository;
@@ -41,6 +42,7 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 @RequestMapping("/api/management/v1/catalogs/{catalog}/quality/runs")
 public class QualityRunController {
+    private final RealmTasks realmTasks;
     private final QualityRuleController rules;
     private final GovernanceSchemaService schemas;
     private final ObjectProvider<CatalogMetrics> metrics;
@@ -199,6 +201,7 @@ public class QualityRunController {
         String principal = RequestContext.auditPrincipal();
         var existing = runs.findById(request.runId()).orElse(null);
         if (existing != null) {
+            realmTasks.require(RealmTasks.Kind.QUALITY, existing.getId());
             checkCatalog(catalog, existing);
             if (!existing.getPrincipal().equals(principal) || !existing.getRequestDigest().equals(digest)
                     || !tokenMatches(existing, secret)) {
@@ -232,7 +235,9 @@ public class QualityRunController {
         run.setSnapshotJson(request.sampling() == null ? Json.write(snapshot)
                 : Json.write(new Frozen(snapshot, request.sampling())));
         try {
-            Detail detail = view(runs.saveAndFlush(run));
+            realmTasks.table(run.getTableId());
+            realmTasks.create(RealmTasks.Kind.QUALITY, run.getId(), () -> runs.saveAndFlush(run));
+            Detail detail = view(run);
             if (profile) {
                 dispatchAfterCommit(catalog, format, table, detail, secret);
             }
@@ -249,6 +254,8 @@ public class QualityRunController {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
+                realmTasks.require(RealmTasks.Kind.QUALITY, run.runId());
+                realmTasks.table(table.getId());
                 dispatcher.submit(submission, token);
             }
         });
@@ -290,8 +297,10 @@ public class QualityRunController {
     @Transactional
     public Detail finish(@PathVariable String catalog, @PathVariable String id, @RequestBody Result result,
                          @RequestHeader("X-Quality-Run-Token") String secret) {
+        realmTasks.require(RealmTasks.Kind.QUALITY, id);
         var run = runs.lockById(id).orElseThrow(QualityRunController::notFound);
         checkCatalog(catalog, run);
+        realmTasks.table(run.getTableId());
         if (!tokenMatches(run, secret)) {
             throw ApiException.forbidden("Invalid quality run token");
         }

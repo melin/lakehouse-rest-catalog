@@ -53,6 +53,7 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class SensitivityScheduleDispatcher {
+    private final io.github.melin.lakehouse.rest.config.RealmTasks realmTasks;
 
     /**
      * 调度器发起扫描时写进审计列的主体名。
@@ -198,7 +199,7 @@ public class SensitivityScheduleDispatcher {
     /** 入队；队列满就丢弃并记 WARN（语义见类注释：这一次跳到下一个 cron 点）。 */
     private void submit(SensitivityScheduleEntity schedule) {
         try {
-            workers.execute(() -> runScheduled(schedule));
+            workers.execute(realmTasks.capture(() -> runScheduled(schedule)));
         } catch (RejectedExecutionException rejected) {
             log.warn("sensitivity schedule {} fired but the scan queue is full ({} pending);"
                     + " this occurrence is skipped and the next cron point will be used instead",

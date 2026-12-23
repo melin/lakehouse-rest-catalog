@@ -1,5 +1,6 @@
 package io.github.melin.lakehouse.rest.service;
 
+import io.github.melin.lakehouse.rest.config.RealmTasks;
 import io.github.melin.lakehouse.rest.domain.entity.SideEffectOutboxEntity;
 import io.github.melin.lakehouse.rest.domain.repo.SideEffectOutboxRepository;
 import io.github.melin.lakehouse.rest.domain.repo.TableRepository;
@@ -35,6 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 @RequiredArgsConstructor
 public class SideEffectOutbox {
+    private final RealmTasks realmTasks;
 
     private static final Logger log = LoggerFactory.getLogger(SideEffectOutbox.class);
 
@@ -63,7 +65,7 @@ public class SideEffectOutbox {
      */
     @Transactional
     public void enqueueEvent(CatalogEvent event, String idempotencyKey) {
-        String key = truncate(idempotencyKey, 200);
+        String key = truncate(realmTasks.key(idempotencyKey), 200);
         if (repository.existsByIdempotencyKey(key)) {
             log.debug("side effect {} already queued, skip", key);
             return;
@@ -75,7 +77,7 @@ public class SideEffectOutbox {
     @Transactional
     public void enqueueAlert(QualityWebhook.Alert alert) {
         tables.findLockedById(alert.tableId());
-        String key = alert.key();
+        String key = realmTasks.key(alert.key());
         if (repository.findLockedByIdempotencyKey(key).isEmpty()) {
             enqueue(key, QualityWebhook.TYPE, Json.write(alert), "quality");
         }
@@ -98,7 +100,7 @@ public class SideEffectOutbox {
         row.setCreatedAt(now);
         row.setUpdatedAt(now);
         row.setOwner(owner);
-        repository.save(row);
+        realmTasks.create(RealmTasks.Kind.OUTBOX, row.getId(), () -> repository.save(row));
         log.debug("queued side effect {} for {}", key, type);
     }
 
@@ -125,6 +127,7 @@ public class SideEffectOutbox {
      */
     @Transactional
     public void deliverAndConfirm(SideEffectOutboxEntity row, int attempt, long now) {
+        realmTasks.require(RealmTasks.Kind.OUTBOX, row.getId());
         if (repository.markDelivered(row.getId(), attempt, SideEffectOutboxEntity.CONFIRMED, now) != 1) {
             return;
         }

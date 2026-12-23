@@ -3,6 +3,12 @@ package io.github.melin.lakehouse.rest;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.melin.lakehouse.rest.support.Json;
+import io.github.melin.lakehouse.rest.config.RequestContext;
+import io.github.melin.lakehouse.rest.config.RealmTasks;
+import io.github.melin.lakehouse.rest.service.SchedulerLease;
+import io.github.melin.lakehouse.rest.service.OptimizationJobService;
+import io.github.melin.lakehouse.rest.support.OptimizationOptions.Action;
+import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.Jwt;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -173,6 +179,8 @@ class RealmDirectoryLiveTests {
             config.put("lakehouse.rest.table-metadata.enabled", true);
             config.put("lakehouse.rest.table-metadata.fail-on-error", true);
             config.put("lakehouse.rest.policy.enabled", true);
+            config.put("lakehouse.rest.metrics.enabled", true);
+            config.put("lakehouse.rest.metrics.token", secret());
             config.put("lakehouse.rest.auth.enabled", true);
             config.put("lakehouse.rest.authorization.enabled", true);
             config.put("lakehouse.rest.authorization.service-admins[0]", "root");
@@ -222,6 +230,19 @@ class RealmDirectoryLiveTests {
             var result = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
             assertEquals(status, result.statusCode(), method + " " + uri);
             return Json.readTree(result.body().isBlank() ? "{}" : result.body());
+        }
+
+        HttpRequest quality(String bearer, String id, String key, String table) {
+            String path = MGMT + "catalogs/paimon/quality/runs";
+            boolean result = table == null;
+            Object payload = result ? Map.of("execution", "SUCCEEDED", "commit", "NOT_APPLICABLE",
+                    "rules", java.util.List.of()) : Map.of("runId", id, "tableId", table, "inputRef", "batch:1");
+            return HttpRequest.newBuilder(URI.create(base + path + (result ? "/" + id + "/result" : "")))
+                    .timeout(Duration.ofSeconds(30)).header("Content-Type", "application/json")
+                    .header("Polaris-Realm", store.key).header("X-Realm-Gateway", store.gatewayKey)
+                    .header("X-Forwarded-Host", store.host).header("X-Forwarded-Proto", "https")
+                    .header("X-Quality-Run-Token", key).header("Authorization", "Bearer " + bearer)
+                    .method(result ? "PUT" : "POST", HttpRequest.BodyPublishers.ofString(Json.write(payload))).build();
         }
 
         void checkDiscovery(String token) throws Exception {
@@ -386,12 +407,27 @@ class RealmDirectoryLiveTests {
                         Integer.class, foreign));
                 try (Node replica = new Node(a, registry)) {
                     replica.call(200, "GET", INFO, alice, null);
+                    String callback = secret();
+                    String run = taskChecks(first, replica, other, alice, bob, id, otherId, callback);
                     ops.transition(a, "PAUSED", 1, 412);
-                    ops.transition(a, "PAUSED", 2, 200);
+                    var scheduler = first.app.getBean(SchedulerLease.class);
+                    Runnable queued;
+                    try (var before = scheduler.acquire(SchedulerLease.CHANNEL_DISPATCH)) {
+                        assertTrue(before.held());
+                        queued = first.app.getBean(RealmTasks.class).capture(() -> fail("旧队列不能恢复执行"));
+                        ops.transition(a, "PAUSED", 2, 200);
+                        assertTrue(before.lost());
+                    }
+                    try (var paused = scheduler.acquire(SchedulerLease.CHANNEL_DISPATCH)) {
+                        assertFalse(paused.held());
+                    }
                     first.call(403, "GET", INFO, alice, null);
                     replica.call(403, "POST", OAUTH, null, exchange);
                     other.call(200, "GET", INFO, bob, null);
                     ops.transition(a, "ACTIVE", 3, 200);
+                    queued.run();
+                    assertTrue(RequestContext.boundRealm().isEmpty());
+                    expect(403, replica.quality(first.login(), run, callback, null));
                     first.call(401, "GET", INFO, alice, null);
                     first.call(400, "POST", OAUTH, null, exchange);
                     replica.call(401, "GET", INFO, alice, null);
@@ -406,6 +442,100 @@ class RealmDirectoryLiveTests {
             }
             assertEquals(8, registry.sql.queryForObject("select count(*) from lakehouse_realm_operation", Integer.class));
         }
+    }
+
+    private HttpResponse<Void> expect(int status, HttpRequest request) throws Exception {
+        var response = http.send(request, HttpResponse.BodyHandlers.discarding());
+        assertEquals(status, response.statusCode(), request.method() + " " + request.uri().getPath());
+        return response;
+    }
+
+    private String taskChecks(Node first, Node replica, Node other, String alice, String bob,
+                              String table, String foreign, String token) throws Exception {
+        first.store.sql.update("update lakehouse_realm_quota set max_tasks=1");
+        String a = secretUuid();
+        String b = secretUuid();
+        var one = http.sendAsync(first.quality(alice, a, token, table), HttpResponse.BodyHandlers.discarding());
+        var two = http.sendAsync(replica.quality(alice, b, token, table), HttpResponse.BodyHandlers.discarding());
+        var statuses = java.util.stream.Stream.of(one.join(), two.join()).map(HttpResponse::statusCode).sorted().toList();
+        assertEquals(java.util.List.of(202, 429), statuses);
+        String run = one.join().statusCode() == 202 ? a : b;
+        String keyB = secret();
+        expect(202, other.quality(bob, run, keyB, foreign));
+        expect(403, other.quality(bob, run, token, null));
+        expect(202, first.quality(alice, run, token, table));
+        var receipt = expect(200, replica.quality(alice, run, token, null));
+        expect(200, first.quality(alice, run, token, null));
+        expect(200, other.quality(bob, run, keyB, null));
+        String trace = receipt.headers().firstValue("X-Realm-Trace").orElseThrow();
+        String audit = MGMT + "realm-audit?traceId=" + trace;
+        var records = first.call(200, "GET", audit, alice, null);
+        assertEquals(1, records.size());
+        assertEquals("CALLBACK", records.get(0).get("operation").asString());
+        assertEquals("root", records.get(0).get("actor").asString());
+        assertEquals(2, records.get(0).get("revision").asLong());
+        assertEquals(0, other.call(200, "GET", audit, bob, null).size());
+        first.call(204, "DELETE", MGMT + "principals/same/principal-roles/analyst", alice, null);
+        var history = first.call(200, "GET", MGMT + "realm-audit", alice, null).toString();
+        assertTrue(history.contains("429") && history.contains("REVOKE"));
+        assertFalse(history.contains(token) || history.contains(alice) || history.contains(first.store.gatewayKey));
+        assertEquals(1, first.store.sql.queryForObject(
+                "select count(*) from lakehouse_realm_trace where http_status=429", Integer.class));
+        var loser = one.join().statusCode() == 429 ? first : replica;
+        var metrics = loser.app.getBean(io.github.melin.lakehouse.rest.service.CatalogMetrics.class).scrape();
+        var series = metrics.lines().filter(line -> line.startsWith("lakehouse_realm_operations_total{")
+                && line.contains("quota_denied")).findFirst().orElseThrow();
+        assertTrue(series.contains("realm=\"2\"") && series.contains("QUALITY"));
+        assertFalse(metrics.contains(run) || metrics.contains(token) || metrics.contains(alice));
+        var scan = Map.of("catalog", "paimon", "scope", "TABLE", "database", "sales", "table", "orders",
+                "mode", "METADATA_ONLY", "execution", "IN_PROCESS");
+        first.call(202, "POST", MGMT + "sensitivity-scans", alice, scan);
+        var jobs = first.app.getBean(OptimizationJobService.class);
+        var scheduler = first.app.getBean(SchedulerLease.class);
+        var tasks = first.app.getBean(RealmTasks.class);
+        assertThrows(ApiException.class, () -> tasks.table(table));
+        try (var lease = scheduler.acquire(SchedulerLease.CHANNEL_SCAN)) {
+            assertTrue(lease.held());
+            assertEquals(first.store.key, RequestContext.realm().realmKey());
+            String catalog = first.store.sql.queryForObject("select catalog_id from lakehouse_table where id=?",
+                    String.class, table);
+            var job = jobs.createJob(catalog, "MANUAL", java.util.List.of(new OptimizationJobService.BatchTable(
+                    table, "paimon.sales.orders", java.util.List.of(Action.EXPIRE))), null, "root");
+            jobs.submission(job.getId());
+            assertEquals(1, jobs.claimForSubmission(job.getId()));
+            String item = first.store.sql.queryForObject(
+                    "select id from lakehouse_optimization_job_item where job_id=?", String.class, job.getId());
+            for (Integer attempt : new Integer[]{null, 0, 2}) {
+                assertThrows(ApiException.class, () -> jobs.report(job.getId(), item,
+                        new io.github.melin.lakehouse.rest.dto.OptimizationDtos.ItemReportRequest(
+                                "SUCCESS", Map.of(), null, attempt)));
+            }
+            first.store.sql.update("update lakehouse_optimization_job set claim_expires_at=0 where id=?", job.getId());
+            assertEquals(1, jobs.reapStaleSubmissions());
+            var stale = new io.github.melin.lakehouse.rest.dto.OptimizationDtos.ItemReportRequest(
+                    "SUCCESS", Map.of(), null, 1);
+            assertThrows(ApiException.class, () -> jobs.report(job.getId(), item, stale));
+            var takeover = replica.app.getBean(OptimizationJobService.class);
+            assertEquals(2, takeover.claimForSubmission(job.getId()));
+            assertThrows(ApiException.class, () -> jobs.report(job.getId(), item, stale));
+            String path = first.store.sql.queryForObject("select path_value from lakehouse_table where id=?", String.class, table);
+            String relocate = "update lakehouse_table set path_value=? where id=?";
+            first.store.sql.update(relocate, warehouse.resolve(other.store.db).toUri().toString(), table);
+            try {
+                assertThrows(ApiException.class, () -> jobs.submission(job.getId()));
+                first.call(403, "POST", MGMT + "sensitivity-scans", alice, scan);
+            } finally {
+                first.store.sql.update(relocate, path, table);
+            }
+        }
+        assertTrue(RequestContext.boundRealm().isEmpty());
+        try (var lease = other.app.getBean(SchedulerLease.class).acquire(SchedulerLease.CHANNEL_SCAN)) {
+            assertTrue(lease.held());
+            assertEquals(other.store.key, RequestContext.realm().realmKey());
+            assertThrows(ApiException.class, () -> tasks.table(table));
+        }
+        assertTrue(RequestContext.boundRealm().isEmpty());
+        return run;
     }
 
     private static String secretUuid() { return UUID.randomUUID().toString(); }

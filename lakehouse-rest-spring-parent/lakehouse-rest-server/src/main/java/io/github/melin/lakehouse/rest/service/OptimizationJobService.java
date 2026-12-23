@@ -1,5 +1,6 @@
 package io.github.melin.lakehouse.rest.service;
 
+import io.github.melin.lakehouse.rest.config.RealmTasks;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
 import io.github.melin.lakehouse.rest.domain.entity.OptimizationJobEntity;
@@ -62,6 +63,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class OptimizationJobService {
+    private final RealmTasks realmTasks;
 
     private static final Logger log = LoggerFactory.getLogger(OptimizationJobService.class);
 
@@ -180,7 +182,8 @@ public class OptimizationJobService {
         job.setRetryOf(retryOf);
         job.markCreated(principal, now);
         job.setUpdatedAt(now);
-        jobRepository.save(job);
+        for (BatchTable target : tables) realmTasks.table(target.tableId());
+        realmTasks.create(RealmTasks.Kind.OPTIMIZE, job.getId(), () -> jobRepository.save(job));
 
         for (BatchTable table : tables) {
             OptimizationJobItemEntity item = new OptimizationJobItemEntity();
@@ -222,6 +225,7 @@ public class OptimizationJobService {
      */
     @Transactional
     public int claimForSubmission(String jobId) {
+        realmTasks.require(RealmTasks.Kind.OPTIMIZE, jobId);
         long now;
         try {
             // 提交租约的两端（写入的到期时刻与回收时的比较）都取数据库时间：
@@ -319,6 +323,7 @@ public class OptimizationJobService {
         int reaped = 0;
         for (OptimizationJobEntity job : jobRepository
                 .findTop50ByStatusAndClaimExpiresAtLessThanOrderByClaimExpiresAtAsc(Job.SUBMITTING.name(), now)) {
+            if (!realmTasks.matches(RealmTasks.Kind.OPTIMIZE, job.getId())) continue;
             if (job.getClaimAttempt() >= MAX_SUBMIT_ATTEMPTS) {
                 String message = truncate("提交阶段反复中断（已重试 " + MAX_SUBMIT_ATTEMPTS
                         + " 次），请检查服务端与执行集群的连接", ERROR_LIMIT);
@@ -409,6 +414,7 @@ public class OptimizationJobService {
     @Transactional
     public void report(String jobId, String itemId, ItemReportRequest request) {
         requireItem(jobId, itemId);
+        realmTasks.checkAttempt(jobId, request.fence());
         requireCurrentFence(jobId, request.fence());
         Item status = Item.parse(request.status());
         if (status == null || status.active()) {
@@ -482,6 +488,7 @@ public class OptimizationJobService {
      */
     @Transactional
     public OptimizationJobEntity retry(String jobId, String principal) {
+        realmTasks.require(RealmTasks.Kind.OPTIMIZE, jobId);
         OptimizationJobEntity origin = require(jobId);
         List<OptimizationJobItemEntity> failed = new ArrayList<>();
         for (OptimizationJobItemEntity item : itemRepository.findAllByJobIdOrderByCreatedAtAsc(jobId)) {
@@ -639,6 +646,7 @@ public class OptimizationJobService {
     /** 拉取执行清单（优化任务启动时调）。清单里的参数是**当前生效值**，见 DTO 注释。 */
     @Transactional(readOnly = true)
     public Submission submission(String jobId) {
+        realmTasks.require(RealmTasks.Kind.OPTIMIZE, jobId);
         OptimizationJobEntity job = require(jobId);
         CatalogFormat format = catalogFormat(job.getCatalogId());
         List<SubmissionTable> tables = new ArrayList<>();
@@ -646,6 +654,7 @@ public class OptimizationJobService {
         boolean cleanup = batch.contains(Action.EXPIRE) || batch.contains(Action.ORPHAN);
         for (OptimizationJobItemEntity item : itemRepository.findAllByJobIdOrderByCreatedAtAsc(jobId)) {
             // 旧执行器按整批动作运行。发现失效坐标或引擎不可见的引用时，拒绝整份破坏性清单。
+            realmTasks.table(item.getTableId());
             if (cleanup && Item.parse(item.getStatus()).active()) {
                 String id = item.getTableId();
                 if (tablesById.maintenanceName(job.getCatalogId(), id).filter(item.getTableFullName()::equals).isEmpty()) {
@@ -700,6 +709,7 @@ public class OptimizationJobService {
      */
     @Transactional(readOnly = true)
     public void requireCallbackToken(String jobId, String token) {
+        realmTasks.require(RealmTasks.Kind.OPTIMIZE, jobId);
         OptimizationJobEntity job = require(jobId);
         if (token == null || token.isBlank()) {
             throw ApiException.forbidden("missing optimization job token");

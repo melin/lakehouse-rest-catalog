@@ -48,7 +48,9 @@ class QualityProfileDispatch {
             var mac = javax.crypto.Mac.getInstance("HmacSHA256");
             var utf8 = java.nio.charset.StandardCharsets.UTF_8;
             mac.init(new javax.crypto.spec.SecretKeySpec(credential.getBytes(utf8), "HmacSHA256"));
-            return java.util.HexFormat.of().formatHex(mac.doFinal(("quality-profile:" + id).getBytes(utf8)));
+            String scope = io.github.melin.lakehouse.rest.config.RequestContext.managedRealm()
+                    .map(realm -> realm.namespace() + ":").orElse("");
+            return java.util.HexFormat.of().formatHex(mac.doFinal(("quality-profile:" + scope + id).getBytes(utf8)));
         } catch (java.security.GeneralSecurityException failure) {
             throw new IllegalStateException("Cannot derive quality callback token", failure);
         }

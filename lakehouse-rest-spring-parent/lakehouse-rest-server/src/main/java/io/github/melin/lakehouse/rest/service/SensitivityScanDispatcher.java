@@ -1,5 +1,6 @@
 package io.github.melin.lakehouse.rest.service;
 
+import io.github.melin.lakehouse.rest.config.RealmTasks;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
 import io.github.melin.lakehouse.rest.domain.entity.SensitivityScanEntity;
@@ -46,6 +47,7 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class SensitivityScanDispatcher {
+    private final RealmTasks realmTasks;
 
     /** 待提交的扫描状态。 */
     private static final String PENDING = ScanStatus.PENDING.name();
@@ -91,7 +93,7 @@ public class SensitivityScanDispatcher {
             }
         }
         // 跟踪不占租约：写全是条件更新，并发安全；放开之后接管只差一拍（与优化批次同一条）
-        pollRunning();
+        realmTasks.poll(this::pollRunning);
     }
 
     /** 把 PENDING 的扫描提交到各自 catalog 的执行集群（调用方自行保证单写者）。 */
@@ -110,6 +112,7 @@ public class SensitivityScanDispatcher {
         Map<String, Long> dispatched = new HashMap<>();
         Map<String, Long> limits = new HashMap<>();
         for (SensitivityScanEntity scan : scanRepository.findTop50ByStatusOrderByCreatedAtAsc(PENDING)) {
+            if (!realmTasks.matches(RealmTasks.Kind.SCAN, scan.getId())) continue;
             if (scope != null && scope.lost()) {
                 log.warn("stop submitting sensitivity scans: lease {} was taken over", scope.channel());
                 return;
@@ -168,6 +171,7 @@ public class SensitivityScanDispatcher {
             try {
                 // 领取可能阻塞到租约失效，交给新持有者按过期机制回收。
                 if (scope != null && scope.lost()) return;
+                scans.verifyDispatch(scan);
                 Submitted submitted = submitter.submit(new Submission(scan.getId(), catalogId, token));
                 // 用**提交器交回来的**令牌算哈希：命中已存在的同名 Job 时它才是作业真正带着的那个
                 String hash = ScanTokens.hash(submitted.callbackToken());
@@ -201,6 +205,7 @@ public class SensitivityScanDispatcher {
         try {
             for (SensitivityScanEntity scan
                     : scanRepository.findTop50ByStatusAndClaimExpiresAtLessThanOrderByClaimExpiresAtAsc(SUBMITTING, now)) {
+                if (!realmTasks.matches(RealmTasks.Kind.SCAN, scan.getId())) continue;
                 Integer attempt = scan.getClaimAttempt();
                 if (attempt == null) {
                     continue;
@@ -219,6 +224,7 @@ public class SensitivityScanDispatcher {
     /** 作业完成后还须核对冻结清单与成功回执数量。 */
     public void pollRunning() {
         for (SensitivityScanEntity scan : scanRepository.findTop50ByStatusOrderByCreatedAtAsc(RUNNING)) {
+            if (!realmTasks.matches(RealmTasks.Kind.SCAN, scan.getId())) continue;
             if (!ScanExecution.SPARK.name().equals(scan.getExecution())) {
                 continue;
             }

@@ -1,5 +1,6 @@
 package io.github.melin.lakehouse.rest.service;
 
+import io.github.melin.lakehouse.rest.config.RealmTasks;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.domain.entity.OptimizationJobEntity;
 import io.github.melin.lakehouse.rest.domain.repo.OptimizationJobRepository;
@@ -55,6 +56,7 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class OptimizationDispatcher {
+    private final RealmTasks realmTasks;
 
     private static final Logger log = LoggerFactory.getLogger(OptimizationDispatcher.class);
 
@@ -107,7 +109,7 @@ public class OptimizationDispatcher {
             }
         }
         // 跟踪不占租约：写全是条件更新，并发安全；放开之后接管只差一拍
-        pollRunning();
+        realmTasks.poll(this::pollRunning);
     }
 
     /** 把 PENDING 批次发到各自 catalog 的执行集群（调用方自行保证单写者：测试与手动路径）。 */
@@ -128,6 +130,7 @@ public class OptimizationDispatcher {
         Map<String, Long> dispatched = new HashMap<>();
         Map<String, Long> limits = new HashMap<>();
         for (OptimizationJobEntity job : jobRepository.findTop50ByStatusOrderByCreatedAtAsc(Job.PENDING.name())) {
+            if (!realmTasks.matches(RealmTasks.Kind.OPTIMIZE, job.getId())) continue;
             if (scope != null && scope.lost()) {
                 log.warn("stop submitting optimization batches: lease {} was taken over", scope.channel());
                 return;
@@ -172,6 +175,7 @@ public class OptimizationDispatcher {
                 // attempt 就是本批次的 fence：随 Job 注解落到执行侧，再随每次上报回来
                 // 领取可能阻塞到租约失效，交给新持有者按过期机制回收。
                 if (scope != null && scope.lost()) return;
+                if (!realmTasks.standalone()) jobService.submission(job.getId());
                 Submitted submitted = submitter.submit(
                         new SubmissionRequest(job.getId(), catalogId, job.getCallbackToken(), attempt));
                 if (!jobService.markSubmitted(job.getId(), submitted, attempt)) {
@@ -216,6 +220,7 @@ public class OptimizationDispatcher {
     /** 问执行环境跑到哪了，并在终态或超时时收尾。 */
     public void pollRunning() {
         for (OptimizationJobEntity job : jobRepository.findTop50ByStatusOrderByCreatedAtAsc(Job.RUNNING.name())) {
+            if (!realmTasks.matches(RealmTasks.Kind.OPTIMIZE, job.getId())) continue;
             long now = clock.millis();
             JobState state;
             try {

@@ -53,7 +53,8 @@ public class QualityProfileScheduler {
         String runId(long now) {
             long slot = now / (intervalMinutes * 60000L);
             String key = "quality:" + tableId + ":" + intervalMinutes + ":" + slot;
-            return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
+            String scoped = RequestContext.managedRealm().map(r -> r.namespace() + ":" + key).orElse(key);
+            return UUID.nameUUIDFromBytes(scoped.getBytes(StandardCharsets.UTF_8)).toString();
         }
     }
 
@@ -83,7 +84,7 @@ public class QualityProfileScheduler {
                     log.warn("Quality schedule failed for table {} ({})", job.tableId(),
                             failure.getClass().getSimpleName());
                 } finally {
-                    RequestContext.clear();
+                    RequestContext.clearIdentity();
                 }
             }
         }
