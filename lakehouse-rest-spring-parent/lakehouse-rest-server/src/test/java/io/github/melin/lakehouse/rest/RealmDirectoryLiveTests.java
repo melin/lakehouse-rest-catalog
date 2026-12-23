@@ -1,0 +1,309 @@
+package io.github.melin.lakehouse.rest;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import io.github.melin.lakehouse.rest.support.Json;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Path;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.SpringApplication;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import tools.jackson.databind.JsonNode;
+
+/** 仅由 scripts/test-coordination.sh directory 在一次性容器中运行。 */
+@EnabledIfSystemProperty(named = "frs.directory", matches = "true")
+class RealmDirectoryLiveTests {
+    private static final String OPS = "/api/operations/v1/realms/";
+    private static final String MGMT = "/api/management/v1/";
+    private static final String INFO = MGMT + "server-info";
+    private static final String LOGIN = "/api/console/v1/login";
+    private static final String OAUTH = "/v1/oauth/tokens";
+    private static final String DATA = "/v1/paimon/databases";
+    private final String operator = secret();
+    private final String gateway = secret();
+    private final String readerSecret = secret();
+    private final String suffix = secret().substring(0, 8);
+    private final String reader = "reader" + suffix;
+    private final String signing = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+    private final HttpClient http = HttpClient.newHttpClient();
+    private CoordinationLiveTests.Store admin;
+    private boolean mysql;
+    @TempDir Path warehouse;
+
+    private static String secret() {
+        return UUID.randomUUID().toString().replace("-", "");
+    }
+
+    private class Store {
+        final String key;
+        final String db;
+        final String password = secret();
+        final String login = secret();
+        final String storeId;
+        String owner;
+        final JdbcTemplate sql;
+
+        Store(String key) throws SQLException {
+            this.key = key;
+            db = "r" + key.toLowerCase(java.util.Locale.ROOT) + suffix;
+            try (var conn = admin.connect("realmops"); var statement = conn.createStatement()) {
+                if (mysql) {
+                    statement.execute("create database " + db);
+                    statement.execute("create user '" + db + "'@'%' identified by '" + password + "'");
+                    statement.execute("grant all on " + db + ".* to '" + db + "'@'%'");
+                } else {
+                    statement.execute("create role " + db + " login password '" + password + "'");
+                    statement.execute("create database " + db + " owner " + db);
+                    statement.execute("revoke connect on database " + db + " from public");
+                }
+            }
+            var local = new CoordinationLiveTests.Store(admin.vendor(), admin.base(), db, password);
+            local.migration(db, 23).migrate();
+            var source = new DriverManagerDataSource(local.url(db), db, password);
+            sql = new JdbcTemplate(source);
+            storeId = sql.queryForObject("select instance_id from lakehouse_realm", String.class);
+            if (!key.equals("OPS")) {
+                new ResourceDatabasePopulator(new ClassPathResource("realm-member.sql")).execute(source);
+            }
+        }
+
+        void writeOrder(long value) throws Exception {
+            var path = sql.queryForObject("select path_value from lakehouse_table where name='orders'", String.class);
+            assertTrue(Path.of(URI.create(path)).normalize().startsWith(warehouse.resolve(db)));
+            var table = org.apache.paimon.table.FileStoreTableFactory.create(
+                    org.apache.paimon.fs.local.LocalFileIO.create(), new org.apache.paimon.fs.Path(path));
+            var builder = table.newBatchWriteBuilder();
+            try (var write = builder.newWrite()) {
+                write.write(org.apache.paimon.data.GenericRow.of(value));
+                var messages = write.prepareCommit();
+                try (var commit = builder.newCommit()) {
+                    commit.commit(messages);
+                }
+            }
+        }
+
+        void grantReader() throws SQLException {
+            try (var conn = admin.connect(db); var st = conn.createStatement()) {
+                if (mysql) {
+                    st.execute("create user '" + reader + "'@'%' identified by '" + readerSecret + "'");
+                    st.execute("grant select on " + db + ".lakehouse_realm_directory to '" + reader + "'@'%'");
+                } else {
+                    st.execute("create role " + reader + " login password '" + readerSecret + "'");
+                    st.execute("grant connect on database " + db + " to " + reader);
+                    st.execute("grant select on lakehouse_realm_directory to " + reader);
+                }
+            }
+        }
+    }
+
+    private class Node implements AutoCloseable {
+        final ConfigurableApplicationContext app;
+        final Store store;
+        final String base;
+
+        Node(Store store, Store registry) {
+            this.store = store;
+            var boot = new SpringApplication(LakehouseRestServerApplication.class);
+            var config = new HashMap<String, Object>();
+            config.put("spring.datasource.url", admin.url(store.db));
+            config.put("spring.datasource.username", store.db);
+            config.put("spring.datasource.password", store.password);
+            config.put("spring.datasource.driver-class-name", mysql ? "com.mysql.cj.jdbc.Driver" : "org.postgresql.Driver");
+            config.put("spring.datasource.hikari.maximum-pool-size", 5);
+            config.put("lakehouse.rest.default-warehouse", warehouse.resolve(store.db).toUri().toString());
+            config.put("lakehouse.rest.lineage.enabled", true);
+            config.put("lakehouse.rest.initial-catalog.warehouse", warehouse.resolve(store.db).toUri().toString());
+            config.put("lakehouse.rest.table-metadata.enabled", true);
+            config.put("lakehouse.rest.table-metadata.fail-on-error", true);
+            config.put("lakehouse.rest.policy.enabled", true);
+            config.put("lakehouse.rest.auth.enabled", true);
+            config.put("lakehouse.rest.authorization.enabled", true);
+            config.put("lakehouse.rest.authorization.service-admins[0]", "root");
+            config.put("lakehouse.rest.auth.console.password.enabled", true);
+            config.put("lakehouse.rest.auth.console.password.users.admin", store.login);
+            config.put("lakehouse.rest.auth.console.password.principals.admin", "root");
+            // 刻意复用签名材料，验证隔离并非只依赖密钥不同。
+            config.put("lakehouse.rest.auth.access-token.signing-key", signing);
+            config.put("lakehouse.rest.auth.access-token.signing-key-id", "test");
+            if (registry == null) {
+                config.put("lakehouse.realm.mode", "CONTROL");
+                config.put("lakehouse.realm.operator-token", operator);
+            } else {
+                config.put("lakehouse.realm.mode", "MEMBER");
+                config.put("lakehouse.realm.key", store.key);
+                config.put("lakehouse.rest.credential.realm-roots[" + store.owner + "][0]",
+                        warehouse.resolve(store.db).toUri().toString());
+                config.put("lakehouse.realm.gateway-secret", gateway);
+                config.put("lakehouse.realm.registry-url", admin.url(registry.db));
+                config.put("lakehouse.realm.registry-username", reader);
+                config.put("lakehouse.realm.registry-password", readerSecret);
+            }
+            boot.addInitializers(context -> context.getEnvironment().getPropertySources()
+                    .addFirst(new MapPropertySource("fixture", config)));
+            app = boot.run("--spring.profiles.active=test", "--server.port=0", "--server.address=127.0.0.1",
+                    "--spring.jpa.hibernate.ddl-auto=validate", "--spring.flyway.enabled=false",
+                    "--logging.level.root=WARN");
+            base = "http://127.0.0.1:" + app.getEnvironment().getRequiredProperty("local.server.port");
+        }
+
+        JsonNode call(int status, String method, String uri, String token, Object body) throws Exception {
+            var request = HttpRequest.newBuilder(URI.create(base + uri)).timeout(Duration.ofSeconds(60))
+                    .header("Content-Type", "application/json")
+                    .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+                            : HttpRequest.BodyPublishers.ofString(Json.write(body)));
+            if (token != null) {
+                request.header("Authorization", "Bearer " + token);
+            }
+            if (!store.key.equals("OPS")) {
+                request.header("Polaris-Realm", store.key).header("X-Realm-Gateway", gateway);
+            } else {
+                request.header("Idempotency-Key", method + "-" + uri.substring(uri.lastIndexOf('/') + 1)
+                        + "-" + (method.equals("PATCH") ? Json.write(body).hashCode() : 0));
+            }
+            var result = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(status, result.statusCode(), method + " " + uri);
+            return Json.readTree(result.body().isBlank() ? "{}" : result.body());
+        }
+
+        String login() throws Exception {
+            return call(200, "POST", LOGIN, null, Map.of("username", "admin", "password", store.login))
+                    .get("accessToken").asString();
+        }
+
+        void transition(Store tenant, String state, long revision, int expected) throws Exception {
+            call(expected, "PATCH", OPS + tenant.key, operator, Map.of("state", state, "expectedRevision", revision));
+        }
+
+        JsonNode seed(String token) throws Exception {
+            JsonNode credentials = call(201, "POST", MGMT + "principals", token,
+                    Map.of("principal", Map.of("name", "same"))).get("credentials");
+            call(201, "POST", MGMT + "principal-roles", token, Map.of("principalRole", Map.of("name", "analyst")));
+            call(201, "PUT", MGMT + "principals/same/principal-roles", token, Map.of("principalRole", Map.of("name", "analyst")));
+            call(200, "POST", DATA, token, Map.of("name", "sales", "options", Map.of()));
+            call(200, "POST", DATA + "/sales/tables", token, Map.of(
+                    "identifier", Map.of("database", "sales", "object", "orders"),
+                    "schema", Map.of("fields", java.util.List.of(Map.of("id", 0, "name", "id", "type", "BIGINT NOT NULL")),
+                            "primaryKeys", java.util.List.of("id"), "options", Map.of("bucket", "1"))));
+            return credentials;
+        }
+
+        @Override public void close() { app.close(); }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"mysql", "postgresql"})
+    void directoryAndMembers(String vendor) throws Exception {
+        admin = CoordinationLiveTests.store(vendor);
+        mysql = vendor.equals("mysql");
+        Store registry = new Store("OPS");
+        Store a = new Store("TEAM_A");
+        Store b = new Store("TEAM_B");
+        try (Node ops = new Node(registry, null)) {
+            registry.grantReader();
+            ops.call(403, "GET", DATA, operator, null);
+            for (Store tenant : java.util.List.of(a, b)) {
+                var payload = Map.of("storeId", tenant.storeId);
+                var created = ops.call(200, "PUT", OPS + tenant.key, operator, payload);
+                tenant.owner = created.get("instanceId").asString() + "-" + created.get("realmId").asLong();
+                assertEquals(created, ops.call(200, "PUT", OPS + tenant.key, operator, payload));
+                ops.call(409, "PUT", OPS + tenant.key, operator, Map.of("storeId", secretUuid()));
+                ops.transition(tenant, "ACTIVE", 1, 200);
+            }
+            try (Node first = new Node(a, registry); Node other = new Node(b, registry)) {
+                String alice = first.login();
+                String bob = other.login();
+                first.call(200, "GET", INFO, alice, null);
+                ops.call(403, "GET", OPS + a.key, alice, null);
+                first.call(401, "GET", INFO, operator, null);
+                other.call(401, "GET", INFO, alice, null);
+                first.call(401, "GET", INFO, bob, null);
+                var credentials = first.seed(alice);
+                other.seed(bob);
+                for (Store tenant : java.util.List.of(a, b)) {
+                    assertEquals(1, tenant.sql.update("update lakehouse_principal set client_id='same-client' where name='same'"));
+                }
+                var grant = Map.of("grant_type", "client_credentials", "client_id", "same-client",
+                        "client_secret", credentials.get("clientSecret").asString());
+                String access = first.call(200, "POST", OAUTH, null, grant).get("access_token").asString();
+                other.call(401, "POST", OAUTH, null, grant);
+                var exchange = Map.of("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange", "subject_token", access);
+                other.call(400, "POST", OAUTH, null, exchange);
+                first.call(200, "POST", OAUTH, null, exchange);
+                first.call(200, "POST", DATA, alice, Map.of("name", "only_a", "options", Map.of()));
+                String next = first.call(200, "GET", DATA+"?maxResults=1", alice, null).get("nextPageToken").asString();
+                first.call(200, "GET", DATA+"?maxResults=1&pageToken="+next, alice, null);
+                other.call(400, "GET", DATA+"?maxResults=1&pageToken="+next, bob, null);
+                String page = DATA+"?page=1&pageSize=10";
+                var pageB = other.call(200, "GET", page, bob, null);
+                assertFalse(pageB.toString().contains("only_a"));
+                assertEquals(pageB.get("total").asInt()+1, first.call(200, "GET", page, alice, null).get("total").asInt());
+                var report = Map.of("runs", java.util.List.of(Map.of("runId", secret(), "engine", "SPARK",
+                        "engineVersion", "3.5.1", "statementType", "INSERT", "writeMode", "APPEND", "mode", "BATCH",
+                        "sqlHash", "hash", "targets", java.util.List.of(Map.of("table", "paimon.sales.orders", "columns", java.util.List.of())),
+                        "sources", java.util.List.of(Map.of("table", "paimon.only_a.orders", "kind", "TABLE")))));
+                other.call(404, "POST", MGMT+"lineage/runs", bob, report);
+                String query = "select id from lakehouse_table where name='orders'";
+                String id = a.sql.queryForObject(query, String.class);
+                String otherId = b.sql.queryForObject(query, String.class);
+                assertNotEquals(id, otherId);
+                assertEquals(0, b.sql.queryForObject("select count(*) from lakehouse_lineage_run", Integer.class));
+                a.writeOrder(101L);
+                b.writeOrder(202L);
+                String previewA = "/api/console/v1/tables/" + id + "/preview";
+                String previewB = "/api/console/v1/tables/" + otherId + "/preview";
+                assertEquals(101, first.call(200, "POST", previewA, alice, Map.of()).get("rows").get(0).get(0).asInt());
+                first.call(200, "PUT", MGMT+"policies/tables/paimon/sales/orders", alice,
+                        Map.of("masks", java.util.List.of(Map.of("column", "id", "mask", Map.of("fn", "replace_with_null"),
+                                "allowNullOnRequired", true))));
+                assertTrue(first.call(200, "POST", previewA, alice, Map.of()).get("rows").get(0).get(0).isNull());
+                assertEquals(202, other.call(200, "POST", previewB, bob, Map.of()).get("rows").get(0).get(0).asInt());
+                other.call(404, "POST", "/api/console/v1/tables/" + id + "/preview", bob, Map.of());
+                String foreign = a.sql.queryForObject("select id from lakehouse_principal where name='same'", String.class);
+                String role = b.sql.queryForObject("select id from lakehouse_principal_role where name='analyst'", String.class);
+                assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> b.sql.update(
+                        "insert into lakehouse_principal_role_grant(id, principal_id, principal_role_id) values(?, ?, ?)",
+                        secret(), foreign, role));
+                assertEquals(0, b.sql.queryForObject("select count(*) from lakehouse_principal_role_grant where principal_id=?",
+                        Integer.class, foreign));
+                try (Node replica = new Node(a, registry)) {
+                    replica.call(200, "GET", INFO, alice, null);
+                    ops.transition(a, "PAUSED", 1, 412);
+                    ops.transition(a, "PAUSED", 2, 200);
+                    first.call(403, "GET", INFO, alice, null);
+                    replica.call(403, "POST", OAUTH, null, exchange);
+                    other.call(200, "GET", INFO, bob, null);
+                    ops.transition(a, "ACTIVE", 3, 200);
+                    first.call(401, "GET", INFO, alice, null);
+                    first.call(400, "POST", OAUTH, null, exchange);
+                    replica.call(401, "GET", INFO, alice, null);
+                    replica.call(400, "POST", OAUTH, null, exchange);
+                }
+                first.call(200, "GET", INFO, first.login(), null);
+                ops.transition(a, "PAUSED", 4, 200);
+                ops.transition(a, "ARCHIVED", 5, 200);
+                ops.transition(a, "ACTIVE", 6, 409);
+                first.call(403, "POST", LOGIN, null, Map.of());
+                other.call(200, "GET", INFO, bob, null);
+            }
+            assertEquals(8, registry.sql.queryForObject("select count(*) from lakehouse_realm_operation", Integer.class));
+        }
+    }
+
+    private static String secretUuid() { return UUID.randomUUID().toString(); }
+}

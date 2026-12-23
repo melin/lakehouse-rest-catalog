@@ -19,6 +19,10 @@ if [[ "${1:-}" == realm ]]; then
   mysql_opts=(--tmpfs /var/lib/mysql:rw,size=768m)
   pg_opts=(--tmpfs /var/lib/postgresql/data:rw,size=384m)
   databases=(realm_fresh realm_upgrade realm_retry frs_lock)
+elif [[ "${1:-}" == directory ]]; then
+  mysql_opts=(--tmpfs /var/lib/mysql:rw,size=1024m)
+  pg_opts=(--tmpfs /var/lib/postgresql/data:rw,size=384m)
+  databases=(realmops)
 fi
 mysql_id=$(docker run -d ${mysql_opts[@]+"${mysql_opts[@]}"} -e MYSQL_ROOT_PASSWORD -e MYSQL_ROOT_HOST=% -p 127.0.0.1::3306 mysql:8.0)
 pg_id=$(docker run -d ${pg_opts[@]+"${pg_opts[@]}"} -e POSTGRES_PASSWORD -p 127.0.0.1::5432 postgres:16)
@@ -48,9 +52,12 @@ if [[ "${1:-}" == governance ]]; then
 elif [[ "${1:-}" == realm ]]; then
   suite=RealmMigrationLiveTests
   expected=4
+elif [[ "${1:-}" == directory ]]; then
+  suite=RealmDirectoryLiveTests
+  expected=2
 fi
 mvn -o -pl :lakehouse-rest-server -am test -Dfrontend.skip=true -Dsurefire.failIfNoSpecifiedTests=false \
-  -Dfrs.realm=true -Dfrs.coordination=true -Dfrs.governance=true -Dtest="$suite"
+  -Dfrs.directory=true -Dfrs.realm=true -Dfrs.coordination=true -Dfrs.governance=true -Dtest="$suite"
 
 python3 - "$started" "$suite" "$expected" <<'CHECK'
 from pathlib import Path
