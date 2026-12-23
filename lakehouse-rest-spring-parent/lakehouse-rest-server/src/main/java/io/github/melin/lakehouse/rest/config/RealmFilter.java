@@ -21,11 +21,14 @@ final class RealmFilter extends OncePerRequestFilter {
 
     private final ObjectProvider<RealmDirectory> directory;
     private final RealmSettings settings;
+    private final ObjectProvider<RealmTasks> tasks;
 
-    RealmFilter(ObjectProvider<RealmContext> realm, ObjectProvider<RealmDirectory> directory, RealmSettings settings) {
+    RealmFilter(ObjectProvider<RealmContext> realm, ObjectProvider<RealmDirectory> directory, RealmSettings settings,
+                ObjectProvider<RealmTasks> tasks) {
         this.realm = realm;
         this.directory = directory;
         this.settings = settings;
+        this.tasks = tasks;
     }
 
     private static boolean exact(HttpServletRequest request, String name, String expected) {
@@ -78,7 +81,7 @@ final class RealmFilter extends OncePerRequestFilter {
                     response.setStatus(503);
                     return;
                 }
-                chain.doFilter(request, response);
+                audit(request, response, chain);
                 return;
             }
             // 网关错投到独立服务时也不允许降级至 DEFAULT。
@@ -97,5 +100,47 @@ final class RealmFilter extends OncePerRequestFilter {
         } finally {
             RequestContext.clear();
         }
+    }
+
+    private void audit(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws IOException, ServletException {
+        var current = RequestContext.realm();
+        String trace = java.util.UUID.randomUUID().toString();
+        RequestContext.setRequestId(trace);
+        response.setHeader("X-Realm-Trace", trace);
+        int status = 500;
+        try {
+            chain.doFilter(request, response);
+            status = response.getStatus();
+        } finally {
+            // 拦截器已清理线程身份。只取认证成功时保存的主体，绝不持久化原始路径、头或载荷。
+            var actor = request.getAttribute("lakehouse.verifiedActor");
+            try {
+                String operation = operation(request);
+                String identity = actor instanceof String name ? name : "anonymous";
+                if (actor == null && status < 400 && (operation.equals("CALLBACK") || operation.equals("SUBMISSION"))) {
+                    identity = request.getRequestURI().contains("/optimization/jobs/")
+                            ? "system:optimizer" : "system:sensitivity-scanner";
+                }
+                tasks.getObject().record(current, trace, identity, operation, status);
+            } catch (RuntimeException unavailable) {
+                logger.error("Realm audit unavailable for trace " + trace);
+            }
+        }
+    }
+
+    private static String operation(HttpServletRequest request) {
+        String path = request.getRequestURI();
+        if (path.endsWith("/revoke") || ("DELETE".equals(request.getMethod())
+                && (path.contains("/principal-roles/") || path.contains("/delegations/")))) return "REVOKE";
+        if (path.contains("/delegations") || path.contains("/principal-roles")
+                || path.contains("/client-policy")) return "AUTHORIZATION";
+        if (path.endsWith("/result") || ("POST".equals(request.getMethod()) && path.contains("/items"))) return "CALLBACK";
+        if (path.endsWith("/submission")) return "SUBMISSION";
+        if (path.contains("/quality/runs")) return "QUALITY";
+        if (path.contains("/sensitivity-scans")) return "SCAN";
+        if (path.contains("/optimization/")) return "OPTIMIZE";
+        if (path.endsWith("/login") || path.endsWith("/tokens")) return "LOGIN";
+        return "REQUEST";
     }
 }

@@ -63,10 +63,11 @@ class ManagedRealmTests {
         var directory = mock(RealmDirectory.class);
         when(directory.resolve(true)).thenReturn(active).thenThrow(new DataAccessResourceFailureException("offline"));
         var beans = new DefaultListableBeanFactory();
+        beans.registerSingleton("tasks", mock(RealmTasks.class));
         beans.registerSingleton("realm", active);
         beans.registerSingleton("directory", directory);
         var filter = new RealmFilter(beans.getBeanProvider(RealmContext.class),
-                beans.getBeanProvider(RealmDirectory.class), settings);
+                beans.getBeanProvider(RealmDirectory.class), settings, beans.getBeanProvider(RealmTasks.class));
         for (String route : new String[]{"", "TEAM_B", "duplicate", "direct", "missingHost", "conflict",
                 "insecure", "twoHosts", "forwarded", "badSecret", "ok", "offline"}) {
             var request = new MockHttpServletRequest("GET", "/v1/paimon/databases");
