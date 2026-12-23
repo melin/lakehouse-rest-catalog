@@ -96,6 +96,12 @@ sed '/./,$!d' "$GENERATED" >>"$TARGET"
 # 追加无法从实体列推断的级联约束和初始化记录。
 cat "$ROOT/scripts/schema-supplement.sql" >>"$TARGET"
 
+# V22 的单域列由数据库维护。物理表名来自当前 Hibernate 快照。
+awk 'tolower($1) == "create" && tolower($2) == "table" && $3 != "lakehouse_realm" {
+    print "alter table " $3 " add column realm_id bigint default 1 not null check (realm_id = 1);"
+}' "$GENERATED" >>"$TARGET"
+echo "insert into lakehouse_realm (realm_id, instance_id, realm_key, realm_revision, state_value) values (1, uuid(), 'DEFAULT', 1, 'ACTIVE');" >>"$TARGET"
+
 mkdir -p "$(dirname "$OUT")"
 if [ -f "$OUT" ] && cmp -s "$OUT" "$TARGET"; then
   echo "无变化：$OUT"

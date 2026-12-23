@@ -109,7 +109,7 @@ class CoordinationLiveTests {
 
     private void accept(Store store) throws Exception {
         upgrade(store);
-        blockedMigration(store);
+        blockedMigration(store, 14);
         replicas(store, dir);
     }
 
@@ -167,9 +167,9 @@ class CoordinationLiveTests {
         }
     }
 
-    private void blockedMigration(Store store) throws Exception {
+    static void blockedMigration(Store store, int version) throws Exception {
         String db = "frs_lock";
-        store.migration(db, 13).migrate();
+        store.migration(db, version - 1).migrate();
         var pool = Executors.newSingleThreadExecutor();
         try (var blocker = store.connect(db); var reader = store.connect(db); var sql = reader.createStatement()) {
             sql.executeUpdate(LEGACY);
@@ -177,7 +177,7 @@ class CoordinationLiveTests {
             try (var lock = blocker.createStatement()) {
                 lock.executeQuery("select id from lakehouse_catalog for update").close();
             }
-            var future = pool.submit(() -> store.migration(db, 14).migrate());
+            var future = pool.submit(() -> store.migration(db, version).migrate());
             String waiting = store.vendor.equals("mysql")
                     ? "select count(*) from performance_schema.metadata_locks where object_schema='frs_lock' "
                     + "and object_name='lakehouse_catalog' and lock_status='PENDING'"
@@ -185,7 +185,7 @@ class CoordinationLiveTests {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
             try {
                 while (scalar(sql, waiting) == 0) {
-                    assertFalse(future.isDone() || System.nanoTime() > deadline, "未观察到 V14 锁等待");
+                    assertFalse(future.isDone() || System.nanoTime() > deadline, "未观察到迁移锁等待");
                     Thread.sleep(20);
                 }
                 Thread.sleep(500);
@@ -196,7 +196,7 @@ class CoordinationLiveTests {
             }
             var result = future.get(20, TimeUnit.SECONDS);
             assertEquals(1, result.migrationsExecuted);
-            System.out.printf("FRS2 %s V14 blocked>=500ms migration=%dms%n", store.vendor,
+            System.out.printf("FRS2 %s V%d blocked>=500ms migration=%dms%n", store.vendor, version,
                     result.migrations.get(0).executionTime);
         } finally {
             pool.shutdownNow();

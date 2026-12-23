@@ -91,12 +91,13 @@ class FlywayBaselineTests {
      * 于是这里有两条路：全部写死，或者只读 V1 再用 Flyway 自己的行为兜。
      * 写死的代价是「加了 V4 忘了加进这个列表」——所以用 {@link #MIGRATIONS}
      * 同时驱动「迁移条数」与「建表清点」两个断言（{@link #mysqlBaselineCreatesEveryTable}
-     * 里 {@code assertEquals(MIGRATIONS.size(), first.migrationsExecuted)}）：漏加一个文件，
+     * 里 {@code assertEquals(MIGRATIONS.size() + 1, first.migrationsExecuted)}）：漏加一个文件，
      * 那一刻就会失败，而不是让清点悄悄少掉几张表。
      *
      * <p>顺序必须与 Flyway 的应用顺序一致：V3 建的五张表、V4 建的一张抑制项表、V5 建的一张
      * 调度项表都是「V1 之后的纯新增」，清点时要一起数。
      */
+    // SQL versions only. V22 is a Java migration shared by both dialects.
     private static final List<String> MIGRATIONS = List.of(
             "V1__baseline.sql",
             "V2__add_scan_strategy_and_spark_conf.sql",
@@ -145,7 +146,7 @@ class FlywayBaselineTests {
                 .load();
 
         MigrateResult first = flyway.migrate();
-        assertEquals(MIGRATIONS.size(), first.migrationsExecuted,
+        assertEquals(MIGRATIONS.size() + 1, first.migrationsExecuted,
                 "空库上执行迁移应当把 " + MIGRATIONS + " 逐条应用。条数为 0 说明脚本没被发现；"
                         + "条数与预期不符说明有人加了/删了版本文件却没同步本类的 MIGRATIONS——"
                         + "注意 V1 的 checksum 不可再变，加结构一律新增 V2+。");
@@ -185,7 +186,7 @@ class FlywayBaselineTests {
                 .load();
 
         MigrateResult first = flyway.migrate();
-        assertEquals(MIGRATIONS.size(), first.migrationsExecuted,
+        assertEquals(MIGRATIONS.size() + 1, first.migrationsExecuted,
                 "空库上执行 PostgreSQL 迁移应当把 " + MIGRATIONS + " 逐条应用");
 
         List<String> declared = declaredTables("postgresql");
@@ -247,7 +248,7 @@ class FlywayBaselineTests {
                 .baselineVersion("1")
                 .load();
         MigrateResult upgrade = toLatest.migrate();
-        assertEquals(MIGRATIONS.size() - 1, upgrade.migrationsExecuted,
+        assertEquals(MIGRATIONS.size(), upgrade.migrationsExecuted,
                 "存量库补跑 V1 之后的迁移，不重放基线");
 
         try (Connection connection = DriverManager.getConnection(url, USER, PASSWORD);
@@ -354,6 +355,7 @@ class FlywayBaselineTests {
      */
     private static List<String> declaredTables(String vendor) throws IOException {
         List<String> tables = new ArrayList<>();
+        tables.add("lakehouse_realm"); // V22, Java migration
         for (String migration : MIGRATIONS) {
             String sql = readClasspath("/db/migration/" + vendor + "/" + migration);
             Matcher matcher = CREATE_TABLE.matcher(COMMENT_LINE.matcher(sql).replaceAll(""));

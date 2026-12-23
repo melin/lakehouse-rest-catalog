@@ -497,6 +497,16 @@ USE `lakehouse_catalog`;
         primary key (table_id)
     ) comment='按稳定表标识配置的质量巡检计划' engine=InnoDB;
 
+    create table lakehouse_realm (
+        realm_id bigint not null comment '实例内固定域 ID',
+        realm_revision bigint not null comment '域修订',
+        state_value varchar(16) not null comment '域状态',
+        instance_id varchar(36) not null comment '各副本共用的实例 UUID',
+        realm_key varchar(64) not null comment '域路由键',
+        primary key (realm_id),
+        check (realm_id = 1)
+    ) comment='实例默认安全域，由迁移初始化' engine=InnoDB;
+
     create table lakehouse_scan_receipt (
         digest varchar(64) not null comment '回执内容摘要',
         id varchar(64) not null comment '回执主键',
@@ -940,6 +950,9 @@ USE `lakehouse_catalog`;
     alter table lakehouse_quality_rule_version
        add constraint uk_dq_rule_name_version unique (table_id, rule_name, rule_version);
 
+    alter table lakehouse_realm
+       add constraint UKbsqgjxje4ao3x49l1iumo4ltm unique (realm_key);
+
     create index ix_semantic_view_database 
        on lakehouse_semantic_view (database_id);
 
@@ -1032,3 +1045,46 @@ alter table lakehouse_scan_receipt
     add foreign key (scan_id) references lakehouse_sensitivity_scan(id) on delete cascade;
 create index ix_scan_receipt_scan on lakehouse_scan_receipt(scan_id);
 insert into lakehouse_oidc_settings (id, enabled, revision) values (1, true, 0);
+alter table lakehouse_audit_event add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_branch add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_catalog add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_catalog_execution_cluster add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_column_mask add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_column_tag add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_consumer add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_data_policy add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_database add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_function add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_group_role_mapping add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_lance_table_version add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_lineage_column_edge add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_lineage_run add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_lineage_table_edge add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_oidc_settings add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_optimization_job add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_optimization_job_item add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_partition add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_permission_assignment add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_principal add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_principal_role add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_principal_role_grant add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_quality_rule_version add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_quality_run add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_quality_schedule add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_scan_receipt add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_scheduler_lease add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_semantic_view add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_sensitive_type add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_sensitivity_finding add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_sensitivity_scan add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_sensitivity_schedule add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_sensitivity_suppression add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_side_effect_outbox add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_snapshot add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_table add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_table_optimization add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_table_schema add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_tag add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_tag_mask_binding add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_view add column realm_id bigint default 1 not null check (realm_id = 1);
+insert into lakehouse_realm (realm_id, instance_id, realm_key, realm_revision, state_value) values (1, uuid(), 'DEFAULT', 1, 'ACTIVE');

@@ -12,8 +12,16 @@ cleanup() {
   if [[ -n "$pg_id" ]]; then docker rm -fv "$pg_id" >/dev/null; fi
 }
 trap cleanup EXIT
-mysql_id=$(docker run -d -e MYSQL_ROOT_PASSWORD -e MYSQL_ROOT_HOST=% -p 127.0.0.1::3306 mysql:8.0)
-pg_id=$(docker run -d -e POSTGRES_PASSWORD -p 127.0.0.1::5432 postgres:16)
+mysql_opts=()
+pg_opts=()
+databases=(frs_fresh frs_upgrade frs_lock)
+if [[ "${1:-}" == realm ]]; then
+  mysql_opts=(--tmpfs /var/lib/mysql:rw,size=768m)
+  pg_opts=(--tmpfs /var/lib/postgresql/data:rw,size=384m)
+  databases=(realm_fresh realm_upgrade realm_retry frs_lock)
+fi
+mysql_id=$(docker run -d ${mysql_opts[@]+"${mysql_opts[@]}"} -e MYSQL_ROOT_PASSWORD -e MYSQL_ROOT_HOST=% -p 127.0.0.1::3306 mysql:8.0)
+pg_id=$(docker run -d ${pg_opts[@]+"${pg_opts[@]}"} -e POSTGRES_PASSWORD -p 127.0.0.1::5432 postgres:16)
 mysql_exec() {
   docker exec "$mysql_id" sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -h127.0.0.1 -uroot -e "$1"' -- "$1"
 }
@@ -24,7 +32,7 @@ for attempt in {1..90}; do
   if mysql_exec 'select 1' >/dev/null 2>&1 && pg_exec 'select 1' >/dev/null 2>&1; then break; fi
   sleep 1
 done
-for db in frs_fresh frs_upgrade frs_lock; do
+for db in "${databases[@]}"; do
   mysql_exec "create database $db"
   pg_exec "create database $db"
 done
@@ -37,9 +45,12 @@ expected=3
 if [[ "${1:-}" == governance ]]; then
   suite=GovernanceMigrationLiveTests
   expected=2
+elif [[ "${1:-}" == realm ]]; then
+  suite=RealmMigrationLiveTests
+  expected=4
 fi
 mvn -o -pl :lakehouse-rest-server -am test -Dfrontend.skip=true -Dsurefire.failIfNoSpecifiedTests=false \
-  -Dfrs.coordination=true -Dfrs.governance=true -Dtest="$suite"
+  -Dfrs.realm=true -Dfrs.coordination=true -Dfrs.governance=true -Dtest="$suite"
 
 python3 - "$started" "$suite" "$expected" <<'CHECK'
 from pathlib import Path
