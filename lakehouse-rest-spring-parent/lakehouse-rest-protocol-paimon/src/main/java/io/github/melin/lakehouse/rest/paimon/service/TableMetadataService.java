@@ -10,6 +10,8 @@ import io.github.melin.lakehouse.rest.service.StorageCredentialManager;
 import io.github.melin.lakehouse.rest.service.StorageFileIoFactory;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.ResourceType;
+import io.github.melin.lakehouse.rest.support.Json;
+import tools.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.util.ServiceConfigurationError;
 import lombok.RequiredArgsConstructor;
@@ -397,7 +399,15 @@ public class TableMetadataService {
 
     /** 把库里的 schema 文档反解成 Paimon 的 {@link Schema}，用 Paimon 自己的 JSON 映射。 */
     private static Schema parsedSchema(TableEntity table) {
-        return JsonSerdeUtil.fromJson(table.getSchemaDoc(), Schema.class);
+        // Paimon 会把显式 JSON null 当成字符串 "null"，导致数值列在首次写入时转换失败。
+        // 库内旧 schema 也可能带这个属性，只移除缺省值，保留用户定义的字符串常量。
+        var doc = Json.readTree(table.getSchemaDoc());
+        for (var field : doc.path("fields")) {
+            if (field instanceof ObjectNode object && object.path("defaultValue").isNull()) {
+                object.remove("defaultValue");
+            }
+        }
+        return JsonSerdeUtil.fromJson(Json.write(doc), Schema.class);
     }
 
     /**

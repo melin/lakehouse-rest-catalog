@@ -128,6 +128,8 @@ class TableMetadataMaterializationTests {
         assertTrue(Files.exists(schemaFile), "建表后应写出 schema-0，实际未见: " + schemaFile);
 
         TableSchema written = TableSchema.fromJson(Files.readString(schemaFile));
+        assertFalse(Files.readString(schemaFile).matches("(?s).*\"defaultValue\"\\s*:\\s*\"null\".*"),
+                "缺省值不能物化成文本 null");
         assertEquals(0L, written.id(), "首个 schema 的 id 必须是 0");
         assertEquals(schemaFields(), written.fieldNames());
         assertEquals(List.of("dt"), written.partitionKeys());
