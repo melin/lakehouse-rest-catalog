@@ -53,3 +53,6 @@ td:first-child { min-width: 230px; max-width: 310px }
 .mode { display: flex; margin: 18px 0 10px }
 .mode button { flex: 1; border-radius: 0; padding-inline: 4px }
 .mode [aria-pressed=true] { border-color: #215ddd; color: #215ddd; background: #eff5ff }
+.store-help { margin-top: 8px; font-size: 13px }
+.store-help summary { color: #215ddd; cursor: pointer }
+.store-help pre { background: #f4f6fa; padding: 12px; border-radius: 6px; white-space: pre-wrap; user-select: all }

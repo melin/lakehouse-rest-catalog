@@ -190,7 +190,22 @@ async function save() {
           </button>
         </div>
         <MemberDatabase v-if="automatic" v-model="form.storeId" :request="request" :run="run" :busy="busy" />
-        <label v-else>Store UUID<input v-model.trim="form.storeId" required placeholder="业务库初始化输出的 UUID" /></label>
+        <template v-else>
+          <label>Store UUID
+            <input v-model.trim="form.storeId" required aria-describedby="store-hint" placeholder="粘贴 MEMBER 业务库的 Store UUID" />
+          </label>
+          <small id="store-hint">选择「连接数据库」可自动回填。已有 MEMBER 库测试连接即可，空库需先确认初始化。</small>
+          <details class="store-help">
+            <summary>如何手动获取 Store UUID？</summary>
+            <p>复制初始化脚本返回的 <code>storeId</code>，或在该 Realm 的 MEMBER 业务库执行以下查询，复制返回的 UUID。</p>
+            <pre><code>SELECT instance_id AS store_uuid
+FROM lakehouse_realm
+WHERE realm_id = 1
+  AND realm_key = 'DEFAULT'
+  AND state_value = 'MEMBER_V2';</code></pre>
+            <p>查询无结果时，请核对目标库和初始化状态。请勿使用 CONTROL 注册库的 UUID 或自行生成 UUID。</p>
+          </details>
+        </template>
       </template>
       <template v-else>
         <b>{{ current.realmKey }} · v{{ current.revision }}</b>
