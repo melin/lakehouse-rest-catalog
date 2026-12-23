@@ -17,6 +17,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
  */
 public interface PermissionAssignmentRepository
         extends JpaRepository<PermissionAssignmentEntity, String> {
+    List<PermissionAssignmentEntity> findByPrincipalIn(Collection<String> principals);
 
     List<PermissionAssignmentEntity> findByCatalogId(String catalogId);
 

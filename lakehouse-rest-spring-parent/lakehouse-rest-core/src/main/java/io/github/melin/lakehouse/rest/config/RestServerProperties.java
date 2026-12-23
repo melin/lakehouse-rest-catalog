@@ -132,6 +132,9 @@ public class RestServerProperties {
     @Getter
     @Setter
     public static class Auth {
+        // Enable only after all replicas enforce scoped access.
+        private boolean roleScopeEnabled;
+
         private boolean enabled = false;
         private String principal = "anonymous";
 
