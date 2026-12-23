@@ -22,17 +22,21 @@ export function session(token) {
   return async function request(path = '', method = 'GET', data) {
     const headers = { Authorization: 'Bearer ' + token }
     const body = JSON.stringify(data)
-    const signature = method + path + body
+    // 连接测试和初始化包含一次性密码，不能放进会话级重试缓存。
+    const database = method === 'POST'
+    const signature = database ? null : method + path + body
     if (body) {
-      if (!pending.has(signature)) pending.set(signature, crypto.randomUUID())
-      headers['Idempotency-Key'] = pending.get(signature)
+      if (!database) {
+        if (!pending.has(signature)) pending.set(signature, crypto.randomUUID())
+        headers['Idempotency-Key'] = pending.get(signature)
+      }
       headers['Content-Type'] = 'application/json'
     }
     const response = await fetch('/api/operations/v1/realms' + path, {
       method, headers, body, credentials: 'omit', redirect: 'error', cache: 'no-store',
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(database ? 120000 : 15000),
     })
-    if (!response.ok) throw Object.assign(new Error('Realm request failed'), { status: response.status })
+    if (!response.ok) throw Object.assign(new Error('Realm request failed'), { status: response.status, database })
     const result = await response.json()
     pending.delete(signature)
     return result

@@ -44,3 +44,18 @@ test('unknown outcome reuses the key only for the same operation within a sessio
   assert.notEqual(calls[0], calls[1])
   assert.notEqual(calls[2], calls[3])
 })
+
+test('database credentials only travel in the request body and never enter directory retry headers', async t => {
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, '/api/operations/v1/realms')
+    assert.equal(options.method, 'POST')
+    assert.equal(options.headers['Idempotency-Key'], undefined)
+    assert.equal(JSON.parse(options.body).password, 'temporary')
+    assert.equal(options.credentials, 'omit')
+    return new Response('driver details', { status: 422 })
+  })
+  const request = session('test')
+  await assert.rejects(request('', 'POST', { action: 'TEST', password: 'temporary' }), {
+    status: 422, database: true, message: 'Realm request failed',
+  })
+})

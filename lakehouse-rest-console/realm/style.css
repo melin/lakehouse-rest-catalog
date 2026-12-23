@@ -50,3 +50,6 @@ span.PAUSED { background: #fff3d9; color: #915900 }
   button, select { padding-inline: 9px }
 }
 td:first-child { min-width: 230px; max-width: 310px }
+.mode { display: flex; margin: 18px 0 10px }
+.mode button { flex: 1; border-radius: 0; padding-inline: 4px }
+.mode [aria-pressed=true] { border-color: #215ddd; color: #215ddd; background: #eff5ff }

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
+import MemberDatabase from './MemberDatabase.vue'
 import { actions, session, states, validate } from './api.js'
 
 const secure = window.isSecureContext
@@ -13,6 +14,7 @@ const state = ref('')
 const page = ref({ items: [] })
 const history = ref([0])
 const dialog = ref()
+const automatic = ref(false)
 const current = ref(null)
 const target = ref('')
 const confirmation = ref('')
@@ -23,9 +25,11 @@ let filters = {}
 
 function cancel() {
   error.value = ''
+  automatic.value = false
   dialog.value.close()
 }
 function logout() {
+  automatic.value = false
   dialog.value.close()
   request = null
   connected.value = false
@@ -46,10 +50,16 @@ async function run(work) {
   const active = request
   try {
     await work()
-  } catch ({ status }) {
+  } catch ({ status, database }) {
     if (status === 403 || status === 401 || !connected.value) logout()
     if (status === 412) dialog.value.close()
-    error.value = ({
+    error.value = (database && ({
+      400: '请核对连接信息、账号分离和库名确认。',
+      409: '目标库不符合初始化条件。请核对空库、迁移版本、旧账号锁定和连接排空状态。',
+      422: '该数据库未获 CONTROL 批准，请核对类型、主机、端口和库名。',
+      424: '连接或 SQL 检查失败，请核对网络、证书、账号及权限。',
+      429: '已有初始化任务正在运行，请稍后重试。',
+    })[status]) || ({
       400: '参数无效，请核对输入。',
       401: '请重新输入运维令牌。',
       403: '访问被拒绝，请检查 CONTROL 运维令牌。',
@@ -88,6 +98,7 @@ async function save() {
   if (busy.value) return
   const row = current.value
   const { realmKey, gatewayHost, storeId } = form.value
+  if (!row && automatic.value && !storeId) return
   if (!row && (error.value = validate(form.value))) return
   if (target.value === 'ARCHIVED' && confirmation.value !== row.realmKey) return
   const key = row?.realmKey || realmKey
@@ -96,6 +107,7 @@ async function save() {
     if (row) await request('/' + key, 'PATCH', { state: target.value, expectedRevision: row.revision })
     else await request('/' + key, 'PUT', { storeId, gatewayHost })
     saved = true
+    automatic.value = false
     dialog.value.close()
   })
   if (saved && connected.value) {
@@ -167,10 +179,18 @@ async function save() {
     <form @submit.prevent="save">
       <h2 id="title">{{ action }} Realm</h2>
       <template v-if="!current">
-        <p>请先初始化独立业务库。创建仅登记目录和网关域名，激活后才可访问。</p>
+        <p>每个 Realm 使用独立业务库。登记后需部署并激活 MEMBER。</p>
         <label>Realm 标识<input v-model.trim="form.realmKey" required maxlength="63" placeholder="TEAM_A" /></label>
-        <label>Store UUID<input v-model.trim="form.storeId" required placeholder="业务库初始化输出的 UUID" /></label>
         <label>网关域名<input v-model.trim="form.gatewayHost" required maxlength="253" placeholder="team-a.catalog.example.com" /></label>
+        <div class="mode" role="group" aria-label="业务库配置">
+          <button v-for="auto in [false, true]" :key="String(auto)" type="button" :disabled="busy"
+                  :aria-pressed="automatic === auto"
+                  @click="automatic !== auto && (form.storeId = error = '', automatic = auto)">
+            {{ auto ? '连接数据库' : '已有 Store UUID' }}
+          </button>
+        </div>
+        <MemberDatabase v-if="automatic" v-model="form.storeId" :request="request" :run="run" :busy="busy" />
+        <label v-else>Store UUID<input v-model.trim="form.storeId" required placeholder="业务库初始化输出的 UUID" /></label>
       </template>
       <template v-else>
         <b>{{ current.realmKey }} · v{{ current.revision }}</b>
@@ -186,7 +206,7 @@ async function save() {
       <div class="bar">
         <button type="button" :disabled="busy" @click="cancel()">取消</button>
         <button :class="target === 'ARCHIVED' ? 'danger' : 'primary'"
-                :disabled="busy || (target === 'ARCHIVED' && confirmation !== current.realmKey)">确认{{ action }}</button>
+                :disabled="busy || (automatic && !form.storeId) || (target === 'ARCHIVED' && confirmation !== current.realmKey)">确认{{ action }}</button>
       </div>
     </form>
   </dialog>

@@ -47,8 +47,9 @@ def smoke(stack, work, jar):
     def port(cid, number):
         return run("docker", "port", cid, str(number) + "/tcp").split(":")[-1]
 
+    dba = secret()
     pg = container("--tmpfs", "/var/lib/postgresql/data:rw,size=384m", "-e", "POSTGRES_PASSWORD",
-                   "-p", "127.0.0.1::5432", "postgres:16", env=dict(os.environ, POSTGRES_PASSWORD=secret()))
+                   "-p", "127.0.0.1::5432", "postgres:16", env=dict(os.environ, POSTGRES_PASSWORD=dba))
     for _ in range(60):
         if sp.run(["docker", "exec", pg, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"],
                   stdout=sp.DEVNULL).returncode == 0:
@@ -131,13 +132,24 @@ class Init {
             time.sleep(1)
         raise RuntimeError(db + " startup timeout")
 
-    launch("ops", control, {"lakehouse.realm.mode": "CONTROL", "lakehouse.realm.operator-token": operator})
+    control_settings = {"lakehouse.realm.mode": "CONTROL", "lakehouse.realm.operator-token": operator}
+    if "--console" in sys.argv[2:]:
+        web_password = secret()
+        sql("postgres", f"create role webqa login password '{web_password}'; create database webqa owner webqa;")
+        control_settings["lakehouse.realm.member-targets[0]"] = db_url[5:] + "webqa"
+    launch("ops", control, control_settings)
     sql("ops", "grant connect on database ops to reader; grant select on lakehouse_realm_directory,"
                "lakehouse_realm_route to reader;")
     print("PASS CONTROL", flush=True)
     if "--console" in sys.argv[2:]:
         sp.run(["node", ROOT / "scripts/test-realm-console.mjs", str(control)], check=True,
-               env=dict(os.environ, REALM_OPERATOR_TOKEN=operator))
+               env=dict(os.environ, REALM_OPERATOR_TOKEN=operator, TEST_DB_PASSWORD=web_password,
+                        TEST_DB_PORT=port(pg, 5432), TEST_DB_ADMIN_PASSWORD=dba))
+        identity = sql("webqa", "select instance_id from lakehouse_realm where state_value='MEMBER_V2'")
+        if not identity or identity != sql("ops", "select store_id from lakehouse_realm_directory where realm_key='WEB_TEST'"):
+            raise RuntimeError("registered Store UUID differs from initialized database")
+        if any(value in (work / "ops.log").read_text() for value in (web_password, dba)):
+            raise RuntimeError("database credential in server log")
 
     def call(path, expected, method="GET", token=None, payload=None, extra=None, direct=False):
         args = ["curl", "-q", "-sS", "--noproxy", "*", "--max-time", "30", "-X", method, "-w", "\n%{http_code}"]

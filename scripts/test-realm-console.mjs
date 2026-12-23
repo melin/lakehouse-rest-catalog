@@ -4,6 +4,10 @@ import { randomUUID } from 'node:crypto'
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
 const token = process.env.REALM_OPERATOR_TOKEN
+const password = process.env.TEST_DB_PASSWORD
+const adminPassword = process.env.TEST_DB_ADMIN_PASSWORD
+delete process.env.TEST_DB_PASSWORD
+delete process.env.TEST_DB_ADMIN_PASSWORD
 delete process.env.REALM_OPERATOR_TOKEN
 const base = 'http://127.0.0.1:' + Number(process.argv[2])
 const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN })
@@ -25,6 +29,35 @@ try {
   await page.getByLabel('Realm 标识').fill('WEB_TEST')
   await page.getByLabel('Store UUID').fill(randomUUID())
   await page.getByLabel('网关域名').fill('web-test.catalog.example.com')
+  await click('连接数据库')
+  assert.ok(await page.getByRole('button', { name: '确认创建' }).isDisabled())
+  const fill = (name, value) => page.getByLabel(name, { exact: true }).fill(value)
+  await fill('主机', '127.0.0.1')
+  await fill('端口', process.env.TEST_DB_PORT)
+  await fill('数据库名', 'webqa')
+  await fill('业务账号', 'webqa')
+  await fill('业务密码', password)
+  await click('测试连接')
+  await page.getByText(/目标为空库/).waitFor()
+  await fill('数据库名', 'other')
+  assert.equal(await page.getByLabel('DBA 密码').count(), 0)
+  await fill('数据库名', 'webqa')
+  await click('测试连接')
+  await fill('DBA 账号', 'postgres')
+  await fill('DBA 密码', adminPassword)
+  await fill('已锁定的旧账号或初始化账号', 'legacy')
+  assert.ok(await page.getByRole('button', { name: '初始化 MEMBER' }).isDisabled())
+  await page.getByLabel(/输入 webqa/).fill('webqa')
+  await click('初始化 MEMBER')
+  await page.getByText(/MEMBER 已就绪/).waitFor({ timeout: 60000 })
+  const uuid = await page.getByLabel('Store UUID').inputValue()
+  assert.match(uuid, /^[0-9a-f-]{36}$/)
+  await click('更换连接')
+  assert.equal(await page.getByLabel('业务密码').inputValue(), '')
+  await fill('业务密码', password)
+  await click('测试连接')
+  await page.getByText(/MEMBER 已就绪/).waitFor()
+  assert.equal(await page.getByLabel('Store UUID').inputValue(), uuid)
   await click('确认创建')
   await page.locator('td span.PROVISIONING').waitFor()
   assert.match(await page.locator("td:first-child small").last().innerText(), /^[0-9a-f-]{36}-[0-9]+$/)
