@@ -29,6 +29,7 @@ import tools.jackson.databind.JsonNode;
 
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:scoped;DB_CLOSE_DELAY=-1",
+        "lakehouse.rest.storage.credential-secret-key=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
         "lakehouse.rest.auth.enabled=true", "lakehouse.rest.authorization.enabled=true",
         "lakehouse.rest.auth.role-scope-enabled=true",
         "lakehouse.rest.auth.tokens[0]=admin-static",
@@ -51,6 +52,8 @@ class RoleScopeTests {
     @Autowired PrincipalRoleAssignmentRepository assignments;
     @Autowired PermissionAssignmentRepository permissions;
     @Autowired CatalogRepository catalogs;
+    @Autowired DatabaseRepository databases;
+    @Autowired TableRepository tables;
     private String id, client, reader, writer, read, write;
 
     @BeforeEach
@@ -91,9 +94,13 @@ class RoleScopeTests {
     }
 
     private void grant(String subject, String action) {
+        grant("paimon", subject, action);
+    }
+
+    private void grant(String prefix, String subject, String action) {
         var row = new PermissionAssignmentEntity();
         row.setId(Paging.newId());
-        row.setCatalogId(catalogs.findByPrefix("paimon").orElseThrow().getId());
+        row.setCatalogId(catalogs.findByPrefix(prefix).orElseThrow().getId());
         row.setResourceType("CATALOG_ALL");
         row.setPrincipal(subject);
         row.setAccess(action);
@@ -128,7 +135,7 @@ class RoleScopeTests {
         return put(API + "/oauth-clients/" + client + "/policy")
                 .header("Idempotency-Key", "revision-" + revision).contentType(MediaType.APPLICATION_JSON)
                 .content(Json.write(Map.of("principalId", id, "roleIds", List.of(reader), "enabled", enabled,
-                        "allowExchange", true, "requireDelegation", true, "maxTtlSeconds", 300,
+                        "allowExchange", true, "requireDelegation", true, "maxTtlSeconds", 1500,
                         "expectedRevision", revision)));
     }
 
@@ -235,5 +242,102 @@ class RoleScopeTests {
         expect(bearer(get(DATA), renewed), 401);
         assertEquals("invalid_grant", expect(exchange(renewed), 400).get("error").asString());
         expect(login(read).param("delegation_id", id), 400);
+    }
+
+    /** 默认测试用本机 STS 应答，显式设置测试端点后改用隔离 MinIO 及真实 AWS CLI。 */
+    @Test
+    void storageRefreshRechecksDelegationBeforeReturningCachedTicket() throws Exception {
+        String endpoint = System.getenv("REALM_TEST_MINIO");
+        var fake = com.sun.net.httpserver.HttpServer.create();
+        var issued = new java.util.concurrent.atomic.AtomicInteger();
+        try {
+            String access = "fixture-access";
+            String secret = "fixture-secret";
+            if (endpoint == null) {
+                fake.bind(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+                fake.createContext("/", exchange -> {
+                    try (exchange) {
+                        exchange.getRequestBody().readAllBytes();
+                        int sequence = issued.incrementAndGet();
+                        String xml = """
+                                <AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">
+                                  <AssumeRoleResult><Credentials><AccessKeyId>session-%d</AccessKeyId>
+                                  <SecretAccessKey>test-secret</SecretAccessKey><SessionToken>test-token</SessionToken>
+                                  <Expiration>%s</Expiration></Credentials></AssumeRoleResult>
+                                </AssumeRoleResponse>
+                                """.formatted(sequence, java.time.Instant.now().plusSeconds(900));
+                        byte[] output = xml.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                        exchange.sendResponseHeaders(200, output.length);
+                        exchange.getResponseBody().write(output);
+                    }
+                });
+                fake.start();
+                endpoint = "http://127.0.0.1:" + fake.getAddress().getPort();
+            } else {
+                endpoint = RealmMinioProbe.endpoint();
+                access = System.getenv("REALM_TEST_ACCESS");
+                secret = System.getenv("REALM_TEST_SECRET");
+            }
+            String prefix = "realm-probe";
+            var config = Map.of("storageType", "S3", "allowedLocations", List.of("s3://realm-probe/a/"),
+                    "region", "us-east-1", "endpoint", endpoint, "stsEndpoint", endpoint, "pathStyleAccess", true,
+                    "roleArn", "arn:aws:iam::123456789012:role/test", "accessKeyId", access, "secretAccessKey", secret);
+            expect(bearer(post(API + "/catalogs").contentType(MediaType.APPLICATION_JSON).content(Json.write(
+                    Map.of("catalog", Map.of("type", "INTERNAL", "name", prefix, "storageConfigInfo", config)))),
+                    ADMIN), 201);
+            var catalog = catalogs.findByPrefix(prefix).orElseThrow();
+            var db = new DatabaseEntity();
+            db.setId(Paging.newId());
+            db.setCatalogId(catalog.getId());
+            db.setName("a");
+            db.setLocation("s3://realm-probe/a");
+            databases.save(db);
+            var table = new TableEntity();
+            table.setId(Paging.newId());
+            table.setCatalogId(catalog.getId());
+            table.setDatabaseId(db.getId());
+            table.setName("t");
+            table.setPath("s3://realm-probe/a/t");
+            table.setSchemaDoc("{\"fields\":[{\"id\":0,\"name\":\"id\",\"type\":\"BIGINT NOT NULL\"}]}");
+            tables.save(table);
+            grant(prefix, "role:read-" + id, "USE_CREDENTIAL");
+            expect(bearer(policy(0, true), ADMIN), 200);
+            long end = System.currentTimeMillis() / 1000 + 1200;
+            String path = API + "/delegations/" + id;
+            String url = "/v1/" + prefix + "/databases/a/tables/t/token";
+            String first = null;
+            for (int i = 0; i < 2; i++) {
+                var input = Map.of("clientId", client, "principalId", id, "roleIds", List.of(reader),
+                        "expiresAt", end, "policyRevision", 1);
+                expect(bearer(put(path + i).header("Idempotency-Key", "storage")
+                        .contentType(MediaType.APPLICATION_JSON).content(Json.write(input)), ADMIN), 200);
+                String jwt = expect(login(read).param("delegation_id", id + i), 200).get("access_token").asString();
+                JsonNode token = expect(bearer(get(url), jwt), 200).get("token");
+                assertTrue(token.get("s3.session-token-expires-at-ms").asLong() <= end * 1000);
+                String session = token.get("s3.access-key-id").asString();
+                assertFalse(session.equals(access) || session.equals(first));
+                first = session;
+                assertTrue(session.equals(expect(bearer(get(url), jwt), 200).get("token").get("s3.access-key-id").asString()));
+                expect(bearer(delete(path + i).header("Idempotency-Key", "revoke"), ADMIN), 200);
+                expect(bearer(get(url), jwt), 401);
+                expect(exchange(jwt), 400);
+                if (System.getenv("REALM_TEST_MINIO") != null) {
+                    // 已签发的云票不随目录撤权自动撤销。仅访问预置的隔离测试对象。
+                    var credentials = Map.of("s3.access-key-id", session,
+                            "s3.secret-access-key", token.get("s3.secret-access-key").asString(),
+                            "s3.session-token", token.get("s3.session-token").asString());
+                    RealmMinioProbe.check(credentials, true, "head-object", "a/t/x");
+                    RealmMinioProbe.check(credentials, false, "head-object", "a/twin/x");
+                    RealmMinioProbe.check(credentials, false, "head-object", "b/t/x");
+                }
+            }
+            if (System.getenv("REALM_TEST_MINIO") == null) {
+                assertEquals(2, issued.get());
+            }
+        } finally {
+            if (fake.getAddress() != null) {
+                fake.stop(0);
+            }
+        }
     }
 }
