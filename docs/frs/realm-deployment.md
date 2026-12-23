@@ -68,3 +68,12 @@ FRS-0184 沿用注册库的运维契约。使用 JDK 17 与本地临时资源，
 - 使用本地 PostgreSQL 16、Chrome 和打包的 CONTROL 执行 `python3 scripts/test-realm-deployment.py "$JAR" --console`。需提供 Node、Playwright Core（可用 PLAYWRIGHT_MODULE 指向其 index.mjs）及 Chrome（CHROME_BIN）。错误令牌被拒绝，WEB_TEST 登记后展示 OWNER，激活后另一个客户端先暂停，过期操作提示刷新。随后恢复、暂停、输入标识归档成功，归档行只读，状态与域名筛选正确。浏览器本地存储及 Cookie 为空，退出重登和刷新均验证。修复归档后退出仍引用已清空行的问题。
 - WEB_TEST 使用临时 UUID 仅验目录操作。独立 TEAM_A 使用真实业务库复验 MEMBER 直连拒绝、TLS 网关登录、审计、暂停恢复、重启与 CONTROL 业务数据隔离。没有由页面创建基础设施。
 - 服务端认证、控制台与架构定向回归 39 项通过，另有双库目录 2 项通过。SINGLE 和 MEMBER 均拒绝独立运维页面。控制台静态检查 266 项通过。
+
+### P1 双 Realm 控制台 K8s 验收
+
+基线为 `6959617`。在 Kubernetes v1.33.4 的临时命名空间 `realm-p1-3cm75d` 中使用 Helm 渲染的 CONTROL 和两个 MEMBER，搭配独立 Nginx TLS 网关、PostgreSQL 16 三个独立数据库和两个注册库只读账号。复用集群 Catalog 镜像，在临时 Pod 中通过 PropertiesLauncher 加载本次 JDK 17 构建的三个变更类及内部类和运维静态资源。仓库使用独立 emptyDir。本次验证控制台功能，不覆盖新镜像发布、持久卷或跨节点切换。
+
+- 使用初始化脚本取得两个 MEMBER 的 Store UUID。Chrome 通过本地端口转发访问 CONTROL，错误运维令牌返回 403。页面创建 ALPHA、BETA 后核对列表、域名筛选和各自 OWNER，用对应 OWNER 部署 MEMBER 后在页面激活。两域业务登录与服务发现均通过，修订均为 2。
+- 交叉使用业务令牌均返回 401。伪造域头和业务令牌读取运维目录均返回 403。ALPHA 创建的 only_alpha 数据库在 BETA 不可见。暂停 ALPHA 后业务请求返回 403，BETA 原令牌仍可用。恢复后 ALPHA 旧票返回 401，新登录修订为 4，原数据库仍可见。
+- 再次暂停并归档 ALPHA，输入错误标识无法确认。归档后页面只读，状态筛选、退出及刷新通过。ALPHA 请求返回 403，BETA 原令牌继续返回 200。注册库核对 ALPHA ARCHIVED v6、BETA ACTIVE v2，操作记录分别为 6 和 2，CONTROL 业务目录为 0。
+- 清理前 6 个 Pod 全部就绪且无重启，未创建 PVC。按 UID 核对后删除测试命名空间，再次查询为空。原 lakehouse-rest-server 仍为 1/1。
