@@ -131,7 +131,8 @@ public class TokenAuthenticationService {
         if (token == null || token.isBlank()) {
             return Optional.empty();
         }
-        if (matchesStaticToken(token)) {
+        boolean managed = io.github.melin.lakehouse.rest.config.RequestContext.managedRealm().isPresent();
+        if (!managed && matchesStaticToken(token)) {
             // 静态令牌没有失效时刻：它在配置里，运维删掉它才算失效
             return Optional.of(new Authenticated(
                     new AuthenticatedToken(resolveStaticPrincipal(token), null), SOURCE_STATIC, null));
@@ -152,6 +153,9 @@ public class TokenAuthenticationService {
                 return Optional.empty();
             }
             return Optional.of(new Authenticated(fromConsole.get(), SOURCE_CONSOLE, null));
+        }
+        if (managed) {
+            return Optional.empty();
         }
         return oidc.identity(decoded)
                 .map(identity -> new Authenticated(

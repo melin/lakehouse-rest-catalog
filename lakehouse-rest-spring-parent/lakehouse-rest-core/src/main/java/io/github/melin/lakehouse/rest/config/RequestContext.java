@@ -40,6 +40,10 @@ public final class RequestContext {
         return context;
     }
 
+    public static java.util.Optional<RealmContext> managedRealm() {
+        return boundRealm().filter(RealmContext::managed);
+    }
+
     static void bindRealm(RealmContext realm) {
         REALM.set(realm);
     }

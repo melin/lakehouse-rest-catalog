@@ -1,5 +1,6 @@
 package io.github.melin.lakehouse.rest.service;
 
+import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.support.AuthenticatedToken;
 import io.github.melin.lakehouse.rest.support.RoleScope;
@@ -148,7 +149,9 @@ public class AccessTokenService {
 
     /** 签发者标识，即 JWT 的 {@code iss}。 */
     public String issuer() {
-        return properties.getAuth().getAccessToken().getIssuer();
+        String base = properties.getAuth().getAccessToken().getIssuer();
+        return RequestContext.managedRealm().map(r -> base + "/realms/" + r.instanceId() + "/" + r.realmId())
+                .orElse(base);
     }
 
     /**
@@ -193,6 +196,11 @@ public class AccessTokenService {
             claims.put("realm_id", bound.realmId());
             claims.put("role_binding", io.github.melin.lakehouse.rest.support.Json.write(bound));
         }
+        RequestContext.managedRealm().ifPresent(realm -> {
+            claims.put("aud", realm.instanceId().toString());
+            claims.put("realm_id", realm.realmId());
+            claims.put("realm_revision", realm.realmRevision());
+        });
         claims.put("sub", principal);
         claims.put("iat", now);
         claims.put("exp", now + ttl);
@@ -230,6 +238,12 @@ public class AccessTokenService {
             return Verdict.INVALID;
         }
         String expected = decoded.claim("role_binding") == null ? issuer() : issuer() + "/role-scoped";
+        var realm = RequestContext.managedRealm().orElse(null);
+        if (realm != null && (!realm.instanceId().toString().equals(decoded.claim("aud"))
+                || !Long.valueOf(realm.realmId()).equals(decoded.numericClaim("realm_id"))
+                || !Long.valueOf(realm.realmRevision()).equals(decoded.numericClaim("realm_revision")))) {
+            return Verdict.INVALID;
+        }
         if (!expected.equals(decoded.claim("iss"))) {
             return Verdict.INVALID;
         }

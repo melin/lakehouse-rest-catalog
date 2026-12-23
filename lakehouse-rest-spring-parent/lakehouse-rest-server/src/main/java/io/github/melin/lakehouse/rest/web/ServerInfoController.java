@@ -25,8 +25,8 @@ public class ServerInfoController {
             throw ApiException.forbidden("Server discovery requires an authenticated service administrator");
         }
         RealmContext realm = RequestContext.realm();
-        return new ServerInfo(realm.instanceId(), realm.realmId(), RealmContext.DEFAULT_KEY,
-                realm.realmRevision(), "SINGLE", getClass().getPackage().getImplementationVersion(),
+        return new ServerInfo(realm.instanceId(), realm.realmId(), realm.realmKey(),
+                realm.realmRevision(), realm.managed() ? "MEMBER" : "SINGLE", getClass().getPackage().getImplementationVersion(),
                 policies.enabled(), policies.enabled(), policies.enabled());
     }
 }

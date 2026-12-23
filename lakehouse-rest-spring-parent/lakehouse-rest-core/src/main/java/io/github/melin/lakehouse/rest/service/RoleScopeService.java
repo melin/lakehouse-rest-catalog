@@ -98,8 +98,9 @@ public class RoleScopeService {
             }
             allowed = snapshots.resolve(owner.getId(), Set.of(), requested);
         }
+        RealmContext current = io.github.melin.lakehouse.rest.config.RequestContext.boundRealm().orElse(realm);
         return new RoleScope(owner.getId(), owner.getClientId(), select(allowed, requested), revision,
-                delegationId, deadline, realm.instanceId().toString(), realm.realmId(), realm.realmRevision());
+                delegationId, deadline, current.instanceId().toString(), current.realmId(), current.realmRevision());
     }
 
     private static List<RoleScope.Role> select(List<RoleScope.Role> upper, Set<String> names) {

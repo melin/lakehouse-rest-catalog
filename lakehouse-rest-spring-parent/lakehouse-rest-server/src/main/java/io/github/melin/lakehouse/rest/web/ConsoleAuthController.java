@@ -143,7 +143,8 @@ public class ConsoleAuthController {
         // 静态令牌不配就没有这一项：它与其他三种不同，没有 enabled 开关，
         // 「开启」的唯一表现就是 auth.tokens 里有值。空列表时列出一个降级入口，
         // 填进去的令牌必然被拒——那正好是「列了用不了的方式」的坏例子
-        if (properties.getAuth().hasStaticTokens()) {
+        if (properties.getAuth().hasStaticTokens()
+                && io.github.melin.lakehouse.rest.config.RequestContext.managedRealm().isEmpty()) {
             methods.add(ConsoleDtos.AuthMethod.STATIC_TOKEN);
         }
         return methods;
