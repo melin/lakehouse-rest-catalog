@@ -3,6 +3,7 @@ package io.github.melin.lakehouse.rest;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.melin.lakehouse.rest.support.Json;
+import io.github.melin.lakehouse.rest.support.Jwt;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -36,7 +37,6 @@ class RealmDirectoryLiveTests {
     private static final String OAUTH = "/v1/oauth/tokens";
     private static final String DATA = "/v1/paimon/databases";
     private final String operator = secret();
-    private final String gateway = secret();
     private final String readerSecret = secret();
     private final String suffix = secret().substring(0, 8);
     private final String reader = "reader" + suffix;
@@ -53,14 +53,17 @@ class RealmDirectoryLiveTests {
     private class Store {
         final String key;
         final String db;
+        final String host;
+        final String gatewayKey = secret();
         final String password = secret();
         final String login = secret();
         final String storeId;
         String owner;
         final JdbcTemplate sql;
 
-        Store(String key) throws SQLException {
+        Store(String key) throws Exception {
             this.key = key;
+            host = key.toLowerCase(java.util.Locale.ROOT).replace('_', '-') + ".catalog.test";
             db = "r" + key.toLowerCase(java.util.Locale.ROOT) + suffix;
             try (var conn = admin.connect("realmops"); var statement = conn.createStatement()) {
                 if (mysql) {
@@ -81,6 +84,43 @@ class RealmDirectoryLiveTests {
             if (!key.equals("OPS")) {
                 new ResourceDatabasePopulator(new ClassPathResource("realm-member.sql")).execute(source);
             }
+            fenceLegacyAccess();
+        }
+
+        private void fenceLegacyAccess() throws Exception {
+            String old = "old" + db;
+            String password = secret();
+            String mode = key.equals("OPS") ? "CONTROL_V2" : "MEMBER_V2";
+            String script = new ClassPathResource("realm-cutover-" + admin.vendor() + ".sql")
+                    .getContentAsString(java.nio.charset.StandardCharsets.UTF_8)
+                    .replace("REPLACE_UUID", storeId).replace("REPLACE_OLD", old).replace("REPLACE_MODE", mode);
+            var legacy = new CoordinationLiveTests.Store(admin.vendor(), admin.base(), old, password);
+            try (var conn = admin.connect(db); var st = conn.createStatement()) {
+                if (mysql) {
+                    st.execute("create user '" + old + "'@'%' identified by '" + password + "'");
+                    st.execute("grant select on " + db + ".* to '" + old + "'@'%'");
+                } else {
+                    st.execute("create role " + old + " login password '" + password + "'");
+                    st.execute("grant connect on database " + db + " to " + old);
+                    st.execute("grant select on lakehouse_realm to " + old);
+                }
+                assertEquals(0, st.executeUpdate(script), "旧账号仍能建立新连接");
+                try (var live = legacy.connect(db); var query = live.createStatement()) {
+                    st.execute(mysql ? "alter user '" + old + "'@'%' account lock" : "alter role " + old + " nologin");
+                    assertEquals(0, st.executeUpdate(script), "旧连接尚未退出");
+                    try (var row = query.executeQuery("select state_value from lakehouse_realm")) {
+                        assertTrue(row.next());
+                        assertEquals("ACTIVE", row.getString(1));
+                    }
+                }
+                assertThrows(SQLException.class, () -> { try (var ignored = legacy.connect(db)) {} });
+                assertEquals(0, st.executeUpdate(script.replace(storeId, secretUuid())));
+                assertEquals(1, st.executeUpdate(script));
+                assertEquals(0, st.executeUpdate(script), "不能覆盖已切换库");
+            }
+            assertEquals(mode, sql.queryForObject("select state_value from lakehouse_realm", String.class));
+            assertEquals(0, sql.queryForObject("select count(*) from lakehouse_realm where state_value='ACTIVE'",
+                    Integer.class), "旧程序要求 ACTIVE 的启动条件必须失效");
         }
 
         void writeOrder(long value) throws Exception {
@@ -102,11 +142,12 @@ class RealmDirectoryLiveTests {
             try (var conn = admin.connect(db); var st = conn.createStatement()) {
                 if (mysql) {
                     st.execute("create user '" + reader + "'@'%' identified by '" + readerSecret + "'");
+                    st.execute("grant select on " + db + ".lakehouse_realm_route to '" + reader + "'@'%'");
                     st.execute("grant select on " + db + ".lakehouse_realm_directory to '" + reader + "'@'%'");
                 } else {
                     st.execute("create role " + reader + " login password '" + readerSecret + "'");
                     st.execute("grant connect on database " + db + " to " + reader);
-                    st.execute("grant select on lakehouse_realm_directory to " + reader);
+                    st.execute("grant select on lakehouse_realm_directory, lakehouse_realm_route to " + reader);
                 }
             }
         }
@@ -149,7 +190,8 @@ class RealmDirectoryLiveTests {
                 config.put("lakehouse.realm.key", store.key);
                 config.put("lakehouse.rest.credential.realm-roots[" + store.owner + "][0]",
                         warehouse.resolve(store.db).toUri().toString());
-                config.put("lakehouse.realm.gateway-secret", gateway);
+                config.put("lakehouse.realm.gateway-secret", store.gatewayKey);
+                config.put("lakehouse.realm.gateway-host", store.host);
                 config.put("lakehouse.realm.registry-url", admin.url(registry.db));
                 config.put("lakehouse.realm.registry-username", reader);
                 config.put("lakehouse.realm.registry-password", readerSecret);
@@ -171,7 +213,8 @@ class RealmDirectoryLiveTests {
                 request.header("Authorization", "Bearer " + token);
             }
             if (!store.key.equals("OPS")) {
-                request.header("Polaris-Realm", store.key).header("X-Realm-Gateway", gateway);
+                request.header("Polaris-Realm", store.key).header("X-Realm-Gateway", store.gatewayKey)
+                        .header("X-Forwarded-Host", store.host).header("X-Forwarded-Proto", "https");
             } else {
                 request.header("Idempotency-Key", method + "-" + uri.substring(uri.lastIndexOf('/') + 1)
                         + "-" + (method.equals("PATCH") ? Json.write(body).hashCode() : 0));
@@ -179,6 +222,44 @@ class RealmDirectoryLiveTests {
             var result = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
             assertEquals(status, result.statusCode(), method + " " + uri);
             return Json.readTree(result.body().isBlank() ? "{}" : result.body());
+        }
+
+        void checkDiscovery(String token) throws Exception {
+            for (String format : java.util.List.of("ICEBERG", "LANCE")) {
+                String name = format.equals("ICEBERG") ? "ice" : "vectors";
+                var root = warehouse.resolve(store.db).resolve(name).toUri().toString();
+                call(201, "POST", MGMT + "catalogs", token, Map.of("catalog", Map.of("type", "INTERNAL",
+                        "name", name, "catalogFormat", format, "properties", Map.of(),
+                        "storageConfigInfo", Map.of("storageType", "FILE", "allowedLocations", java.util.List.of(root)))));
+            }
+            for (String prefix : java.util.List.of("paimon", "ice")) {
+                var config = call(200, "GET", "/v1/config?warehouse=" + prefix, token, null);
+                assertEquals(prefix, config.get("defaults").get("prefix").asString());
+                assertEquals(prefix.equals("ice"), config.has("endpoints"));
+            }
+            call(200, "GET", "/lance/v1/namespace/vectors/list", token, null);
+        }
+
+        void rejectMisroutes(String token, Store wrong) throws Exception {
+            for (String uri : java.util.List.of(INFO, "/v1/config?warehouse=paimon",
+                    "/v1/config?warehouse=ice", "/lance/v1/namespace/vectors/list", OAUTH, LOGIN)) {
+                for (String variant : java.util.List.of("direct", "host", "duplicate", "key", "missing", "unknown")) {
+                    var request = HttpRequest.newBuilder(URI.create(base + uri)).timeout(Duration.ofSeconds(15))
+                            .header("Authorization", "Bearer " + token).header("X-Forwarded-Proto", "https")
+                            .header("X-Forwarded-Host", variant.equals("host") ? wrong.host : store.host);
+                    if (!variant.equals("missing")) {
+                        request.header("Polaris-Realm", variant.equals("unknown") ? "UNKNOWN" : store.key);
+                    }
+                    if (variant.equals("duplicate")) request.header("Polaris-Realm", store.key);
+                    if (!variant.equals("direct")) {
+                        request.header("X-Realm-Gateway", variant.equals("key") ? wrong.gatewayKey : store.gatewayKey);
+                    }
+                    if (uri.equals(OAUTH) || uri.equals(LOGIN)) request.POST(HttpRequest.BodyPublishers.noBody());
+                    var result = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+                    assertEquals(403, result.statusCode(), uri + " " + variant);
+                    assertEquals("", result.body());
+                }
+            }
         }
 
         String login() throws Exception {
@@ -218,17 +299,39 @@ class RealmDirectoryLiveTests {
             registry.grantReader();
             ops.call(403, "GET", DATA, operator, null);
             for (Store tenant : java.util.List.of(a, b)) {
-                var payload = Map.of("storeId", tenant.storeId);
+                var payload = Map.of("storeId", tenant.storeId, "gatewayHost", tenant.host);
+                if (tenant == b) {
+                    ops.call(409, "PUT", OPS + tenant.key, operator, Map.of("storeId", tenant.storeId, "gatewayHost", a.host));
+                }
                 var created = ops.call(200, "PUT", OPS + tenant.key, operator, payload);
                 tenant.owner = created.get("instanceId").asString() + "-" + created.get("realmId").asLong();
                 assertEquals(created, ops.call(200, "PUT", OPS + tenant.key, operator, payload));
-                ops.call(409, "PUT", OPS + tenant.key, operator, Map.of("storeId", secretUuid()));
+                ops.call(409, "PUT", OPS + tenant.key, operator, Map.of("storeId", secretUuid(), "gatewayHost", tenant.host));
                 ops.transition(tenant, "ACTIVE", 1, 200);
             }
             try (Node first = new Node(a, registry); Node other = new Node(b, registry)) {
                 String alice = first.login();
                 String bob = other.login();
-                first.call(200, "GET", INFO, alice, null);
+                var info = first.call(200, "GET", INFO, alice, null);
+                assertEquals(a.key, info.get("realmKey").asString());
+                assertEquals(2, info.get("realmRevision").asLong());
+                assertFalse(info.toString().contains(b.key));
+                first.checkDiscovery(alice);
+                first.rejectMisroutes(alice, b);
+                String changeHost = "update lakehouse_realm_route set gateway_host=? where gateway_host=?";
+                assertEquals(1, registry.sql.update(changeHost, "moved.catalog.test", a.host));
+                first.call(403, "GET", INFO, alice, null);
+                other.call(200, "GET", INFO, bob, null);
+                assertEquals(1, registry.sql.update(changeHost, a.host, "moved.catalog.test"));
+                // 复用当前密钥与全部有效声明，仅将发行方退回到切换前的格式。
+                var claims = new HashMap<>(Jwt.decode(alice).claims());
+                String current = claims.get("iss").toString();
+                assertTrue(current.contains("/realms/v2/"));
+                claims.put("iss", current.replace("/realms/v2/", "/realms/"));
+                String historical = Jwt.signHs256(claims, java.util.Base64.getDecoder().decode(signing), "test");
+                first.call(401, "GET", INFO, historical, null);
+                first.call(400, "POST", OAUTH, null, Map.of("grant_type",
+                        "urn:ietf:params:oauth:grant-type:token-exchange", "subject_token", historical));
                 ops.call(403, "GET", OPS + a.key, alice, null);
                 first.call(401, "GET", INFO, operator, null);
                 other.call(401, "GET", INFO, alice, null);
@@ -294,7 +397,7 @@ class RealmDirectoryLiveTests {
                     replica.call(401, "GET", INFO, alice, null);
                     replica.call(400, "POST", OAUTH, null, exchange);
                 }
-                first.call(200, "GET", INFO, first.login(), null);
+                assertEquals(4, first.call(200, "GET", INFO, first.login(), null).get("realmRevision").asLong());
                 ops.transition(a, "PAUSED", 4, 200);
                 ops.transition(a, "ARCHIVED", 5, 200);
                 ops.transition(a, "ACTIVE", 6, 409);
