@@ -193,6 +193,8 @@ class RealmDirectoryLiveTests {
             if (registry == null) {
                 config.put("lakehouse.realm.mode", "CONTROL");
                 config.put("lakehouse.realm.operator-token", operator);
+                config.put("lakehouse.realm.member-targets[0]", admin.base().substring(5) + "web" + suffix);
+                config.put("lakehouse.realm.member-targets[1]", admin.base().substring(5) + store.db);
             } else {
                 config.put("lakehouse.realm.mode", "MEMBER");
                 config.put("lakehouse.realm.key", store.key);
@@ -308,6 +310,90 @@ class RealmDirectoryLiveTests {
         @Override public void close() { app.close(); }
     }
 
+    private void verifyDatabaseSetup(Node ops, Store registry, String list) throws Exception {
+        String db = "web" + suffix;
+        String old = "old" + db;
+        String password = secret();
+        try (var c = admin.connect("realmops"); var st = c.createStatement()) {
+            if (mysql) {
+                st.execute("create database " + db);
+                st.execute("create user '" + db + "'@'%' identified by '" + password + "'");
+                st.execute("grant all on " + db + ".* to '" + db + "'@'%'");
+                st.execute("create user '" + old + "'@'%' account lock");
+            } else {
+                st.execute("create role " + db + " login password '" + password + "'");
+                st.execute("create database " + db + " owner " + db);
+                st.execute("create role " + old + " nologin");
+            }
+        }
+        var body = new HashMap<String, Object>();
+        body.put("engine", admin.vendor());
+        body.put("host", "127.0.0.1");
+        body.put("port", URI.create(admin.base().substring(5)).getPort());
+        body.put("database", registry.db);
+        body.put("username", registry.db);
+        body.put("password", registry.password);
+        body.put("action", "TEST");
+        ops.call(403, "POST", list, null, body);
+        ops.call(409, "POST", list, operator, body);
+        body.put("database", "unapproved");
+        ops.call(422, "POST", list, operator, body);
+        body.put("database", db + "?options=bad");
+        ops.call(400, "POST", list, operator, body);
+        body.put("database", db);
+        body.put("username", db);
+        String wrong = secret();
+        body.put("password", wrong);
+        var error = ops.call(424, "POST", list, operator, body);
+        assertFalse(error.toString().contains(wrong));
+        body.put("password", password);
+        assertEquals("EMPTY", ops.call(200, "POST", list, operator, body).get("status").asString());
+        body.put("action", "INITIALIZE");
+        body.put("admin", admin.user());
+        body.put("adminPassword", admin.password());
+        body.put("legacy", "missing");
+        ops.call(400, "POST", list, operator, body);
+        body.put("confirmation", db);
+        ops.call(409, "POST", list, operator, body);
+        try (var c = admin.connect(db); var st = c.createStatement()) {
+            var rs = st.executeQuery("select count(*) from information_schema.tables where table_schema="
+                    + (mysql ? "database()" : "current_schema()"));
+            assertTrue(rs.next());
+            assertEquals(0, rs.getInt(1));
+        }
+        body.put("legacy", old);
+        try (var occupied = admin.connect(db); var st = occupied.createStatement()) {
+            ops.call(409, "POST", list, operator, body);
+            st.execute("create table existing_data (id int primary key)");
+            st.execute("insert into existing_data values (7)");
+        }
+        ops.call(409, "POST", list, operator, body);
+        try (var c = admin.connect(db); var st = c.createStatement()) {
+            var rs = st.executeQuery("select id from existing_data");
+            assertTrue(rs.next());
+            assertEquals(7, rs.getInt(1));
+            st.execute("drop table existing_data");
+        }
+        assertEquals("EMPTY", ops.call(200, "POST", list, operator, Map.of(
+                "engine", admin.vendor(), "host", "127.0.0.1", "port", body.get("port"),
+                "action", "TEST", "database", db, "username", db, "password", password)).get("status").asString());
+        var ready = ops.call(200, "POST", list, operator, body);
+        assertEquals("READY", ready.get("status").asString());
+        assertFalse(ready.toString().contains(password));
+        assertFalse(ready.toString().contains(admin.password()));
+        assertEquals(ready, ops.call(200, "POST", list, operator, body));
+        body.put("action", "TEST");
+        assertEquals(ready, ops.call(200, "POST", list, operator, body));
+        try (var c = admin.connect(db); var st = c.createStatement()) {
+            var rs = st.executeQuery("select store_id from lakehouse_member_guard where store_id in "
+                    + "(select instance_id from lakehouse_realm where state_value='MEMBER_V2')");
+            assertTrue(rs.next());
+            assertEquals(rs.getString(1), ready.get("storeId").asString());
+            st.executeUpdate("delete from lakehouse_realm_quota");
+        }
+        ops.call(409, "POST", list, operator, body);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"mysql", "postgresql"})
     void directoryAndMembers(String vendor) throws Exception {
@@ -323,6 +409,7 @@ class RealmDirectoryLiveTests {
                         "CONTROL must not seed " + table);
             }
             String list = OPS.substring(0, OPS.length() - 1);
+            verifyDatabaseSetup(ops, registry, list);
             ops.call(403, "GET", list, null, null);
             ops.call(403, "GET", list, secret(), null);
             ops.call(403, "GET", "/console/index.html", operator, null);

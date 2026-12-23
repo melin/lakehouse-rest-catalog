@@ -11,6 +11,7 @@ public class RealmSettings {
     public enum Mode { SINGLE, CONTROL, MEMBER }
 
     private Mode mode = Mode.SINGLE;
+    private java.util.Set<String> memberTargets = java.util.Set.of();
     private String key;
     private String gatewayHost;
     private String gatewaySecret;

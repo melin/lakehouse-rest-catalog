@@ -1,5 +1,6 @@
 package io.github.melin.lakehouse.rest.web;
 
+import io.github.melin.lakehouse.rest.config.MemberDatabase;
 import io.github.melin.lakehouse.rest.config.RealmDirectory;
 import io.github.melin.lakehouse.rest.config.RealmDirectory.Entry;
 import io.github.melin.lakehouse.rest.config.RealmDirectory.State;
@@ -10,6 +11,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -23,6 +25,12 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class RealmOperationsController {
     private final RealmDirectory directory;
+    private final MemberDatabase databases;
+
+    @PostMapping
+    public MemberDatabase.Result prepare(@RequestBody MemberDatabase.Request request) {
+        return databases.execute(request);
+    }
 
     public record Registration(UUID storeId, String gatewayHost) {}
     public record Transition(State state, long expectedRevision) {}

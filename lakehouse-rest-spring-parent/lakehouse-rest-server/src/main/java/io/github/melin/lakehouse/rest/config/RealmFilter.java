@@ -69,7 +69,7 @@ final class RealmFilter extends OncePerRequestFilter {
                     chain.doFilter(request, response);
                     return;
                 }
-                if (!(read && path.equals("/api/operations/v1/realms")
+                if (!((read || "POST".equals(request.getMethod())) && path.equals("/api/operations/v1/realms")
                         || path.matches("/api/operations/v1/realms/[A-Z][A-Z0-9_]{0,62}"))
                         || !exact(request, "Authorization", "Bearer " + settings.getOperatorToken())) {
                     response.setStatus(403);

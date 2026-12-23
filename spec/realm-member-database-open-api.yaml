@@ -1,0 +1,62 @@
+openapi: 3.0.3
+info:
+  title: CONTROL MEMBER database preparation
+  version: 1.1.0-SNAPSHOT
+paths:
+  /api/operations/v1/realms:
+    post:
+      operationId: prepareMemberDatabase
+      description: CONTROL only. TEST is read-only. INITIALIZE prepares an approved dedicated database without registering a Realm.
+      security:
+        - operator: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/Connection'
+                - oneOf:
+                    - type: object
+                      properties:
+                        action: {type: string, enum: [TEST]}
+                    - type: object
+                      required: [admin, adminPassword, legacy, confirmation]
+                      properties:
+                        action: {type: string, enum: [INITIALIZE]}
+                        admin: {type: string}
+                        adminPassword: {type: string, format: password, writeOnly: true}
+                        legacy: {type: string, pattern: '^[a-zA-Z0-9_]{1,63}$'}
+                        confirmation: {type: string, description: Must match database exactly}
+      responses:
+        '200':
+          description: EMPTY only for a test. READY includes the validated MEMBER Store UUID.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {type: string, enum: [EMPTY, READY]}
+                  storeId: {type: string, format: uuid, nullable: true}
+        '400': {description: Malformed request or confirmation mismatch}
+        '403': {description: Operator authorization required and Realm headers forbidden}
+        '409': {description: Store state or migration guard rejected}
+        '422': {description: Target not approved}
+        '424': {description: Connection or SQL check failed}
+        '429': {description: Concurrent preparation limit reached}
+components:
+  securitySchemes:
+    operator: {type: http, scheme: bearer}
+  schemas:
+    Connection:
+      type: object
+      required: [action, engine, host, port, database, username, password]
+      properties:
+        action: {type: string, enum: [TEST, INITIALIZE]}
+        engine: {type: string, enum: [mysql, postgresql]}
+        host: {type: string, maxLength: 253}
+        port: {type: integer, minimum: 1, maximum: 65535}
+        database: {type: string, pattern: '^[a-zA-Z0-9_]{1,63}$'}
+        username: {type: string, maxLength: 1024}
+        password: {type: string, maxLength: 1024, format: password, writeOnly: true}
