@@ -5,6 +5,8 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -17,8 +19,20 @@ import org.springframework.web.filter.OncePerRequestFilter;
 final class RealmFilter extends OncePerRequestFilter {
     private final ObjectProvider<RealmContext> realm;
 
-    RealmFilter(ObjectProvider<RealmContext> realm) {
+    private final ObjectProvider<RealmDirectory> directory;
+    private final RealmSettings settings;
+
+    RealmFilter(ObjectProvider<RealmContext> realm, ObjectProvider<RealmDirectory> directory, RealmSettings settings) {
         this.realm = realm;
+        this.directory = directory;
+        this.settings = settings;
+    }
+
+    private static boolean exact(HttpServletRequest request, String name, String expected) {
+        var values = request.getHeaders(name);
+        return values.hasMoreElements() && MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.UTF_8), values.nextElement().getBytes(StandardCharsets.UTF_8))
+                && !values.hasMoreElements();
     }
 
     @Override
@@ -30,6 +44,40 @@ final class RealmFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         try {
+            if (settings.getMode() == RealmSettings.Mode.CONTROL) {
+                if (!request.getRequestURI().matches("/api/operations/v1/realms/[A-Z][A-Z0-9_]{0,62}")
+                        || request.getHeader("Polaris-Realm") != null
+                        || !exact(request, "Authorization", "Bearer " + settings.getOperatorToken())) {
+                    response.setStatus(403);
+                    return;
+                }
+                chain.doFilter(request, response);
+                return;
+            }
+            if (settings.getMode() == RealmSettings.Mode.MEMBER) {
+                if (!exact(request, "Polaris-Realm", settings.getKey())
+                        || !exact(request, "X-Realm-Gateway", settings.getGatewaySecret())) {
+                    response.setStatus(403);
+                    return;
+                }
+                try {
+                    RealmContext active = directory.getObject().resolve(true);
+                    if (!active.instanceId().equals(realm.getObject().instanceId())
+                            || active.realmId() != realm.getObject().realmId()) {
+                        response.setStatus(403);
+                        return;
+                    }
+                    RequestContext.bindRealm(active);
+                } catch (io.github.melin.lakehouse.rest.support.ApiException denied) {
+                    response.setStatus(403);
+                    return;
+                } catch (org.springframework.dao.DataAccessException unavailable) {
+                    response.setStatus(503);
+                    return;
+                }
+                chain.doFilter(request, response);
+                return;
+            }
             var headers = request.getHeaders("Polaris-Realm");
             if (headers.hasMoreElements()
                     && (!RealmContext.DEFAULT_KEY.equals(headers.nextElement()) || headers.hasMoreElements())) {

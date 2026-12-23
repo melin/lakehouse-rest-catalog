@@ -1,0 +1,48 @@
+package io.github.melin.lakehouse.rest.web;
+
+import io.github.melin.lakehouse.rest.config.RealmDirectory;
+import io.github.melin.lakehouse.rest.config.RealmDirectory.Entry;
+import io.github.melin.lakehouse.rest.config.RealmDirectory.State;
+import io.github.melin.lakehouse.rest.support.ApiException;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/operations/v1/realms")
+@ConditionalOnProperty(name = "lakehouse.realm.mode", havingValue = "CONTROL")
+@RequiredArgsConstructor
+public class RealmOperationsController {
+    private final RealmDirectory directory;
+
+    public record Registration(UUID storeId) {}
+    public record Transition(State state, long expectedRevision) {}
+
+    @GetMapping("/{key}")
+    public Entry get(@PathVariable String key) {
+        return directory.get(key);
+    }
+
+    @PutMapping("/{key}")
+    public Entry register(@PathVariable String key, @RequestHeader("Idempotency-Key") String request,
+                          @RequestBody Registration registration) {
+        return directory.apply(key, request, registration.storeId(), State.PROVISIONING, 0);
+    }
+
+    @PatchMapping("/{key}")
+    public Entry transition(@PathVariable String key, @RequestHeader("Idempotency-Key") String request,
+                            @RequestBody Transition transition) {
+        if (transition.state() == State.PROVISIONING) {
+            throw ApiException.badRequest("Registration requires PUT");
+        }
+        return directory.apply(key, request, null, transition.state(), transition.expectedRevision());
+    }
+}
