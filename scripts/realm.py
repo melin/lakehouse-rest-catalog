@@ -37,11 +37,15 @@ def init(args):
     if not parsed.hostname or parsed.username or parsed.path != "/" + args.database:
         raise ValueError("数据库名称与 JDBC URL 不匹配，或地址包含用户信息")
     java = Path(required("JAVA_HOME")) / "bin/java"
-    helper = Path(__file__).resolve().with_name("RealmStore.java")
+    helper = "io.github.melin.lakehouse.rest.config.RealmStore"
     with tempfile.TemporaryDirectory() as folder, zipfile.ZipFile(args.jar) as jar:
         for item in jar.namelist():
             if item.startswith(("BOOT-INF/classes/", "BOOT-INF/lib/")):
                 jar.extract(item, folder)
+        # 兼容尚未内置共享初始化器的 V23 包。
+        if not (Path(folder) / "BOOT-INF/classes/io/github/melin/lakehouse/rest/config/RealmStore.class").exists():
+            helper = (Path(__file__).resolve().parents[1] / "lakehouse-rest-spring-parent/lakehouse-rest-server"
+                      / "src/main/java/io/github/melin/lakehouse/rest/config/RealmStore.java")
         result = subprocess.run([java, "-cp", "BOOT-INF/classes" + os.pathsep + "BOOT-INF/lib/*",
                                  helper, args.mode, args.database, args.legacy], env=env, cwd=folder,
                                 capture_output=True, text=True, timeout=900)
