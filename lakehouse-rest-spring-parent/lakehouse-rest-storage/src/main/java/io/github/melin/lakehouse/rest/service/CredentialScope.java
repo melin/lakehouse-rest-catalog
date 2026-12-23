@@ -2,7 +2,6 @@ package io.github.melin.lakehouse.rest.service;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -24,10 +23,6 @@ import java.util.Map;
  *       把前缀拼进 ARN 会得到一个永远不匹配、也不报错的策略；
  *   <li>{@code writePrefixes} 只在客户端要写时才非空。
  * </ul>
- *
- * <p><b>为什么 {@code GetBucketLocation} 也在清单里。</b>只给 GetObject + ListBucket 时，
- * 部分客户端 SDK 会在初始化阶段报一个与权限完全不像的错（区域探测失败被包装成
- * 「无法连接」）。它的成本为零，漏了却很难查。
  *
  * <p><b>目前只从表 location 派生一组路径。</b>表可以在属性里另写
  * {@code write.data.path} / {@code write.metadata.path}，那两个位置也在读取范围内；
@@ -76,9 +71,9 @@ public record CredentialScope(String bucket,
         List<String> read = List.of(prefix);
         // 桶根：前缀为空时 ListBucket 的条件要写成 "*"，写空串在 StringLike 里
         // 只能匹配到「空前缀」，与实际想要「整桶可列」不是同一件事。
-        List<String> list = List.of(prefix.isEmpty() ? "*" : prefix, prefix.isEmpty() ? "*" : prefix + "/*");
+        List<String> list = List.of(prefix.isEmpty() ? "*" : prefix + "/*");
         List<String> write = allowWrite ? List.of(prefix) : List.of();
-        return new CredentialScope(bucket, read, distinct(list), write);
+        return new CredentialScope(bucket, read, list, write);
     }
 
     /**
@@ -177,9 +172,5 @@ public record CredentialScope(String bucket,
             end--;
         }
         return value.substring(start, end);
-    }
-
-    private static List<String> distinct(List<String> values) {
-        return List.copyOf(new LinkedHashSet<>(values));
     }
 }

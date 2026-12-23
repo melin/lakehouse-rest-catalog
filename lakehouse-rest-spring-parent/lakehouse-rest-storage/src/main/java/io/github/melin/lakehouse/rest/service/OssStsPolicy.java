@@ -51,7 +51,10 @@ public final class OssStsPolicy {
         List<CredentialScope> effective = scopes == null ? List.of() : List.copyOf(scopes);
         List<Map<String, Object>> statements = new ArrayList<>();
         statements.add(readObjects(effective));
-        statements.add(listObjects(effective));
+        // 每个桶只允许自己的前缀，不能把桶和路径做笛卡尔积。
+        effective.stream().collect(java.util.stream.Collectors.groupingBy(
+                CredentialScope::bucket, LinkedHashMap::new, java.util.stream.Collectors.toList()))
+                .values().forEach(group -> statements.add(listObjects(group)));
         if (effective.stream().anyMatch(scope -> !scope.writePrefixes().isEmpty())) {
             statements.add(writeObjects(effective));
         }

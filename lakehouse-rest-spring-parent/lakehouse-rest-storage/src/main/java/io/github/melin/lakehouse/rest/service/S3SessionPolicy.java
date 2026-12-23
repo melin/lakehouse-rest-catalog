@@ -29,9 +29,8 @@ import java.util.Map;
  *       大文件上传中断后不清理会留下按存储计费的碎片，而清理它需要这个动作。</li>
  * </ol>
  *
- * <p>{@code GetBucketLocation} 归在第二条里。它只读桶级元数据，成本为零；
- * 漏了它，部分 SDK 会在初始化阶段报一个与权限完全不像的错（区域探测失败被包装成
- * 「无法连接」）。
+ * <p>MinIO 拒绝给 {@code GetBucketLocation} 附加前缀条件。区域由客户端配置，
+ * 会话不额外取得读取桶区域的权限。
  */
 public final class S3SessionPolicy {
 
@@ -55,15 +54,7 @@ public final class S3SessionPolicy {
     /**
      * 多作用域的 policy：服务端自己取票时一次覆盖 catalog 的多个允许位置。
      *
-     * <p><b>为什么合成一条语句而不是每个位置各来一条。</b>S3 的 {@code Resource} 与
-     * {@code Condition} 都接受数组，数组语义就是「任一匹配」；位置多了之后一条语句
-     * 与十条语句的判定结果相同，但 policy 文档有 2048 字符的内联上限（设计稿 §6.1），
-     * 逐个位置叠语句会先撞到上限，而撞上限的报错是 {@code PolicyTooLarge}——
-     * 又一个与「凭据配错了」毫无关系的现象。
-     *
-     * <p><b>单作用域的输出必须与改造前逐字节相同</b>，否则「默认关闭时行为不变」这条
-     * 承诺会在策略这一层悄悄失效：合并之后 {@code Resource} 仍是一个元素的数组，
-     * {@code s3:prefix} 仍是同一个列表，顺序也照原样。
+     * <p>读写对象合并 ARN。列目录按桶分组，否则一个桶里的授权前缀也会对其他桶生效。
      *
      * @param scopes 作用域列表；空列表时只产出读语句的空壳，调用方应当先拒绝签发
      */
@@ -71,7 +62,10 @@ public final class S3SessionPolicy {
         List<CredentialScope> effective = scopes == null ? List.of() : List.copyOf(scopes);
         List<Map<String, Object>> statements = new ArrayList<>();
         statements.add(readObjects(effective));
-        statements.add(listBucket(effective));
+        // 每个桶只允许自己的前缀，不能把桶和路径做笛卡尔积。
+        effective.stream().collect(java.util.stream.Collectors.groupingBy(
+                CredentialScope::bucket, LinkedHashMap::new, java.util.stream.Collectors.toList()))
+                .values().forEach(group -> statements.add(listBucket(group, statements.size())));
         if (effective.stream().anyMatch(scope -> !scope.writePrefixes().isEmpty())) {
             statements.add(writeObjects(effective));
         }
@@ -90,11 +84,11 @@ public final class S3SessionPolicy {
         return statement;
     }
 
-    private static Map<String, Object> listBucket(List<CredentialScope> scopes) {
+    private static Map<String, Object> listBucket(List<CredentialScope> scopes, int index) {
         Map<String, Object> statement = new LinkedHashMap<>();
-        statement.put("Sid", "ListTablePrefix");
+        statement.put("Sid", "ListTablePrefix" + index);
         statement.put("Effect", "Allow");
-        statement.put("Action", List.of("s3:ListBucket", "s3:GetBucketLocation"));
+        statement.put("Action", List.of("s3:ListBucket"));
         // Resource 是桶；前缀走 Condition。写成 arn:aws:s3:::bucket/prefix 是无效的，
         // 而它不会报错，只会让客户端在列目录时被拒。
         Map<String, Object> stringLike = new LinkedHashMap<>();
