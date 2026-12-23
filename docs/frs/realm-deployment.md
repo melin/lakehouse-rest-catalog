@@ -1,6 +1,6 @@
 # Realm 全量回归与隔离部署验收
 
-范围为 FRS-0184 至 FRS-0193。以 `52cc4d7` 为基线，服务端使用 JDK 17、已有控制台静态资源和全新构建目录。验收使用本地临时库、测试账号、测试仓库和一次性证书。未修改线上服务或 K8s，也不覆盖 DataPeak、外部执行集群和真实云端 STS。
+范围为 FRS-0184 至 FRS-0193。以 `52cc4d7` 为基线，服务端使用 JDK 17、已有控制台静态资源和全新构建目录。验收使用本地临时库、测试账号、测试仓库和一次性证书。本地阶段未修改线上服务。后续 K8s 阶段仅使用临时资源。两阶段均不覆盖 DataPeak、外部执行集群和真实云端 STS。
 
 ## 部署发现及修复
 
@@ -35,3 +35,15 @@ python3 scripts/test-realm-deployment.py \
 修复前服务端 1079 项，1070 通过、9 跳过。修复后启用临时 MinIO，服务端 1079 项中 1071 通过、8 跳过，依赖模块另有 5 项通过。两轮均无失败或错误。角色与凭据 13 项已包含在第二轮通过数中。
 
 默认跳过的 8 个测试条目包含 3 组已独立执行的套件。RealmMigrationLiveTests、RealmDirectoryLiveTests、CoordinationLiveTests 展开数据库参数后分别为 4、2、3 项，全部通过。其余 RemoteSensitivityLiveTests 和 GovernanceMigrationLiveTests 不属于本次 Realm 验收，未单独运行。此次不验证生产网络、网关高可用或线上滚动发布。
+
+## K8s 双域隔离与滚动切换
+
+基于 `a7cf4ac`，使用独立临时命名空间和仅限该命名空间的服务。未改现网发布清单、镜像标签、路由或数据。使用已有镜像作为 Java 17 运行环境，实际启动只读挂载的新 JAR，构建时移除默认数据库和认证配置。上传前后核对 SHA-256 为 `c4644228ffac541552a6bcf7fc001e72fd3ae94dda09f99bb9b19abdc5cc6bb5`。本次不验证新镜像发布。
+
+- Kubernetes v1.33.4，amd64。PostgreSQL 16.16 临时实例，新建三个库并分别执行 23 个 Flyway 迁移。CONTROL 使用注册库，两个 MEMBER 各用专属业务库及单独的注册库只读账号。
+- 2 GiB Longhorn RWX 临时卷。两个 MEMBER 只挂载各自仓库子目录及只读 JAR，测试密钥按 Pod 独立注入。使用内部 Nginx 和一次性证书，入口和上游均验证 TLS。
+- 通过网关分别登录并核对服务发现和本域审计。客户端指定其他域返回 403，跨域复用两边登录票均返回 401。暂停 A 后该域返回 403，B 继续成功。恢复后 A 修订由 2 升至 4，旧票返回 401，B 始终为 2。
+- A 创建 Paimon 表 `qaonly.orders`。A 的 Deployment 使用同一构建按 `maxUnavailable=0` 和 `maxSurge=1` 从 node2 切换至 node1。B 位于 node5。切换期间复用两个域已有令牌，各轮询 server-info 24 次，48 次均成功且身份和修订匹配。结果只代表采样窗口。
+- 切换后 A 读取表详情返回 200，字段类型仍为 BIGINT。B 读取同一标识返回 404，业务库表记录为 0。A 的 `qaonly.db/orders/schema/schema-0` 仍在，额外写入的探针文件 SHA-256 与切换前一致。CONTROL 目录、授权及敏感类型表仍为空。未写入数据行，不包含行级一致性、跨版本升级或数据库故障恢复验收。
+- 首选 PostgreSQL 镜像与 Java 镜像检查在 node4 长时间处于 Pending。改用 node1 上成功启动的 PostgreSQL 16 Alpine 和其他已验证的节点。未修改 node4 配置，未判定该节点的镜像拉取根因。
+- 验收后确认临时命名空间和 PV 均已回收，原 Catalog 的就绪副本数为 1。
