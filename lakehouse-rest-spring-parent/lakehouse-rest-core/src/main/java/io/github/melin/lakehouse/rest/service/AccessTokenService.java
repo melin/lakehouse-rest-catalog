@@ -150,7 +150,7 @@ public class AccessTokenService {
     /** 签发者标识，即 JWT 的 {@code iss}。 */
     public String issuer() {
         String base = properties.getAuth().getAccessToken().getIssuer();
-        return RequestContext.managedRealm().map(r -> base + "/realms/" + r.instanceId() + "/" + r.realmId())
+        return RequestContext.managedRealm().map(r -> base + "/realms/v2/" + r.instanceId() + "/" + r.realmId())
                 .orElse(base);
     }
 

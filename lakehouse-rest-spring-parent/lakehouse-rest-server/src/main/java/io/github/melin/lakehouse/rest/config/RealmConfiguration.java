@@ -23,9 +23,9 @@ class RealmConfiguration {
         return directory.resolve(false);
     }
 
-    private RealmContext physicalStore(DataSource dataSource, RealmSettings settings) throws SQLException {
+    static RealmContext physicalStore(DataSource dataSource, RealmSettings settings) throws SQLException {
         try (var connection = dataSource.getConnection(); var sql = connection.createStatement()) {
-            // Local in-memory profiles use Hibernate without Flyway. Never fall back on a real store.
+            // 仅单域内存测试可省略迁移，真实库必须检查持久化的版本门禁。
             if (settings.getMode() == RealmSettings.Mode.SINGLE
                     && connection.getMetaData().getURL().startsWith("jdbc:h2:mem:")) {
                 return new RealmContext(UUID.randomUUID(), 1, 1);
@@ -49,10 +49,16 @@ class RealmConfiguration {
                     }
                 }
             }
+            // 旧版启动必须看到 ACTIVE。切换后故意使用不兼容的状态，不能沿用旧版默认域。
+            String required = switch (settings.getMode()) {
+                case SINGLE -> "ACTIVE";
+                case CONTROL -> "CONTROL_V2";
+                case MEMBER -> "MEMBER_V2";
+            };
             try (var rows = sql.executeQuery("select * from lakehouse_realm")) {
                 if (!rows.next() || !RealmContext.DEFAULT_KEY.equals(rows.getString("realm_key"))
-                        || !"ACTIVE".equals(rows.getString("state_value"))) {
-                    throw new IllegalStateException("Expected active DEFAULT realm");
+                        || !required.equals(rows.getString("state_value"))) {
+                    throw new IllegalStateException("Realm cutover missing or incompatible store version");
                 }
                 var realm = new RealmContext(UUID.fromString(rows.getString("instance_id")),
                         rows.getLong("realm_id"), rows.getLong("realm_revision"));
