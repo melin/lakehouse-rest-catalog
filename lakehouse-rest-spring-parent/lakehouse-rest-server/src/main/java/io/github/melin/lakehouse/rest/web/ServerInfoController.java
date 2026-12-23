@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class ServerInfoController {
     private final AuthorizationService authorizationService;
+    private final io.github.melin.lakehouse.rest.service.OAuthPolicyService policies;
 
     public record ServerInfo(UUID instanceId, long realmId, String realmKey, long realmRevision,
             String realmMode, String version, boolean roleScope, boolean clientRoleLimit,
@@ -26,6 +27,6 @@ public class ServerInfoController {
         RealmContext realm = RequestContext.realm();
         return new ServerInfo(realm.instanceId(), realm.realmId(), RealmContext.DEFAULT_KEY,
                 realm.realmRevision(), "SINGLE", getClass().getPackage().getImplementationVersion(),
-                false, false, false);
+                policies.enabled(), policies.enabled(), policies.enabled());
     }
 }
