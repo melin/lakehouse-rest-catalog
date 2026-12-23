@@ -135,6 +135,9 @@ class Init {
     sql("ops", "grant connect on database ops to reader; grant select on lakehouse_realm_directory,"
                "lakehouse_realm_route to reader;")
     print("PASS CONTROL", flush=True)
+    if "--console" in sys.argv[2:]:
+        sp.run(["node", ROOT / "scripts/test-realm-console.mjs", str(control)], check=True,
+               env=dict(os.environ, REALM_OPERATOR_TOKEN=operator))
 
     def call(path, expected, method="GET", token=None, payload=None, extra=None, direct=False):
         args = ["curl", "-q", "-sS", "--noproxy", "*", "--max-time", "30", "-X", method, "-w", "\n%{http_code}"]
