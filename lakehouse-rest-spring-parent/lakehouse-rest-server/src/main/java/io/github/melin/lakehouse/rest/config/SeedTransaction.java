@@ -11,8 +11,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 @RequiredArgsConstructor
 public class SeedTransaction {
     private final TransactionTemplate transactions;
+    private final RealmSettings settings;
 
     public void run(Runnable seed) {
+        // CONTROL 只维护域注册信息，不能用业务侧默认配置初始化目录、授权或敏感类型。
+        if (settings.getMode() == RealmSettings.Mode.CONTROL) return;
         try {
             transactions.executeWithoutResult(status -> seed.run());
         } catch (DataAccessException conflict) {

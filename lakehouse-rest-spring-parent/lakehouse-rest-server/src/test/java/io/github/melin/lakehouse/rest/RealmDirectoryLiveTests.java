@@ -317,6 +317,11 @@ class RealmDirectoryLiveTests {
         Store a = new Store("TEAM_A");
         Store b = new Store("TEAM_B");
         try (Node ops = new Node(registry, null)) {
+            for (String table : java.util.List.of("lakehouse_catalog", "lakehouse_permission_assignment",
+                    "lakehouse_sensitive_type")) {
+                assertEquals(0, registry.sql.queryForObject("select count(*) from " + table, Integer.class),
+                        "CONTROL must not seed " + table);
+            }
             registry.grantReader();
             ops.call(403, "GET", DATA, operator, null);
             for (Store tenant : java.util.List.of(a, b)) {
@@ -331,6 +336,10 @@ class RealmDirectoryLiveTests {
                 ops.transition(tenant, "ACTIVE", 1, 200);
             }
             try (Node first = new Node(a, registry); Node other = new Node(b, registry)) {
+                for (Store tenant : java.util.List.of(a, b)) {
+                    assertTrue(tenant.sql.queryForObject("select count(*) from lakehouse_catalog", Integer.class) > 0);
+                    assertTrue(tenant.sql.queryForObject("select count(*) from lakehouse_sensitive_type", Integer.class) > 0);
+                }
                 String alice = first.login();
                 String bob = other.login();
                 var info = first.call(200, "GET", INFO, alice, null);
