@@ -27,7 +27,7 @@
 
 RoleScopeTests 覆盖角色集合、直授隔离、管理入口、真实表的行过滤和脱敏策略解析、同名重建、策略及授权变化、委托期限、重放和失效。TokenExchangeTests 和 DefaultRealmTests 覆盖原客户端与默认开关。
 
-每次本地令牌认证都读取数据库，撤销约束提交后开始的新请求。已在执行的操作和外部已签发的存储凭据不会被追回。受限请求拒绝返回静态密钥或超过授权截止时间的临时密钥。共享多域、用户代办、DataPeak 联合发布、跨引擎结果与任务恢复、真实云存储撤权仍需分别验收，见[联合矩阵](../multi-tenancy-design.md)。
+每次本地令牌认证都读取数据库，撤销约束提交后开始的新请求。已在执行的操作和外部已签发的存储凭据不会被追回。受限请求拒绝返回静态密钥或超过授权截止时间的临时密钥。本机 MinIO 的后续验证见 [P0-C](realm-storage.md)。共享多域、用户代办、DataPeak 联合发布、跨引擎结果与任务恢复、真实云存储撤权仍需分别验收，见[联合矩阵](../multi-tenancy-design.md)。
 
 JDK 17 使用 `mvn -o -pl :lakehouse-rest-server -am -Dfrontend.skip=true package` 完成构建，复用控制台静态资源。上游 5 项通过，服务端 1066 项中 1059 项通过，0 失败，0 错误。跳过的 7 项来自 RemoteSensitivityLiveTests、CoordinationLiveTests、RealmMigrationLiveTests、GovernanceMigrationLiveTests。本轮额外执行的双库双副本 HTTP 验收见下文，未重跑历史版本升级套件。
 

@@ -33,6 +33,8 @@ Gravitino 的 `s3-secret-key`，不是 `s3-token`。而那个 `0` 后来成了�
 
 ---
 
+单域受限令牌和部署级存储根分配见 [Realm 存储凭据保护](frs/realm-storage.md)。
+
 ## 1. 为什么这件事迟早要做
 
 文章把来龙去脉讲得很清楚，这里只留与本工程相关的三条。
@@ -183,7 +185,7 @@ location 里取 URI scheme，**路由到唯一一个认领该 scheme 的 provide
 规律是**每家一对**：`X-token` 签短期、`X-secret-key` 转发静态——不是一个 provider 内部两种模式（§3.4）。
 
 S3 的 session policy 写法（简化）：`s3:GetObject` / `s3:GetObjectVersion` 的 Resource 限定到表路径，
-`ListBucket` 用 `s3:prefix` 条件限定到同一前缀，另加 `s3:GetBucketLocation`；`PutObject` /
+`ListBucket` 用 `s3:prefix` 条件限定到同一前缀，按桶独立生成条件；`PutObject` /
 `DeleteObject` **只对 writePaths**。session policy 与 role 自身策略是**交集**，只能收窄不能放大。
 
 缓存上它用「按剩余寿命的比例失效」：`DEFAULT_CREDENTIAL_CACHE_EXPIRE_RATIO = 0.15`——1 小时的 token
@@ -651,8 +653,7 @@ warehouse 与类型一致），一个 catalog 只会是一种存储。按 `stora
 
 三个容易漏的点：
 
-- **`s3:GetBucketLocation` 要给**。只给 GetObject + ListBucket 时，部分客户端 SDK 会在初始化阶段
-  报一个与权限完全不像的错。
+- MinIO 拒绝对 `s3:GetBucketLocation` 使用前缀条件。客户端显式配置区域，票据仅允许按目录边界列举（例如 `orders/*`），避免列出 `orders_backup`。
 - **`ListBucket` 的 Resource 是 bucket，不是对象**，前缀必须走 `Condition`，不能拼进 ARN。
 - **Iceberg 的元数据文件与数据文件在同一 location 下**，所以不用额外加分片；但如果将来给
   `metadata/` 单独开写权限，要记得它也在 `readPaths` 里。
@@ -736,9 +737,7 @@ Gravitino #11853 就是在补这件事：把 vended credentials 也注入**服�
 
 三条实现约束：
 
-1. **`ListBucket` 的 `Resource` 仍是桶，前缀仍走 `s3:prefix`**——多个位置合成一条语句
-   （两个数组都接受多值），不是每个位置一条语句：policy 有 2048 字符的内联上限，
-   叠语句会先撞 `PolicyTooLarge`。
+1. 同一桶的多个前缀合并为一组 `s3:prefix` 条件。不同桶分别授权，避免跨桶复用前缀。策略过大时拒绝签发。
 2. **缓存键必须分开**（`StorageCredentialCache.catalogKey` 带 `catalog|` 前缀，读写各一份）。
    共用的后果是「用户先读表、服务端随后删目录，服务端拿到只覆盖表的票」——删到一半 403，
    而日志里一切正常。
@@ -782,7 +781,7 @@ Gravitino #11853 就是在补这件事：把 vended credentials 也注入**服�
 
 | 存储 | 签发 API | 怎么收窄 | TTL 上限 | 客户端认的键 | 主要坑 |
 | --- | --- | --- | --- | --- | --- |
-| AWS S3 | `sts:AssumeRole`（`Policy` + `DurationSeconds` + `Tags`） | inline session policy：GetObject/ListBucket(prefix)/GetBucketLocation/(写)Put+Delete | role 的 `MaxSessionDuration`（默认 1h，最长 12h）；**role chaining 时上限 1h** | `s3.*` 四件套 | session policy 与 role policy **取交集**；policy 文档有 2048 字符上限（内联时） |
+| AWS S3 | `sts:AssumeRole`（`Policy` + `DurationSeconds` + `Tags`） | inline session policy：GetObject/ListBucket(prefix)/(写)Put+Delete | role 的 `MaxSessionDuration`（默认 1h，最长 12h）；**role chaining 时上限 1h** | `s3.*` 四件套 | session policy 与 role policy **取交集**；policy 文档有 2048 字符上限（内联时） |
 | Azure ADLS | `generateUserDelegationKey`（需要 `Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action`）+ 拼 SAS | SAS 的 `sr`（container/blob）+ `sp`（r/w/d/l/a/c）+ 路径；`write.data.path` / `write.metadata.path` 跨 account/container 时**按 scope 各签一张** | **7 天**（平台硬上限） | `adls.sas-token.*` 四种形态 | 键名四形态对应不同客户端世代；`adls.account-host` 有意不发（会把 fsspec 客户端导去 DFS 端点）；Hadoop ABFS 用的是另一套（`fs.azure.sas.fixed.token.<account>.dfs.core.windows.net`），别混 |
 | GCP GCS | `DownscopedCredentials` + `CredentialAccessBoundary`（STS token exchange） | `availableResource`（`projects/_/buckets/<b>/objects/<prefix>*`）+ `availablePermissions`（`inRole:roles/storage.objectViewer`）+ 可选 `availabilityCondition` | **1 小时** | `gcs.oauth2.token` + `-expires-at` | 需要源凭据具备 token 交换权限（服务账号的 `roles/iam.serviceAccountTokenCreator`）；boundary 的 resource 必须写到 object 级，写 bucket 级会被拒 |
 | 阿里云 OSS | RAM STS `AssumeRole` | `Policy` 收窄到 `acs:oss:*:*:<bucket>/<prefix>/*` | `DurationSeconds` 900–3600；角色 `MaxSessionDuration` 最长 12h | `fs.oss.*`（含 `securityToken`） | endpoint 必须与 region 匹配；`securityToken` 走 `x-oss-security-token` 头；Hadoop 侧不续期 |

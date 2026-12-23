@@ -174,18 +174,18 @@
 | FRS-0185 | realm | [Realm 路由与默认域](openspec/specs/realm/spec.md#requirement-realm-路由与默认域) | 开发中 | 2/2 | [核对](docs/frs/acceptance.md#frs-0185) |
 | FRS-0188 | realm | [角色范围令牌](openspec/specs/realm/spec.md#requirement-角色范围令牌) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0188) |
 | FRS-0189 | realm | [客户端授权上限与委托](openspec/specs/realm/spec.md#requirement-客户端授权上限与委托) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0189) |
+| FRS-0190 | realm | [Realm 存储凭据保护](openspec/specs/realm/spec.md#requirement-realm-存储凭据保护) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0190) |
 | FRS-0191 | realm | [默认域存量迁移](openspec/specs/realm/spec.md#requirement-默认域存量迁移) | 开发中 | 2/2 | [核对](docs/frs/acceptance.md#frs-0191) |
 
 ## Realm 需求计划
 
-[变更提案](openspec/changes/add-realm-isolation/proposal.md) · [联合验收与追踪](docs/multi-tenancy-design.md)。共 10 项。FRS-0185 和 FRS-0191 已在上表登记单域场景，2/2 仅表示当前主规范通过。两个编号各有一个共享部署场景仍在提案中，因此保留开发中。FRS-0188、0189 已通过单域服务端验收，平台联验另行跟踪。其余 6 项尚未实现。0/0 表示未并入主规范。P1 后台隔离和配额不阻塞单域交付，但共享部署必须先通过相应验收。
+[变更提案](openspec/changes/add-realm-isolation/proposal.md) · [联合验收与追踪](docs/multi-tenancy-design.md)。共 10 项。FRS-0185 和 FRS-0191 已在上表登记单域场景，2/2 仅表示当前主规范通过。两个编号各有一个共享部署场景仍在提案中，因此保留开发中。FRS-0188、0189、0190 已通过独立单域服务端验收，共享多域与平台联验另行跟踪。其余 5 项尚未实现。0/0 表示未并入主规范。P1 后台隔离和配额不阻塞单域交付，但共享部署必须先通过相应验收。
 
 | ID | 能力 | 需求与验收场景 | 状态 | 任务数 | 验收证据 |
 | --- | --- | --- | --- | ---: | --- |
 | FRS-0184 | realm | [Realm 生命周期](openspec/changes/add-realm-isolation/specs/realm/spec.md#requirement-realm-生命周期) · P0 | 待规划 | 0/0 | [计划](docs/multi-tenancy-design.md#realm-需求追踪) |
 | FRS-0186 | realm | [Realm 数据隔离](openspec/changes/add-realm-isolation/specs/realm/spec.md#requirement-realm-数据隔离) · P0 | 待规划 | 0/0 | [计划](docs/multi-tenancy-design.md#realm-需求追踪) |
 | FRS-0187 | realm | [Realm 身份认证](openspec/changes/add-realm-isolation/specs/realm/spec.md#requirement-realm-身份认证) · P0 | 待规划 | 0/0 | [计划](docs/multi-tenancy-design.md#realm-需求追踪) |
-| FRS-0190 | realm | [Realm 存储凭据保护](openspec/changes/add-realm-isolation/specs/realm/spec.md#requirement-realm-存储凭据保护) · P0 | 待规划 | 0/0 | [计划](docs/multi-tenancy-design.md#realm-需求追踪) |
 | FRS-0192 | realm | [Realm 后台任务隔离](openspec/changes/add-realm-isolation/specs/realm/spec.md#requirement-realm-后台任务隔离) · P1 | 待规划 | 0/0 | [计划](docs/multi-tenancy-design.md#realm-需求追踪) |
 | FRS-0193 | realm | [Realm 审计与配额](openspec/changes/add-realm-isolation/specs/realm/spec.md#requirement-realm-审计与配额) · P1 | 待规划 | 0/0 | [计划](docs/multi-tenancy-design.md#realm-需求追踪) |
 
