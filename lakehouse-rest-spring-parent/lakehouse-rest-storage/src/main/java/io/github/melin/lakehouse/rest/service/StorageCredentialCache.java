@@ -1,6 +1,8 @@
 package io.github.melin.lakehouse.rest.service;
 
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
+import io.github.melin.lakehouse.rest.config.RequestContext;
+import io.github.melin.lakehouse.rest.support.Digests;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
 import io.github.melin.lakehouse.rest.dto.StorageDtos.StorageConfigInfo;
 import io.github.melin.lakehouse.rest.support.Json;
@@ -160,16 +162,21 @@ public class StorageCredentialCache {
     public Cached resolve(String key, Supplier<VendedStorageCredential> loader) {
         Optional<Cached> hit = get(key);
         if (hit.isPresent()) {
+            RealmStorageBoundary.checkResult(hit.get().credential());
             return hit.get();
         }
         CompletableFuture<Cached> mine = new CompletableFuture<>();
         CompletableFuture<Cached> running = inFlight.putIfAbsent(key, mine);
         if (running != null) {
-            return await(key, running);
+            Cached result = await(key, running);
+            RealmStorageBoundary.checkResult(result.credential());
+            return result;
         }
         long startedAt = generation.get();
         try {
-            Cached cached = putIfCurrent(key, loader.get(), System.currentTimeMillis(), startedAt);
+            VendedStorageCredential credential = loader.get();
+            RealmStorageBoundary.checkResult(credential);
+            Cached cached = putIfCurrent(key, credential, System.currentTimeMillis(), startedAt);
             mine.complete(cached);
             return cached;
         } catch (RuntimeException failure) {
@@ -324,8 +331,15 @@ public class StorageCredentialCache {
 
     public static String key(String catalogId, StorageConfigInfo storage, String tablePath,
                              boolean allowWrite) {
-        return catalogId + "|" + Json.write(storage) + "|"
-                + (tablePath == null ? "" : tablePath) + "|" + (allowWrite ? "rw" : "r");
+        return catalogId + "|" + fingerprint(storage, tablePath, allowWrite);
+    }
+
+    // 保留目录前缀用于失效，只有摘要进入缓存和并发请求合并键。
+    private static String fingerprint(StorageConfigInfo storage, String path, boolean write) {
+        return Digests.sha256Hex(Json.write(java.util.Arrays.asList(storage, path,
+                RequestContext.boundRealm().orElse(null), RequestContext.principal(),
+                RequestContext.roleScope(), RequestContext.credentialDeadlineMillis())))
+                + (write ? "|rw" : "|r");
     }
 
     /**
@@ -338,7 +352,7 @@ public class StorageCredentialCache {
      * 前缀 {@code catalog|} 让两者不可能撞上——表路径是 URI，不会以它开头。
      */
     public static String catalogKey(String catalogId, StorageConfigInfo storage, boolean allowWrite) {
-        return "catalog|" + catalogId + "|" + Json.write(storage) + "|" + (allowWrite ? "rw" : "r");
+        return "catalog|" + catalogId + "|" + fingerprint(storage, null, allowWrite);
     }
 
     /**

@@ -94,7 +94,8 @@ public class S3TokenCredentialProvider implements CredentialProvider {
             log.warn("{} sits at a bucket root; the session policy can only be scoped to the"
                     + " whole bucket: {}", context.scopeId(), scopes);
         }
-        Duration ttl = Duration.ofSeconds(properties.getCredential().getTtlSeconds());
+        Duration ttl = Duration.ofSeconds(RealmStorageBoundary.lifetime(
+                properties.getCredential().getTtlSeconds(), AwsSdkAssumeRoleClient.MIN_DURATION_SECONDS));
         // noInlinePolicy：VAST 这类 S3 兼容实现的 STS 收到 Policy 直接回 501，
         // 所以按 catalog 的显式声明省略 policy。省略之后作用域退回角色自身权限
         // （设计稿 §3.5.3）——**这不是「收窄失败」而是「没有收窄」**，必须留痕，

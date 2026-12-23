@@ -17,7 +17,7 @@ import io.github.melin.lakehouse.rest.support.RoleScope;
 public final class RequestContext {
 
     // 同一份上下文同时记录主体和来源，替换为调试主体时不会继承旧身份的认证状态。
-    private record Identity(String name, boolean verified, RoleScope scope) {}
+    private record Identity(String name, boolean verified, RoleScope scope, Long expiresAtMillis) {}
 
     private static final ThreadLocal<Identity> PRINCIPAL = new ThreadLocal<>();
 
@@ -48,16 +48,30 @@ public final class RequestContext {
     }
 
     public static void setPrincipal(String principal) {
-        PRINCIPAL.set(new Identity(principal, false, null));
+        PRINCIPAL.set(new Identity(principal, false, null, null));
     }
 
     static void setAuthenticated(AuthenticatedToken identity) {
-        PRINCIPAL.set(new Identity(identity.principal(), true, identity.scope()));
+        PRINCIPAL.set(new Identity(identity.principal(), true, identity.scope(), identity.expiresAtMillis()));
     }
 
     public static RoleScope roleScope() {
         Identity identity = PRINCIPAL.get();
         return identity == null ? null : identity.scope();
+    }
+
+    /** 后台任务没有 HTTP 上下文，不能与请求共用缓存。 */
+    public static java.util.Optional<RealmContext> boundRealm() {
+        return java.util.Optional.ofNullable(REALM.get());
+    }
+
+    public static long credentialDeadlineMillis() {
+        Identity identity = PRINCIPAL.get();
+        if (identity == null || identity.scope() == null) {
+            return Long.MAX_VALUE;
+        }
+        long deadline = java.util.concurrent.TimeUnit.SECONDS.toMillis(identity.scope().deadline());
+        return identity.expiresAtMillis() == null ? deadline : Math.min(deadline, identity.expiresAtMillis());
     }
 
     public static boolean authenticated() {

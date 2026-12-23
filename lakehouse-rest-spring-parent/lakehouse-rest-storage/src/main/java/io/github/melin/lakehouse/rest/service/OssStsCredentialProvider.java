@@ -98,7 +98,7 @@ public class OssStsCredentialProvider implements CredentialProvider {
                     + " session", context.scopePaths(), context.scopeId());
             return Optional.empty();
         }
-        long ttl = clamp(properties.getCredential().getTtlSeconds());
+        long ttl = RealmStorageBoundary.lifetime(clamp(properties.getCredential().getTtlSeconds()), MIN_TTL_SECONDS);
         if (ttl != properties.getCredential().getTtlSeconds()) {
             // 夹紧必须留痕：配置说 8 小时、票只有 1 小时，否则「为什么到点就 403」
             // 会把排障引向权限而不是有效期。

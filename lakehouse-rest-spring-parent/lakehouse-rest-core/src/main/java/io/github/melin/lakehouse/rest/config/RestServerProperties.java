@@ -658,6 +658,8 @@ public class RestServerProperties {
     @Getter
     @Setter
     public static class Credential {
+        /** 跨独立实例部署时使用同一份分配表，键为实例 UUID-域 ID。 */
+        private Map<String, List<String>> realmRoots = new LinkedHashMap<>();
 
         /**
          * 下发凭据的有效期（秒）。接上 STS 之后它同时是**密钥寿命**，

@@ -1,6 +1,9 @@
 package io.github.melin.lakehouse.rest.service;
 
 import io.github.melin.lakehouse.rest.support.ApiException;
+import io.github.melin.lakehouse.rest.config.RequestContext;
+import io.github.melin.lakehouse.rest.support.Digests;
+import io.github.melin.lakehouse.rest.support.Json;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Map;
@@ -114,9 +117,9 @@ public class AwsSdkAssumeRoleClient implements AssumeRoleClient {
         // 缓存键必须带上「谁在签名」：STS 客户端把凭据存在自己身上，两个 catalog
         // 用不同的 AK/SK 签同一个区域、同一个端点时，第二张票会拿第一把钥匙去换，
         // 报 AccessDenied，而错误信息里没有任何一处提到「用错了钥匙」。
-        String identity = command.hasCallerCredentials()
-                ? "static:" + command.callerAccessKey() : "default";
-        String key = region + "|" + endpoint + "|" + identity;
+        String key = Digests.sha256Hex(Json.write(java.util.Arrays.asList(
+                RequestContext.boundRealm().orElse(null), region, endpoint,
+                command.callerAccessKey(), command.callerSecretKey())));
         return clients.computeIfAbsent(key, ignored -> build(command, region, endpoint));
     }
 

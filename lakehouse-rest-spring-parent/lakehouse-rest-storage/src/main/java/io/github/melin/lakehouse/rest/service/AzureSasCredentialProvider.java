@@ -110,7 +110,8 @@ public class AzureSasCredentialProvider implements CredentialProvider {
             return Optional.empty();
         }
 
-        long ttlSeconds = Math.min(properties.getCredential().getTtlSeconds(), MAX_TTL_SECONDS);
+        long ttlSeconds = RealmStorageBoundary.lifetime(
+                Math.min(properties.getCredential().getTtlSeconds(), MAX_TTL_SECONDS), 1);
         Instant now = Instant.now();
         Instant start = now.minus(CLOCK_SKEW);
         Instant expiry = now.plusSeconds(ttlSeconds);

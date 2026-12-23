@@ -1,6 +1,7 @@
 package io.github.melin.lakehouse.rest.service;
 
 import io.github.melin.lakehouse.rest.config.RequestContext;
+import io.github.melin.lakehouse.rest.config.RealmContext;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.dto.ManagementEnums;
 import io.github.melin.lakehouse.rest.dto.StorageDtos.AliyunOssStorageConfigInfo;
@@ -207,6 +208,8 @@ public class DefaultStorageCredentialManager implements StorageCredentialManager
      * 一层「可能会等 0.6 秒」的想象；而真正的远程调用只发生在 provider 里。
      */
     private final ThrottlingGuard throttling;
+    private final RealmStorageBoundary boundary;
+    private final RealmContext localRealm;
 
     /** 测试与手工装配用：按配置的默认值自己造一个退避器。 */
     public DefaultStorageCredentialManager(RestServerProperties properties,
@@ -215,11 +218,19 @@ public class DefaultStorageCredentialManager implements StorageCredentialManager
         this(properties, cipher, availableProviders, new ThrottlingGuard(properties));
     }
 
-    @Autowired
     public DefaultStorageCredentialManager(RestServerProperties properties,
                                            CredentialCipher cipher,
                                            List<CredentialProvider> availableProviders,
                                            ThrottlingGuard throttling) {
+        this(properties, cipher, availableProviders, throttling, null);
+    }
+
+    @Autowired
+    public DefaultStorageCredentialManager(RestServerProperties properties, CredentialCipher cipher,
+                                           List<CredentialProvider> availableProviders,
+                                           ThrottlingGuard throttling, RealmContext localRealm) {
+        this.localRealm = localRealm;
+        this.boundary = new RealmStorageBoundary(properties.getCredential().getRealmRoots());
         this.properties = properties;
         this.cipher = cipher;
         this.providers = selectProviders(availableProviders, properties.getCredential().getProviders());
@@ -272,15 +283,6 @@ public class DefaultStorageCredentialManager implements StorageCredentialManager
         return CredentialManagerType.DEFAULT;
     }
 
-    private static void checkScope(VendedStorageCredential credential) {
-        var scope = RequestContext.roleScope();
-        if (scope != null && credential.hasSecrets() && (!credential.shortLived()
-                || credential.expireTimeInMs() > java.util.concurrent.TimeUnit.SECONDS.toMillis(scope.deadline()))) {
-            throw io.github.melin.lakehouse.rest.support.ApiException.forbidden(
-                    "Storage credential exceeds the delegated lifetime");
-        }
-    }
-
     @Override
     public VendedStorageCredential vend(StorageConfigInfo storage, String tableId, String tablePath,
                                         boolean allowWrite) {
@@ -289,10 +291,11 @@ public class DefaultStorageCredentialManager implements StorageCredentialManager
                 RequestContext.principal(), allowWrite);
         // S3 分支自己返回完整结果（它是历史上唯一接 provider 链的类型）；
         // 其余类型走 vendOther 的统一骨架。
+        boundary.requireAllowed(context, localRealm);
         VendedStorageCredential vended = storage.storageType() == ManagementEnums.StorageType.S3
                 ? s3((AwsStorageConfigInfo) storage, context)
                 : vendOther(context);
-        checkScope(vended);
+        boundary.requireResult(vended);
         logVended(storage, tableId, vended);
         return vended;
     }
@@ -316,10 +319,11 @@ public class DefaultStorageCredentialManager implements StorageCredentialManager
         requireStorage(storage);
         CredentialContext context = CredentialContext.forCatalog(storage, catalogId,
                 allowedLocations, RequestContext.principal(), allowWrite);
+        boundary.requireAllowed(context, localRealm);
         VendedStorageCredential vended = storage.storageType() == ManagementEnums.StorageType.S3
                 ? s3((AwsStorageConfigInfo) storage, context)
                 : vendOther(context);
-        checkScope(vended);
+        boundary.requireResult(vended);
         logVended(storage, "catalog:" + catalogId, vended);
         return vended;
     }
