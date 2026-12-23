@@ -119,7 +119,8 @@ class FlywayBaselineTests {
             "V18__business_source_event.sql",
             "V19__business_feedback.sql",
             "V20__field_binding.sql",
-            "V21__scan_plan.sql");
+            "V21__scan_plan.sql",
+            "V23__oauth_binding.sql");
 
     /**
      * MySQL 基线：整份执行一遍，建出全部实体表，且可重复执行。

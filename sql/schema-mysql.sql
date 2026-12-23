@@ -311,6 +311,13 @@ USE `lakehouse_catalog`;
         primary key (id)
     ) comment='表级血缘边：一对 (源, 目标) 一行，重复执行只累加计数' engine=InnoDB;
 
+    create table lakehouse_oauth_binding (
+        lock_version bigint not null comment '并发控制版本',
+        binding_key varchar(64) not null comment '域、类型与对象标识摘要',
+        payload_json text not null comment '授权内容或回执，不含密钥',
+        primary key (binding_key)
+    ) comment='OAuth 客户端上限、委托与幂等回执' engine=InnoDB;
+
     create table lakehouse_oidc_settings (
         enabled bit not null comment '是否允许登录',
         id integer not null comment '固定主键',
@@ -1060,6 +1067,7 @@ alter table lakehouse_lance_table_version add column realm_id bigint default 1 n
 alter table lakehouse_lineage_column_edge add column realm_id bigint default 1 not null check (realm_id = 1);
 alter table lakehouse_lineage_run add column realm_id bigint default 1 not null check (realm_id = 1);
 alter table lakehouse_lineage_table_edge add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_oauth_binding add column realm_id bigint default 1 not null check (realm_id = 1);
 alter table lakehouse_oidc_settings add column realm_id bigint default 1 not null check (realm_id = 1);
 alter table lakehouse_optimization_job add column realm_id bigint default 1 not null check (realm_id = 1);
 alter table lakehouse_optimization_job_item add column realm_id bigint default 1 not null check (realm_id = 1);

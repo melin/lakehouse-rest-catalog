@@ -1034,6 +1034,25 @@
     comment on column lakehouse_lineage_table_edge.target_ref is
         '目标表全名';
 
+    create table lakehouse_oauth_binding (
+        lock_version bigint not null,
+        binding_key varchar(64) not null,
+        payload_json text not null,
+        primary key (binding_key)
+    );
+
+    comment on table lakehouse_oauth_binding is
+        'OAuth 客户端上限、委托与幂等回执';
+
+    comment on column lakehouse_oauth_binding.lock_version is
+        '并发控制版本';
+
+    comment on column lakehouse_oauth_binding.binding_key is
+        '域、类型与对象标识摘要';
+
+    comment on column lakehouse_oauth_binding.payload_json is
+        '授权内容或回执，不含密钥';
+
     create table lakehouse_oidc_settings (
         enabled boolean not null,
         id integer not null,
@@ -2935,6 +2954,7 @@ alter table lakehouse_lance_table_version add column realm_id bigint default 1 n
 alter table lakehouse_lineage_column_edge add column realm_id bigint default 1 not null check (realm_id = 1);
 alter table lakehouse_lineage_run add column realm_id bigint default 1 not null check (realm_id = 1);
 alter table lakehouse_lineage_table_edge add column realm_id bigint default 1 not null check (realm_id = 1);
+alter table lakehouse_oauth_binding add column realm_id bigint default 1 not null check (realm_id = 1);
 alter table lakehouse_oidc_settings add column realm_id bigint default 1 not null check (realm_id = 1);
 alter table lakehouse_optimization_job add column realm_id bigint default 1 not null check (realm_id = 1);
 alter table lakehouse_optimization_job_item add column realm_id bigint default 1 not null check (realm_id = 1);
