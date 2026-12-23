@@ -1,10 +1,36 @@
 {{- $name := printf "%s-catalog" .Release.Name -}}
+{{- $r := .Values.realm -}}
+{{- $member := eq $r.mode "MEMBER" -}}
+{{- $single := eq $r.mode "SINGLE" -}}
+{{- $secret := required "existingSecret is required" .Values.existingSecret -}}
+{{- $claim := .Values.warehouseClaim -}}
+{{- $warehouse := $r.warehouse -}}
+{{- if not (has $r.mode (list "SINGLE" "CONTROL" "MEMBER")) }}{{ fail "invalid realm.mode" }}{{ end -}}
+{{- if and (not $member) (or $r.key $r.gatewayHost $r.owner $r.tlsSecret $warehouse $r.allocationsSecret) }}{{ fail "MEMBER fields require MEMBER mode" }}{{ end -}}
+{{- if and $single (not $claim) }}{{ fail "warehouseClaim is required for SINGLE" }}{{ end -}}
+{{- if and (eq $r.mode "CONTROL") $claim }}{{ fail "CONTROL must not mount a warehouse" }}{{ end -}}
+{{- if $member -}}
+  {{- if or (eq $r.key "DEFAULT") (not (regexMatch "^[A-Z][A-Z0-9_]{0,62}$" $r.key)) }}{{ fail "invalid realm.key" }}{{ end -}}
+  {{- if or (gt (len $r.gatewayHost) 253) (not (regexMatch "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$" $r.gatewayHost)) }}{{ fail "invalid realm.gatewayHost" }}{{ end -}}
+  {{- if not (regexMatch "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}-[1-9][0-9]*$" $r.owner) }}{{ fail "realm.owner must be instanceId-realmId" }}{{ end -}}
+  {{- if $claim -}}
+    {{- if or $warehouse $r.allocationsSecret }}{{ fail "choose either PVC or object storage" }}{{ end -}}
+    {{- $warehouse = printf "file:///tmp/paimon-warehouse/%s" $r.key -}}
+  {{- else if or (not $r.allocationsSecret) (not (regexMatch "^[a-z][a-z0-9]*://[a-z0-9.-]+/[a-zA-Z0-9_/-]+$" $warehouse)) -}}
+    {{- fail "MEMBER requires warehouseClaim or warehouse URI and allocationsSecret" -}}
+  {{- end -}}
+{{- end -}}
+{{- $port := ternary 8443 8080 $member -}}
+{{- $protocol := ternary "https" "http" $member -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ $name }}
 spec:
   replicas: {{ .Values.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
   selector:
     matchLabels:
       app.kubernetes.io/instance: {{ $name }}
@@ -14,31 +40,92 @@ spec:
         app.kubernetes.io/instance: {{ $name }}
     spec:
       automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: catalog
-          image: {{ required "image must contain V22" .Values.image | quote }}
-          args: ["--spring.profiles.active=prod"]
+          image: {{ required "image is required" .Values.image | quote }}
+          args:
+            - --spring.profiles.active=prod
+            - --lakehouse.realm.mode={{ $r.mode }}
+            {{- if not $single }}
+            - --spring.flyway.enabled=false
+            - --server.forward-headers-strategy=NONE
+            - --lakehouse.rest.auth.console.oidc.enabled=false
+            {{- end }}
+            {{- if $member }}
+            - --lakehouse.realm.key={{ $r.key }}
+            - --lakehouse.realm.gateway-host={{ $r.gatewayHost }}
+            - --server.port=8443
+            - --server.ssl.enabled=true
+            - --server.ssl.certificate=file:/run/realm/tls.crt
+            - --server.ssl.certificate-private-key=file:/run/realm/tls.key
+            - --lakehouse.rest.default-warehouse={{ $warehouse }}
+            - --lakehouse.rest.initial-catalog.warehouse={{ $warehouse }}
+            {{- if $claim }}
+            - --lakehouse.rest.credential.realm-roots[{{ $r.owner }}][0]={{ $warehouse }}
+            {{- else }}
+            - --spring.config.import=file:/run/allocations/roots.yaml
+            {{- end }}
+            {{- end }}
           envFrom:
             - secretRef:
-                name: {{ required "existingSecret is required" .Values.existingSecret | quote }}
+                name: {{ $secret | quote }}
+          {{- if not $single }}
+          env:
+            {{- $keys := list "OPERATOR_TOKEN" }}
+            {{- if $member }}{{ $keys = list "GATEWAY_SECRET" "REGISTRY_URL" "REGISTRY_USERNAME" "REGISTRY_PASSWORD" }}{{ end }}
+            {{- range $keys }}
+            - name: LAKEHOUSE_REALM_{{ replace "_" "" . }}
+              valueFrom:
+                secretKeyRef: {name: {{ $secret | quote }}, key: REALM_{{ . }}}
+            {{- end }}
+          {{- end }}
           ports:
-            - name: http
-              containerPort: 8080
+            - name: {{ $protocol }}
+              containerPort: {{ $port }}
           startupProbe:
-            tcpSocket:
-              port: http
+            tcpSocket: {port: {{ $protocol }}}
             periodSeconds: 5
             failureThreshold: 120
           readinessProbe:
-            tcpSocket:
-              port: http
+            tcpSocket: {port: {{ $protocol }}}
+          {{- if or $member $claim }}
           volumeMounts:
+            {{- if $claim }}
             - name: warehouse
               mountPath: /tmp/paimon-warehouse
+            {{- end }}
+            {{- if $member }}
+            - name: tls
+              mountPath: /run/realm
+              readOnly: true
+            {{- end }}
+            {{- if $r.allocationsSecret }}
+            - name: allocations
+              mountPath: /run/allocations
+              readOnly: true
+            {{- end }}
       volumes:
+        {{- if $claim }}
         - name: warehouse
           persistentVolumeClaim:
-            claimName: {{ required "warehouseClaim is required" .Values.warehouseClaim | quote }}
+            claimName: {{ $claim | quote }}
+        {{- end }}
+        {{- if $member }}
+        - name: tls
+          secret:
+            secretName: {{ required "realm.tlsSecret is required" $r.tlsSecret | quote }}
+        {{- end }}
+        {{- if $r.allocationsSecret }}
+        - name: allocations
+          secret:
+            secretName: {{ $r.allocationsSecret | quote }}
+        {{- end }}
+      {{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -48,5 +135,27 @@ spec:
   selector:
     app.kubernetes.io/instance: {{ $name }}
   ports:
-    - port: 8080
-      targetPort: http
+    - port: {{ $port }}
+      targetPort: {{ $protocol }}
+{{- if not $single }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $name }}
+  policyTypes: [Ingress]
+  {{- if $member }}
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              lakehouse.io/realm-gateway: {{ $r.key | quote }}
+      ports: [{port: 8443, protocol: TCP}]
+  {{- else }}
+  ingress: []
+  {{- end }}
+{{- end }}

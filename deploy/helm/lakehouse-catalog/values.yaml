@@ -1,5 +1,14 @@
-# Supply an image built with V22 and a Secret containing the prod environment.
 image: ""
 existingSecret: ""
 warehouseClaim: ""
 replicas: 1
+nodeSelector: {}
+realm:
+  mode: SINGLE
+  key: ""
+  gatewayHost: ""
+  tlsSecret: ""
+  owner: ""
+  # MEMBER 选择独立 PVC 或对象存储。云存储的完整分配表通过 Secret 挂载。
+  warehouse: ""
+  allocationsSecret: ""
