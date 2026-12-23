@@ -12,6 +12,7 @@ import io.github.melin.lakehouse.rest.lance.support.LanceVersionNaming;
 import io.github.melin.lakehouse.rest.service.CatalogService;
 import io.github.melin.lakehouse.rest.service.StorageRuntimePolicy;
 import io.github.melin.lakehouse.rest.service.StorageFileAccess;
+import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos.Access;
@@ -189,7 +190,12 @@ public class LanceCatalogSupport {
     public Map<String, String> storageOptions(CatalogEntity catalog, String tableId,
                                               String location, List<String> namespace, String table,
                                               boolean vendCredentials) {
+        if (!vendCredentials && RequestContext.roleScope() != null) {
+            return Map.of();
+        }
         if (vendCredentials) {
+            authorization.require(catalog.getPrefix(), PermissionDtos.ResourceType.TABLE, namespace, table,
+                    Access.USE_CREDENTIAL, "receive vended storage credentials for table " + table);
             dataPolicyService.requireRawCredentialsAllowed(catalog.getPrefix(), String.join(".", namespace), table);
         } else if (dataPolicyService.hasActiveProtection(catalog.getPrefix(), String.join(".", namespace), table)) {
             // 受保护表的普通元数据请求也不应触发签发，避免透传文件系统票据或预热凭据缓存。
@@ -217,6 +223,9 @@ public class LanceCatalogSupport {
                     .vend(catalog.getStorageConfig(), tableId, location, allowWrite);
         } catch (RuntimeException e) {
             if (vendCredentials) {
+                if (e instanceof ApiException denied && denied.getStatus() == 403) {
+                    throw denied;
+                }
                 // 客户端明确要凭据：失败必须可见。静默返回空的后果是客户端拿着
                 // 没有密钥的 storage_options 去开数据集，报一个指向存储的错。
                 throw ApiException.protocolError(503, "service_unavailable",
@@ -262,8 +271,6 @@ public class LanceCatalogSupport {
      */
     private void requireVending(CatalogEntity catalog, List<String> namespace, String table,
                                 VendedStorageCredential credential) {
-        authorization.require(catalog.getPrefix(), PermissionDtos.ResourceType.TABLE, namespace, table,
-                Access.USE_CREDENTIAL, "receive vended storage credentials for table " + table);
         if (credential.hasSecrets() && !credential.shortLived()) {
             dataPolicyService.requireUnscopedCredentialsAllowed(catalog.getPrefix());
         }

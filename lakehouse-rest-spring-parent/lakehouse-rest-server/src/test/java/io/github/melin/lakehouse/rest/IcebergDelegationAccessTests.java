@@ -88,6 +88,7 @@ class IcebergDelegationAccessTests {
                 credential(VendedStorageCredential.SOURCE_STS_SESSION, Long.MAX_VALUE / 2))
                 .delegated(catalog(), table(), LEVELS, "vended-credentials");
 
+        org.mockito.Mockito.verifyNoInteractions(cache);
         assertNull(delegated, "缺 USE_CREDENTIAL 时不该带凭据，但 loadTable 本身要继续成功");
     }
 

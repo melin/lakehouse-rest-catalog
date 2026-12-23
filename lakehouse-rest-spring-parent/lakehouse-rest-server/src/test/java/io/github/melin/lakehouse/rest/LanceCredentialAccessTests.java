@@ -101,6 +101,7 @@ class LanceCredentialAccessTests {
         ApiException error = assertThrows(ApiException.class, () ->
                 support().storageOptions(catalog(), TABLE_ID, LOCATION, NAMESPACE, "orders", true));
 
+        verifyNoInteractions(manager);
         assertTrue(error.getMessage().contains("USE_CREDENTIAL"), error.getMessage());
     }
 

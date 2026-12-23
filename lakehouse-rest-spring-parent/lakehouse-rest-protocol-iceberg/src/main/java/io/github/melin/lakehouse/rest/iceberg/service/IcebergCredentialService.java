@@ -125,6 +125,11 @@ public class IcebergCredentialService {
         if (dataPolicyService.hasActiveProtection(catalog.getPrefix(), String.join(".", levels), table.getName())) {
             return null;
         }
+        // 元数据读取可以继续，但无取票权时不能先访问缓存或发起云端签发。
+        if (!authorization.allows(catalog.getPrefix(), ResourceType.TABLE, levels, table.getName(),
+                Access.USE_CREDENTIAL)) {
+            return null;
+        }
         StorageCredentialCache.Cached cached = cached(catalog, table, levels);
         if (cached.credential().hasSecrets() && !cached.credential().shortLived()
                 && dataPolicyService.blocksUnscopedCredentials(catalog.getPrefix())) {
@@ -194,14 +199,6 @@ public class IcebergCredentialService {
     private boolean mayVend(String catalogName, List<String> levels, TableEntity table,
                             VendedStorageCredential credential) {
         String target = String.join(".", levels) + "." + table.getName();
-        if (!authorization.allows(catalogName, ResourceType.TABLE, levels, table.getName(),
-                Access.USE_CREDENTIAL)) {
-            log.warn("not embedding credentials for TABLE {} in catalog {} into loadTable: principal {}"
-                            + " lacks USE_CREDENTIAL (metadata reads stay available; the client will"
-                            + " have to use its own credentials for data access)",
-                    target, catalogName, RequestContext.principal());
-            return false;
-        }
         if (!credential.carriesLongTermKeyPair()
                 || authorization.allows(catalogName, ResourceType.TABLE, levels, table.getName(),
                         Access.USE_SECRET)) {
