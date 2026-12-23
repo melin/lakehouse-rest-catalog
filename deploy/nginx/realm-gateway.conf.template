@@ -1,0 +1,38 @@
+# 放在 http 块内。每域独立渲染一份 server，拒绝未知 SNI 的默认站点只部署一次。
+# 只替换下列具名变量，保留 Nginx 变量。证书与密钥通过只读 Secret 卷注入。
+server {
+    listen 443 ssl default_server;
+    ssl_reject_handshake on;
+}
+
+server {
+    listen 443 ssl;
+    server_name ${REALM_HOST};
+    ssl_certificate /run/realm/tls.crt;
+    ssl_certificate_key /run/realm/tls.key;
+
+    # 防止同一 TLS 连接用不同 Host 路由，不能用客户端传入的域或转发信息选后端。
+    if ($ssl_server_name != "${REALM_HOST}") { return 403; }
+    if ($host != "${REALM_HOST}") { return 403; }
+    if ($http_host = "") { return 403; }
+    if ($http_polaris_realm != "") { return 403; }
+    if ($http_x_realm_gateway != "") { return 403; }
+    if ($http_forwarded != "") { return 403; }
+    if ($http_x_forwarded_host != "") { return 403; }
+    if ($http_x_forwarded_proto != "") { return 403; }
+
+    location / {
+        proxy_pass https://${MEMBER_HOST}:8443;
+        proxy_ssl_server_name on;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /run/realm/member-ca.crt;
+        proxy_set_header Host ${REALM_HOST};
+        proxy_set_header Forwarded "";
+        proxy_set_header X-Forwarded-Host ${REALM_HOST};
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header Polaris-Realm ${REALM_KEY};
+        # 文件仅含一行 proxy_set_header X-Realm-Gateway "…"; 禁止上传到版本库。
+        include /run/realm/${REALM_KEY}.secret.conf;
+    }
+}
