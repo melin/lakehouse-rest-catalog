@@ -655,6 +655,10 @@ public class DefaultStorageCredentialManager implements StorageCredentialManager
      */
     private VendedStorageCredential file(FileStorageConfigInfo file, CredentialContext context,
                                          Map<String, String> token) {
+        // 托管域 FILE 只使用已校验的专属挂载点，无需向引擎返回模拟密钥。
+        if (RequestContext.managedRealm().isPresent()) {
+            return vended(file, Map.of(), VendedStorageCredential.SOURCE_FILESYSTEM);
+        }
         long expiresAt = System.currentTimeMillis() + ttlSeconds(file) * 1000L;
         // catalog 级取票没有表 id；这里给一个可读的别名，避免出现 "PAIMON-null"
         token.put("accessKeyId", "PAIMON-" + (context.tableId() == null ? "catalog" : context.tableId()));

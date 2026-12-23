@@ -51,6 +51,33 @@ class RealmStorageTests {
         RequestContext.clear();
     }
 
+    @Test
+    void memberNeedsAllocatedRootsEvenForAnUnscopedLogin() {
+        var member = new RealmContext(a.instanceId(), 2, 2, "TEAM_A");
+        RequestContext.bindRealm(member);
+        properties.getCredential().setRealmRoots(Map.of());
+        var service = manager(member, this::issue);
+        assertThrows(ApiException.class, () -> service.vend(storage(root, false, true), "id", table, true));
+        assertNull(last.get());
+    }
+
+    @Test
+    void localMemberChecksRootAndDoesNotIssueKeys(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        var member = new RealmContext(a.instanceId(), 2, 2, "TEAM_A");
+        RequestContext.bindRealm(member);
+        var own = java.nio.file.Files.createDirectory(dir.resolve("a"));
+        var foreign = java.nio.file.Files.createDirectory(dir.resolve("b"));
+        java.nio.file.Files.createSymbolicLink(own.resolve("outside"), foreign);
+        properties.getCredential().setRealmRoots(Map.of(member.instanceId() + "-2", List.of(own.toUri().toString())));
+        var service = manager(member, this::issue);
+        var config = io.github.melin.lakehouse.rest.support.StorageConfigs.fileStorage(own.toUri().toString());
+        assertTrue(service.vend(config, "id", own.resolve("orders").toUri().toString(), true).token().isEmpty());
+        for (var path : List.of(foreign, own.resolve("outside/orders"), own.resolve("../b"))) {
+            assertThrows(ApiException.class, () -> service.vend(config, "id", path.toUri().toString(), true));
+        }
+    }
+
     private void login(RealmContext realm, String delegation, long deadline, long expiry) {
         RequestContext.bindRealm(realm);
         var role = new RoleScope.Role("1", "reader", "membership", "digest");

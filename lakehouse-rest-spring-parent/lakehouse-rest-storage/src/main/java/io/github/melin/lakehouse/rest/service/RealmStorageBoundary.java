@@ -51,6 +51,22 @@ final class RealmStorageBoundary {
         }
         String authority = uri.getRawAuthority();
         String path = uri.getRawPath();
+        // 仅允许显式分配的本机绝对目录。解析已有符号链接，拒绝目录穿越和文件系统根。
+        if ("file".equals(uri.getScheme())) {
+            if (authority != null || path == null || !path.startsWith("/") || path.contains("//")
+                    || !uri.normalize().equals(uri) || uri.getRawQuery() != null || uri.getRawFragment() != null) {
+                throw denied();
+            }
+            try {
+                var resolved = new java.io.File(uri).getCanonicalFile();
+                if (resolved.getParentFile() == null) {
+                    throw denied();
+                }
+                return "file://" + resolved.getPath();
+            } catch (java.io.IOException | IllegalArgumentException invalid) {
+                throw denied();
+            }
+        }
         if (authority == null || uri.getScheme() == null || uri.getRawQuery() != null
                 || uri.getRawFragment() != null || path == null || path.contains("//")
                 || !authority.matches("[a-z0-9._-]+(@[a-z0-9.-]+)?")) {
@@ -82,11 +98,17 @@ final class RealmStorageBoundary {
     }
 
     void requireAllowed(CredentialContext context, RealmContext local) {
-        if (RequestContext.roleScope() == null && roots.isEmpty()) {
-            return;
-        }
         RealmContext realm = RequestContext.boundRealm().orElse(local);
-        if (realm == null || local != null && !local.equals(realm)) {
+        if (roots.isEmpty()) {
+            if (realm != null && realm.managed()) {
+                throw denied();
+            }
+            if (RequestContext.roleScope() == null) {
+                return;
+            }
+        }
+        if (realm == null || local != null && (!local.instanceId().equals(realm.instanceId())
+                || local.realmId() != realm.realmId())) {
             throw denied();
         }
         var scope = RequestContext.roleScope();
@@ -107,6 +129,12 @@ final class RealmStorageBoundary {
             throw denied();
         }
         String scheme = switch (context.storage().storageType()) {
+            case FILE -> {
+                if (!realm.managed() || roots.isEmpty() || scope != null) {
+                    throw denied();
+                }
+                yield "file";
+            }
             case S3 -> "s3";
             case OSS -> "oss";
             case AZURE -> "abfs";
@@ -144,6 +172,10 @@ final class RealmStorageBoundary {
     }
 
     void requireResult(VendedStorageCredential credential) {
+        if (credential.storageType() == StorageType.FILE && credential.token().isEmpty()
+                && VendedStorageCredential.SOURCE_FILESYSTEM.equals(credential.source())) {
+            return;
+        }
         if (!roots.isEmpty() && !credential.shortLived()) {
             throw denied();
         }
