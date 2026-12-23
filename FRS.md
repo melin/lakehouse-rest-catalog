@@ -179,15 +179,12 @@
 | FRS-0189 | realm | [客户端授权上限与委托](openspec/specs/realm/spec.md#requirement-客户端授权上限与委托) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0189) |
 | FRS-0190 | realm | [Realm 存储凭据保护](openspec/specs/realm/spec.md#requirement-realm-存储凭据保护) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0190) |
 | FRS-0191 | realm | [默认域存量迁移](openspec/specs/realm/spec.md#requirement-默认域存量迁移) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0191) |
+| FRS-0192 | realm | [Realm 后台任务隔离](openspec/specs/realm/spec.md#requirement-realm-后台任务隔离) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0192) |
+| FRS-0193 | realm | [Realm 审计与配额](openspec/specs/realm/spec.md#requirement-realm-审计与配额) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0193) |
 
 ## Realm 需求计划
 
-[变更提案](openspec/changes/add-realm-isolation/proposal.md) · [联合验收与追踪](docs/multi-tenancy-design.md)。共 10 项。FRS-0185、0191 通过[专属库可信入口和版本门禁验收](docs/frs/realm-gateway.md)，不含 DataPeak 联验。FRS-0188、0189、0190 已通过独立单域服务端验收，共享多域与平台联验另行跟踪。FRS-0184、0186、0187 按统一注册库和每域专属业务库验收，托管域禁用外部 OIDC。其余 2 项尚未实现。0/0 表示未并入主规范。P1 后台隔离和配额不阻塞单域交付，但共享部署必须先通过相应验收。
-
-| ID | 能力 | 需求与验收场景 | 状态 | 任务数 | 验收证据 |
-| --- | --- | --- | --- | ---: | --- |
-| FRS-0192 | realm | [Realm 后台任务隔离](openspec/changes/add-realm-isolation/specs/realm/spec.md#requirement-realm-后台任务隔离) · P1 | 待规划 | 0/0 | [计划](docs/multi-tenancy-design.md#realm-需求追踪) |
-| FRS-0193 | realm | [Realm 审计与配额](openspec/changes/add-realm-isolation/specs/realm/spec.md#requirement-realm-审计与配额) · P1 | 待规划 | 0/0 | [计划](docs/multi-tenancy-design.md#realm-需求追踪) |
+FRS-0184 至 FRS-0193 已覆盖独立单域及每域独立业务库的服务端场景。参见[主规范](openspec/specs/realm/spec.md)、[入口与版本切换](docs/frs/realm-gateway.md)、[后台任务与配额](docs/frs/realm-work.md)。托管域不接受外部 OIDC。共享业务库、DataPeak 与外部执行平台的[联合验收](docs/multi-tenancy-design.md)另行跟踪。
 
 ## 文档补录
 
