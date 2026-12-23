@@ -172,6 +172,23 @@
 | FRS-0182 | lineage | [血缘资产身份隔离](openspec/specs/lineage/spec.md#requirement-血缘资产身份隔离) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0182) |
 | FRS-0183 | sensitive-data | [Spark 远程敏感数据扫描](openspec/specs/sensitive-data/spec.md#requirement-spark-远程敏感数据扫描) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0183) |
 
+## Realm 需求计划
+
+[变更提案](openspec/changes/add-realm-isolation/proposal.md) · [联合验收与追踪](docs/multi-tenancy-design.md)。已登记 10 项需求和 20 个候选场景，均未实现。0/0 表示未并入主规范。P1 后台隔离和配额不阻塞单域交付，但共享部署必须先通过相应验收。
+
+| ID | 能力 | 需求与验收场景 | 状态 | 任务数 | 验收证据 |
+| --- | --- | --- | --- | ---: | --- |
+| FRS-0184 | realm | [Realm 生命周期](openspec/changes/add-realm-isolation/specs/realm/spec.md#requirement-realm-生命周期) · P0 | 待规划 | 0/0 | [计划](docs/multi-tenancy-design.md#realm-需求追踪) |
+| FRS-0185 | realm | [Realm 路由与默认域](openspec/changes/add-realm-isolation/specs/realm/spec.md#requirement-realm-路由与默认域) · P0 | 待规划 | 0/0 | [计划](docs/multi-tenancy-design.md#realm-需求追踪) |
+| FRS-0186 | realm | [Realm 数据隔离](openspec/changes/add-realm-isolation/specs/realm/spec.md#requirement-realm-数据隔离) · P0 | 待规划 | 0/0 | [计划](docs/multi-tenancy-design.md#realm-需求追踪) |
+| FRS-0187 | realm | [Realm 身份认证](openspec/changes/add-realm-isolation/specs/realm/spec.md#requirement-realm-身份认证) · P0 | 待规划 | 0/0 | [计划](docs/multi-tenancy-design.md#realm-需求追踪) |
+| FRS-0188 | realm | [角色范围令牌](openspec/changes/add-realm-isolation/specs/realm/spec.md#requirement-角色范围令牌) · P0 | 待规划 | 0/0 | [计划](docs/multi-tenancy-design.md#realm-需求追踪) |
+| FRS-0189 | realm | [客户端授权上限与委托](openspec/changes/add-realm-isolation/specs/realm/spec.md#requirement-客户端授权上限与委托) · P0 | 待规划 | 0/0 | [计划](docs/multi-tenancy-design.md#realm-需求追踪) |
+| FRS-0190 | realm | [Realm 存储凭据保护](openspec/changes/add-realm-isolation/specs/realm/spec.md#requirement-realm-存储凭据保护) · P0 | 待规划 | 0/0 | [计划](docs/multi-tenancy-design.md#realm-需求追踪) |
+| FRS-0191 | realm | [默认域存量迁移](openspec/changes/add-realm-isolation/specs/realm/spec.md#requirement-默认域存量迁移) · P0 | 待规划 | 0/0 | [计划](docs/multi-tenancy-design.md#realm-需求追踪) |
+| FRS-0192 | realm | [Realm 后台任务隔离](openspec/changes/add-realm-isolation/specs/realm/spec.md#requirement-realm-后台任务隔离) · P1 | 待规划 | 0/0 | [计划](docs/multi-tenancy-design.md#realm-需求追踪) |
+| FRS-0193 | realm | [Realm 审计与配额](openspec/changes/add-realm-isolation/specs/realm/spec.md#requirement-realm-审计与配额) · P1 | 待规划 | 0/0 | [计划](docs/multi-tenancy-design.md#realm-需求追踪) |
+
 ## 文档补录
 
 点击标题查看原文，标题后的文字为复核要点。参见[逐项复核与开发验收计划](docs/frs/backlog-review-plan.md)。批次与优先级为建议，确认交付范围后按原编号补充正式场景。
