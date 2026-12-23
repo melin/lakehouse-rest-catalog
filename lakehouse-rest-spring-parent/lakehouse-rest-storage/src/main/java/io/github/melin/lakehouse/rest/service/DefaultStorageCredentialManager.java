@@ -272,6 +272,15 @@ public class DefaultStorageCredentialManager implements StorageCredentialManager
         return CredentialManagerType.DEFAULT;
     }
 
+    private static void checkScope(VendedStorageCredential credential) {
+        var scope = RequestContext.roleScope();
+        if (scope != null && credential.hasSecrets() && (!credential.shortLived()
+                || credential.expireTimeInMs() > java.util.concurrent.TimeUnit.SECONDS.toMillis(scope.deadline()))) {
+            throw io.github.melin.lakehouse.rest.support.ApiException.forbidden(
+                    "Storage credential exceeds the delegated lifetime");
+        }
+    }
+
     @Override
     public VendedStorageCredential vend(StorageConfigInfo storage, String tableId, String tablePath,
                                         boolean allowWrite) {
@@ -283,6 +292,7 @@ public class DefaultStorageCredentialManager implements StorageCredentialManager
         VendedStorageCredential vended = storage.storageType() == ManagementEnums.StorageType.S3
                 ? s3((AwsStorageConfigInfo) storage, context)
                 : vendOther(context);
+        checkScope(vended);
         logVended(storage, tableId, vended);
         return vended;
     }
@@ -309,6 +319,7 @@ public class DefaultStorageCredentialManager implements StorageCredentialManager
         VendedStorageCredential vended = storage.storageType() == ManagementEnums.StorageType.S3
                 ? s3((AwsStorageConfigInfo) storage, context)
                 : vendOther(context);
+        checkScope(vended);
         logVended(storage, "catalog:" + catalogId, vended);
         return vended;
     }

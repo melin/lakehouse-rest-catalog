@@ -26,14 +26,14 @@ import org.springframework.stereotype.Service;
  *       根本没有「换成谁」这个参数；
  *   <li>新票的 TTL 就是 {@code access-token.ttl}，不是「在原票基础上延长」；
  *   <li>{@code scope} 与 {@link ClientCredentialsService} 共用同一套归一化，
- *       只认 {@code PRINCIPAL_ROLE:ALL}，其余一律拒绝；
+ *       受限令牌只允许继承或缩小当前角色集合；
  *   <li>{@code subject_token} 必须<b>仍然有效</b>（{@link TokenAuthenticationService}
  *       会判 {@code exp}）。这是自带的寿命上界：作业挂起超过一个 TTL 就续不上，
  *       必须重新拿票——「一张泄露的票可以被无限续期」因此不成立。
  * </ul>
  *
  * <p><b>没有开关。</b>不提供 {@code exchange.enabled} 这样的配置项：这个端点唯一能
- * 产出的东西，是与调用方手里的票<b>等权</b>的另一张票，关掉它不增加任何安全性，
+ * 产出的东西，是权限不超过原票的另一张票，关掉它不增加任何安全性，
  * 却会让长作业在跑了一小时后失败——正是本功能要消除的那种故障。需要「作业不能
  * 永久持有访问权」的场合属于另一个问题（总时长上限），由
  * {@code lakehouse.rest.auth.access-token.max-session} 回答，不靠关掉续期来解决。
@@ -86,6 +86,7 @@ public class TokenExchangeService {
     private final LoginAttemptLimiter limiter;
 
     private final TokenIssuanceMetrics metrics;
+    private final RoleScopeService scopes;
 
     /**
      * 用一张访问令牌换一张新的访问令牌。
@@ -95,7 +96,7 @@ public class TokenExchangeService {
      *                          其余取值一律拒绝（见方法内注释）
      * @param requestedTokenType 期望的返回类型；空或 access_token 之外一律拒绝
      * @param actorToken        「代他人操作」的令牌；本工程没有这个模型，出现即拒
-     * @param scope             请求的 scope；空则取 {@code PRINCIPAL_ROLE:ALL}
+     * @param scope             请求的 scope；省略时继承原有范围
      * @param clientAddress     来源地址，用于失败限速
      * @throws ApiException 400 参数/scope 不合法、401 主体令牌无效、429 失败次数超限
      */
@@ -116,7 +117,6 @@ public class TokenExchangeService {
         requireAccessTokenType("requested_token_type", requestedTokenType);
         requireAccessTokenType("subject_token_type", subjectTokenType);
 
-        String effectiveScope = scopeOrAll(scope);
 
         if (!limiter.allow(rateLimit(), clientAddress, RATE_LIMIT_IDENTIFIER)) {
             log.warn("refusing a token exchange from {}: too many recent failures", clientAddress);
@@ -144,8 +144,15 @@ public class TokenExchangeService {
         // 两者都没有（静态令牌 / 外部票）时为 null，issue() 会以「现在」为起点
         Long sessionStart = sessionStartOf(subjectToken);
         requireSessionWithinLimit(sessionStart);
+        io.github.melin.lakehouse.rest.support.RoleScope bound;
+        try {
+            bound = scopes.exchange(authenticated, scope);
+        } catch (ApiException invalid) {
+            throw fail(invalid.getErrorCode(), invalid.getMessage());
+        }
+        String effectiveScope = bound == null ? ClientCredentialsService.SCOPE_ALL : bound.value();
         AccessTokenService.Issued issued =
-                accessTokens.issue(authenticated.principal(), effectiveScope, sessionStart);
+                accessTokens.issue(authenticated.principal(), effectiveScope, sessionStart, bound);
         metrics.record(TokenIssuanceMetrics.GRANT_TOKEN_EXCHANGE, TokenIssuanceMetrics.RESULT_SUCCESS);
         log.info("exchanged an access token for principal {} (grant=token-exchange, parent jti={},"
                         + " expires in {}s)",
@@ -215,27 +222,6 @@ public class TokenExchangeService {
     private ApiException fail(String errorCode, String message) {
         metrics.record(TokenIssuanceMetrics.GRANT_TOKEN_EXCHANGE, errorCode);
         return ApiException.protocolError(400, errorCode, message);
-    }
-
-    /**
-     * 归一化 scope，与客户端凭据流程<b>共用一份规则</b>。
-     *
-     * <p>缺省时取 {@code PRINCIPAL_ROLE:ALL}。文档里说「缺省沿用 subject 的 scope」，
-     * 而在本工程里这两者是同一个值：{@link ClientCredentialsService} 对空 scope 也
-     * 归一成它，所以本服务端签出的每一张票都带着它。外部 OIDC 票的 {@code scope}
-     * claim 是 IdP 的语义（通常是 {@code openid profile}），把它原样搬进我们签的票，
-     * 只会在下一次换票时变成 {@code invalid_scope}——那时距离真正的故障已经过了
-     * 一个 TTL，排查成本极高。
-     */
-    private String scopeOrAll(String scope) {
-        String normalized = ClientCredentialsService.normalizeScope(scope);
-        if (normalized == null) {
-            throw fail("invalid_scope",
-                    "unsupported scope \"" + scope + "\": a token exchange cannot widen what the"
-                    + " subject token carries, and this server grants the principal's full set of"
-                    + " roles, so it only accepts " + ClientCredentialsService.SCOPE_ALL);
-        }
-        return normalized;
     }
 
     /**

@@ -49,6 +49,7 @@ public class TokenAuthenticationService {
     private final PrincipalRepository principals;
 
     private final AccessTokenService accessTokens;
+    private final RoleScopeService scopes;
 
     private final OidcService oidc;
 
@@ -147,6 +148,9 @@ public class TokenAuthenticationService {
 
         Optional<AuthenticatedToken> fromConsole = accessTokens.verify(decoded);
         if (fromConsole.isPresent()) {
+            if (!scopes.valid(fromConsole.get())) {
+                return Optional.empty();
+            }
             return Optional.of(new Authenticated(fromConsole.get(), SOURCE_CONSOLE, null));
         }
         return oidc.identity(decoded)

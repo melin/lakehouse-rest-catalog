@@ -2,6 +2,7 @@ package io.github.melin.lakehouse.rest.config;
 
 import io.github.melin.lakehouse.rest.support.AuditPrincipal;
 import io.github.melin.lakehouse.rest.support.AuthenticatedToken;
+import io.github.melin.lakehouse.rest.support.RoleScope;
 
 /**
  * 单次请求的上下文：保存当前认证主体，供审计字段写入。
@@ -16,7 +17,7 @@ import io.github.melin.lakehouse.rest.support.AuthenticatedToken;
 public final class RequestContext {
 
     // 同一份上下文同时记录主体和来源，替换为调试主体时不会继承旧身份的认证状态。
-    private record Identity(String name, boolean verified) {}
+    private record Identity(String name, boolean verified, RoleScope scope) {}
 
     private static final ThreadLocal<Identity> PRINCIPAL = new ThreadLocal<>();
 
@@ -47,11 +48,16 @@ public final class RequestContext {
     }
 
     public static void setPrincipal(String principal) {
-        PRINCIPAL.set(new Identity(principal, false));
+        PRINCIPAL.set(new Identity(principal, false, null));
     }
 
     static void setAuthenticated(AuthenticatedToken identity) {
-        PRINCIPAL.set(new Identity(identity.principal(), true));
+        PRINCIPAL.set(new Identity(identity.principal(), true, identity.scope()));
+    }
+
+    public static RoleScope roleScope() {
+        Identity identity = PRINCIPAL.get();
+        return identity == null ? null : identity.scope();
     }
 
     public static boolean authenticated() {

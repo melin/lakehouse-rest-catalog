@@ -122,6 +122,11 @@ public class OAuthTokenController {
                     + TokenExchangeService.GRANT_TOKEN_EXCHANGE + " are supported");
         }
 
+        if (parameters.containsKey("subject_token") || parameters.containsKey("actor_token")
+                || parameters.containsKey("requested_subject") || parameters.containsKey("principal_id")) {
+            throw ApiException.badRequest("Client credentials cannot override the authenticated principal");
+        }
+
         String clientId = parameters.get("client_id");
         String clientSecret = parameters.get("client_secret");
         BasicCredentials basic = basicCredentials(request);
@@ -133,7 +138,7 @@ public class OAuthTokenController {
         }
 
         ClientCredentialsService.IssuedToken issued = clientCredentials.issue(
-                clientId, clientSecret, parameters.get("scope"), request.getRemoteAddr());
+                clientId, clientSecret, parameters.get("scope"), request.getRemoteAddr(), parameters.get("delegation_id"));
         // 客户端凭据流程不填 issued_token_type：那个字段属于 RFC 8693，
         // 这里返回 null 且被 NON_NULL 抹掉，响应对老客户端逐字节不变
         return ResponseEntity.ok(new ConsoleDtos.TokenResponse(
@@ -149,6 +154,11 @@ public class OAuthTokenController {
      * 只会让「到底用哪个身份」这件事多一个歧义来源。
      */
     private ResponseEntity<Object> exchange(Map<String, String> parameters, HttpServletRequest request) {
+        if (parameters.containsKey("delegation_id") || parameters.containsKey("audience")
+                || parameters.containsKey("resource") || parameters.containsKey("client_id")
+                || parameters.containsKey("client_secret") || basicCredentials(request) != null) {
+            throw ApiException.badRequest("Token exchange cannot change client, delegation or audience");
+        }
         ClientCredentialsService.IssuedToken issued = tokenExchange.exchange(
                 parameters.get("subject_token"),
                 parameters.get("subject_token_type"),
@@ -214,6 +224,9 @@ public class OAuthTokenController {
         Map<String, String> parameters = new LinkedHashMap<>();
         request.getParameterMap().forEach((name, values) -> {
             if (values != null && values.length > 0) {
+                if (values.length != 1) {
+                    throw ApiException.badRequest("Duplicate OAuth parameter");
+                }
                 parameters.put(name, values[0]);
             }
         });

@@ -99,7 +99,7 @@ public class AuthorizationService {
 
     /** 当前调用者是否为服务管理员。 */
     public boolean isServiceAdmin(String principalName) {
-        if (principalName == null) {
+        if (RequestContext.roleScope() != null || principalName == null) {
             return false;
         }
         return properties.getAuthorization().getServiceAdmins().stream()
@@ -173,7 +173,7 @@ public class AuthorizationService {
         }
         Optional<String> catalogId = catalogIdOf(catalogName);
         if (catalogId.isEmpty()) {
-            return true;
+            return RequestContext.roleScope() == null;
         }
         return satisfies(principal, catalogId.get(), resourceType, namespace, objectName, required);
     }
@@ -278,6 +278,13 @@ public class AuthorizationService {
     public List<String> principalCandidates(String principalName) {
         if (principalName == null || principalName.isBlank()) {
             return List.of();
+        }
+        var bound = RequestContext.roleScope();
+        if (bound != null) {
+            if (!principalName.equals(RequestContext.principal())) {
+                return List.of();
+            }
+            return bound.roles().stream().map(r -> ROLE_PREFIX + r.name()).toList();
         }
         Set<String> candidates = new LinkedHashSet<>();
         candidates.add(principalName);

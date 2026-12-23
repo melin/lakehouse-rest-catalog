@@ -105,6 +105,16 @@ public class BearerAuthInterceptor implements HandlerInterceptor {
             response.setHeader(HttpHeaders.WWW_AUTHENTICATE, challengeFor(tokens.rejectionOf(token)));
             throw new ApiException(401, null, null, "No auth for this resource");
         }
+        if (identity.scope() != null) {
+            // Only protocol endpoints protected by the resource authorization interceptor.
+            String path = String.valueOf(request.getAttribute(
+                    org.springframework.web.servlet.HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE));
+            boolean policyRead = "GET".equals(request.getMethod()) && path.equals("/api/management/v1/policies/resolve");
+            if (!(policyRead || path.startsWith("/v1/") || path.startsWith("/lance/v1/"))
+                    || path.contains("/permissions") || request.getRequestURI().contains(";")) {
+                throw ApiException.forbidden("A scoped token cannot access this endpoint");
+            }
+        }
         RequestContext.setAuthenticated(identity);
         return true;
     }

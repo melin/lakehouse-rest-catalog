@@ -32,20 +32,7 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class ClientCredentialsService {
 
-    /**
-     * 本工程认识的唯一 scope。
-     *
-     * <p>Polaris 用 scope 表示「以哪个 principal role 的身份访问」
-     * （{@code PRINCIPAL_ROLE:<name>}），而本工程的授权判定是把主体的全部
-     * principal role 并起来算权限（见 {@code AuthorizationService}），
-     * 没有「挑一个角色」这一层。因此这里只接受
-     * {@code PRINCIPAL_ROLE:ALL}（Polaris Console 的默认值，表示不限制），
-     * 其余取值一律拒绝。
-     *
-     * <p><b>为什么拒绝而不是忽略。</b>接受了却不生效的 scope 是最糟的一种：
-     * 调用方以为「我只授予了只读角色」，实际拿到的是主体的全部权限，
-     * 而这一点在测试里不会暴露（请求都成功）。拒绝至少是可见的。
-     */
+    /** Legacy unrestricted clients only. Named roles are resolved by RoleScopeService. */
     public static final String SCOPE_ALL = "PRINCIPAL_ROLE:ALL";
 
     /**
@@ -75,6 +62,7 @@ public class ClientCredentialsService {
     private final LoginAttemptLimiter limiter;
 
     private final TokenIssuanceMetrics metrics;
+    private final RoleScopeService scopes;
 
     /** 签发结果。字段名对应 RFC 6749 第 5.1 节的令牌响应。 */
     public record IssuedToken(String accessToken, String tokenType, long expiresInSeconds, String scope) {
@@ -102,11 +90,16 @@ public class ClientCredentialsService {
      *
      * @param clientId      主体的 clientId
      * @param clientSecret  主体的 clientSecret 明文
-     * @param scope         请求的授权范围；空或 {@value #SCOPE_ALL} 之外的取值会被拒绝
+     * @param scope         请求的角色范围，受管客户端必须显式选择角色
      * @param clientAddress 来源地址，用于失败限速
      * @throws ApiException 400 参数不合法 / 401 凭据不符 / 429 失败次数超限
      */
     public IssuedToken issue(String clientId, String clientSecret, String scope, String clientAddress) {
+        return issue(clientId, clientSecret, scope, clientAddress, null);
+    }
+
+    public IssuedToken issue(String clientId, String clientSecret, String scope, String clientAddress,
+                             String delegationId) {
         if (!enabled()) {
             // 400 而不是 401：这是「服务端没提供这个功能」，不是「你给的凭据不对」。
             // 混在一起会让部署者一直怀疑密码，而真正的原因是配置没开
@@ -119,15 +112,6 @@ public class ClientCredentialsService {
         if (clientId == null || clientId.isBlank() || clientSecret == null || clientSecret.isEmpty()) {
             throw fail(400, OAUTH_INVALID_REQUEST,
                     "client_id and client_secret are both required");
-        }
-        String requestedScope = normalizeScope(scope);
-        if (requestedScope == null) {
-            // invalid_scope 而不是 invalid_request：RFC 6749 第 5.2 节把 scope 取值问题
-            // 单独分开（invalid_request 的定义明确排除了它）。两者的 HTTP 状态都是 400，
-            // 因此只有错误码能把这个区别带给调用方
-            throw fail(400, "invalid_scope",
-                    "unsupported scope \"" + scope + "\": this server grants the"
-                    + " principal's full set of roles and therefore only accepts " + SCOPE_ALL);
         }
         if (!limiter.allow(rateLimit(), clientAddress, clientId)) {
             log.warn("refusing client credentials login for {} from {}: too many recent failures",
@@ -162,7 +146,14 @@ public class ClientCredentialsService {
                     principal.getName());
         }
 
-        AccessTokenService.Issued issued = accessTokens.issue(principal.getName(), requestedScope);
+        io.github.melin.lakehouse.rest.support.RoleScope bound;
+        try {
+            bound = scopes.issue(principal, scope, delegationId);
+        } catch (ApiException invalid) {
+            throw fail(invalid.getStatus(), invalid.getErrorCode(), invalid.getMessage());
+        }
+        String requestedScope = bound == null ? SCOPE_ALL : bound.value();
+        AccessTokenService.Issued issued = accessTokens.issue(principal.getName(), requestedScope, null, bound);
         metrics.record(TokenIssuanceMetrics.GRANT_CLIENT_CREDENTIALS, TokenIssuanceMetrics.RESULT_SUCCESS);
         log.info("issued an access token for principal {} (clientId={}, expires in {}s)",
                 principal.getName(), clientId, issued.expiresInSeconds());
@@ -180,31 +171,5 @@ public class ClientCredentialsService {
     private ApiException fail(int status, String errorCode, String message) {
         metrics.record(TokenIssuanceMetrics.GRANT_CLIENT_CREDENTIALS, errorCode);
         return ApiException.protocolError(status, errorCode, message);
-    }
-
-    /**
-     * 归一化 scope。
-     *
-     * <p>包内可见是**有意的**：{@link TokenExchangeService} 必须与这里用同一份规则
-     * （RFC 8693 的交换不能把原票的 scope 放宽，而本工程只认一个取值）。两份各写一遍
-     * 的代价是「改了一处忘了另一处」，表现是某个 grant 永远报 {@code invalid_scope}，
-     * 而错误信息看起来像是调用方配置错了。
-     *
-     * @return 可接受的 scope（空请求归一成 {@value #SCOPE_ALL}）；不可接受时返回 {@code null}
-     */
-    static String normalizeScope(String scope) {
-        if (scope == null || scope.isBlank()) {
-            return SCOPE_ALL;
-        }
-        // scope 允许是空格分隔的列表（RFC 6749 第 3.3 节）。逐个比对，
-        // 允许调用方附带别的空白项之外的标准 scope 会让人以为它们生效了，
-        // 因此只要出现不认识的项就拒绝
-        String[] items = scope.trim().split("\\s+");
-        for (String item : items) {
-            if (!SCOPE_ALL.equals(item)) {
-                return null;
-            }
-        }
-        return SCOPE_ALL;
     }
 }

@@ -2,6 +2,7 @@ package io.github.melin.lakehouse.rest.service;
 
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.support.AuthenticatedToken;
+import io.github.melin.lakehouse.rest.support.RoleScope;
 import io.github.melin.lakehouse.rest.support.Jwt;
 import io.github.melin.lakehouse.rest.support.Paging;
 import java.security.SecureRandom;
@@ -171,11 +172,27 @@ public class AccessTokenService {
      *                            「票」设上限。**{@code max-session} 关闭时它被忽略**
      */
     public Issued issue(String principal, String scope, Long sessionStartSeconds) {
+        return issue(principal, scope, sessionStartSeconds, null);
+    }
+
+    Issued issue(String principal, String scope, Long sessionStartSeconds, RoleScope bound) {
         long now = nowSeconds();
         long ttl = ttlSeconds();
+        if (bound != null) {
+            ttl = Math.min(ttl, bound.deadline() - now);
+            if (ttl <= 0) {
+                throw io.github.melin.lakehouse.rest.support.ApiException.protocolError(
+                        400, "invalid_grant", "Authorization expired");
+            }
+        }
 
         Map<String, Object> claims = new LinkedHashMap<>();
-        claims.put("iss", issuer());
+        claims.put("iss", bound == null ? issuer() : issuer() + "/role-scoped");
+        if (bound != null) {
+            claims.put("aud", bound.instanceId());
+            claims.put("realm_id", bound.realmId());
+            claims.put("role_binding", io.github.melin.lakehouse.rest.support.Json.write(bound));
+        }
         claims.put("sub", principal);
         claims.put("iat", now);
         claims.put("exp", now + ttl);
@@ -212,7 +229,8 @@ public class AccessTokenService {
         if (!verifySignature(decoded)) {
             return Verdict.INVALID;
         }
-        if (!issuer().equals(decoded.claim("iss"))) {
+        String expected = decoded.claim("role_binding") == null ? issuer() : issuer() + "/role-scoped";
+        if (!expected.equals(decoded.claim("iss"))) {
             return Verdict.INVALID;
         }
         long now = nowSeconds();
@@ -264,7 +282,16 @@ public class AccessTokenService {
             return Optional.empty();
         }
         Long expiresAt = decoded.numericClaim("exp");
-        return Optional.of(new AuthenticatedToken(decoded.claim("sub"), expiresAt * 1000L));
+        RoleScope scope = null;
+        String binding = decoded.claim("role_binding");
+        if (binding != null) {
+            scope = io.github.melin.lakehouse.rest.support.Json.read(binding, RoleScope.class);
+            if (!scope.value().equals(decoded.claim("scope")) || !scope.instanceId().equals(decoded.claim("aud"))
+                    || !Long.valueOf(scope.realmId()).equals(decoded.numericClaim("realm_id"))) {
+                return Optional.empty();
+            }
+        }
+        return Optional.of(new AuthenticatedToken(decoded.claim("sub"), expiresAt * 1000L, scope));
     }
 
     // ------------------------------------------------------------------ 内部
