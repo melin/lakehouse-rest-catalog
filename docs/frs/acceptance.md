@@ -1847,3 +1847,21 @@ FRS-0183 通过
 
 - 场景验收 FRS-0191 · FRS-0191-01 安装与升级 · 通过 · RealmMigrationLiveTests 在 MySQL 与 PostgreSQL 校验旧记录、默认值、错误域及重试，另验备份恢复。
 - 场景验收 FRS-0191 · FRS-0191-03 旧事务持锁 · 通过 · 两库观察到目录表锁等待，解除后完成 V22。
+
+## FRS-0188
+
+[角色范围授权](role-scope.md) · 独立单域 OAuth，联合矩阵 M03 至 M06 的引擎实测单独跟踪。
+
+- 场景验收 FRS-0188 · FRS-0188-01 申请角色子集 · 通过 · RoleScopeTests 校验去重、未知项、直授权限隔离及真实表行列策略解析。
+- 场景验收 FRS-0188 · FRS-0188-02 续期收窄 · 通过 · RoleScopeTests 校验省略继承、主动收窄、拒绝扩权和同名重建失效。
+
+FRS-0188 通过
+
+## FRS-0189
+
+[上限与委托](role-scope.md) · 服务主体，平台审批与任务恢复另验。
+
+- 场景验收 FRS-0189 · FRS-0189-01 客户端边界 · 通过 · RoleScopeTests 和 TokenExchangeTests 校验首发、越权、委托截止、旧票失效及未受管兼容。
+- 场景验收 FRS-0189 · FRS-0189-02 撤销重试 · 通过 · RoleScopeTests 和双副本 HTTP 验收核对重试、冲突、撤销后拒绝访问与续期及其他委托隔离。
+
+FRS-0189 通过

@@ -130,7 +130,7 @@ Polaris Console 的 `README.md` 定义了两种模式，本工程逐条对齐：
 | Polaris Console | 本工程 | 说明 |
 | --- | --- | --- |
 | `VITE_OAUTH_TOKEN_URL` 默认 `${API}/api/catalog/v1/oauth/tokens` | 同路径 | **路径一致**，因此按 OAuth 2.0 写的客户端与 Polaris 的 console 能直接指向本服务端 |
-| `VITE_SCOPE` 默认 `PRINCIPAL_ROLE:ALL` | 同取值 | 本工程只接受这一个（理由见 [§5.3](#53-scope-只接受-principal_roleall)） |
+| `VITE_SCOPE` 默认 `PRINCIPAL_ROLE:ALL` | 同取值 | 控制台使用全范围管理身份 |
 | Client Credentials 为默认模式 | 默认开启 | |
 | OIDC 模式：`VITE_OIDC_ISSUER_URL` / `..._CLIENT_ID` / `..._REDIRECT_URI` / `..._SCOPE` | `...console.oidc.*` 同名同义 | 回调地址示例同为 `/console/auth/callback` |
 | 用 `.well-known/openid-configuration` 自动发现端点 | 同 | 服务端发现后下发给控制台 |
@@ -295,7 +295,7 @@ curl -s -X POST http://localhost:8080/api/catalog/v1/oauth/tokens \
 | HTTP | `error` | 触发条件 |
 | --- | --- | --- |
 | 400 | `invalid_request` | 缺 `client_id` / `client_secret`；请求体不是合法 JSON；本方式未开启 |
-| 400 | `invalid_scope` | `scope` 不是 `PRINCIPAL_ROLE:ALL` |
+| 400 | `invalid_scope` | 角色范围非法、未启用或未获授权 |
 | 400 | `unsupported_grant_type` | `grant_type` 既不是 `client_credentials` 也不是 `token-exchange` |
 | 400 | `invalid_grant` | 只有令牌交换会有：`subject_token` 无效或已过期 |
 | 401 | `invalid_client` | 凭据不符（**不区分** clientId 不存在与密钥不对） |
@@ -309,14 +309,9 @@ curl -s -X POST http://localhost:8080/api/catalog/v1/oauth/tokens \
 > 发生在服务层之前的错误（`OAuthTokenController` 把整个方法体包在一个 try 里，
 > 就是为了这条性质不依赖「每个分支都记得自己转换」）。
 
-### 5.3 `scope` 只接受 `PRINCIPAL_ROLE:ALL`
+### 5.3 角色范围
 
-本工程的授权判定是把主体的**全部** principal role 并起来算权限
-（`AuthorizationService`），没有 Polaris 那种「以某个角色访问」的层次。
-
-因此接受 `PRINCIPAL_ROLE:read_only` 这样的 scope 会是**最糟的一种**：
-调用方以为权限被收窄了，实际拿到的是主体的全部权限，而这一点在测试里不会暴露
-（请求全都成功）。**拒绝是可见的**，静默忽略不是。
+默认未受管客户端可省略范围或请求 `PRINCIPAL_ROLE:ALL`。启用[角色范围授权](frs/role-scope.md)后可显式指定角色子集。受管客户端首次必须指定角色，受限令牌不能用于控制台管理。
 
 ### 5.4 令牌交换（RFC 8693）：长作业的续期
 
@@ -328,7 +323,7 @@ grant_type=urn:ietf:params:oauth:grant-type:token-exchange
 subject_token=<当前仍然有效的票>
 subject_token_type=urn:ietf:params:oauth:token-type:access_token
 # 可选：requested_token_type=urn:ietf:params:oauth:token-type:access_token
-# 可选：scope=PRINCIPAL_ROLE:ALL（省略即取它）
+# 省略 scope 继承原范围
 ```
 
 响应比客户端凭据那一种多一个字段：
@@ -359,7 +354,7 @@ curl -s -X POST http://localhost:8080/v1/oauth/tokens \
 | 1 | `subject_token` 走**同一条**认证链（静态令牌 / 自签 JWT / OIDC），不认 → 400 `invalid_grant` | 换票与用票必须认同一批凭据，否则会出现「能用却不能续」的票 |
 | 2 | 新票的 `sub` 取自**认证结果**，请求里根本没有「换成谁」这个参数 | 否则就是提权。交换的授权等价物是「重新登录一次」 |
 | 3 | 新票 TTL = `access-token.ttl`，**不放大** | 交换不是「延期」，是换一张同寿命的新票 |
-| 4 | `scope` 与客户端凭据流程**共用同一套归一化**，只认 `PRINCIPAL_ROLE:ALL` | 交换既不能加权限也不能减权限，接受一个不生效的 scope 会让人以为被收窄了 |
+| 4 | `scope` 省略时继承原范围 | 只允许保持或收窄，受管策略可禁止续期 |
 | 5 | `requested_token_type` / `subject_token_type` 只接受 `…:access_token`；`actor_token` 一律 400 `invalid_request` | 本工程没有「代他人操作」的模型，**静默忽略一个声明等于假装支持它** |
 | 6 | 审计日志记 `grant=token-exchange` 与父票的 `jti` | 没有撤销机制时，「这张票从哪来」是唯一的事后线索 |
 | 7 | 失败计入 `LoginAttemptLimiter`（与客户端凭据**共用阈值配置**，桶按来源 IP 分）；成功不计 | 这个端点匿名可调，不拦会被拿去刷验签 |
@@ -797,7 +792,7 @@ curl -s -X POST http://localhost:8080/api/management/v1/principals \
   而**已签发的票仍可用到期**——否则长作业会在没有预兆的情况下 401，那时它既没有新票
   也没有告警，只能重启。需要「作业跑满 N 小时必须重新取票」的合规场景用它，
   而不是调大 `ttl`。同理，`actor_token`（代他人操作）不支持，出现即 400。
-- **`scope` 只有 `PRINCIPAL_ROLE:ALL`。** 见 [§5.3](#53-scope-只接受-principal_roleall)。
+- **角色范围限制** 见 [§5.3](#53-角色范围)。
 - **`token-principals` 与 `password.principals` 都是静态配置。** 令牌 / 账号 → 主体名的
   映射写在配置文件里，改映射要重启。
 - **主体名超过 255 字符时，审计列里记的是摘要。** 认出令牌要靠配置或签名，认不出时

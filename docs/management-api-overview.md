@@ -111,4 +111,4 @@ V13 为存量主体设置 disabled=false。管理员使用 `PUT /principals/{pri
 
 `GET /api/management/v1/server-info` 是 Catalog 扩展。只接受已认证的服务管理员。缺少令牌且开启认证时返回 401，普通用户以及关闭认证后的调试身份返回 403。所有入口在认证前拒绝非 DEFAULT 或重复的 `Polaris-Realm` 请求头，返回 400。
 
-成功时返回 instanceId（数据库生成并持久化的 UUID）、realmId（实例内数字 1）、realmKey（DEFAULT）、realmRevision（1）、realmMode（SINGLE）和 version（发行包版本，开发环境可能为空）。roleScope、clientRoleLimit、delegationRevocation 均为 false。此接口仅用于独立实例发现，不声明完整 LC-DP/3 支持，不返回密钥或其他域。
+成功时返回 instanceId（数据库生成并持久化的 UUID）、realmId（实例内数字 1）、realmKey（DEFAULT）、realmRevision（1）、realmMode（SINGLE）和 version（发行包版本，开发环境可能为空）。roleScope、clientRoleLimit、delegationRevocation 默认关闭，同时启用认证、授权和角色范围开关后返回 true。管理员可[查询角色 ID、设置客户端上限和撤销委托](frs/role-scope.md)。此接口仅用于独立实例发现，不声明完整 LC-DP/3 支持，不返回密钥或其他域。
