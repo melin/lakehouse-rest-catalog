@@ -8,12 +8,17 @@
 
 ### Requirement: Realm 路由与默认域
 
-服务端 SHALL 在 MVC 认证前通过 RealmFilter 将不可变 RealmContext 绑定到当前请求，结束后释放。Paimon、Iceberg、Lance、OAuth、管理和控制台共用单域规则。
+服务端 SHALL 在 MVC 认证前通过 RealmFilter 将不可变 RealmContext 绑定到当前请求，结束后释放。Paimon、Iceberg、Lance、OAuth、管理和控制台共用入口规则。MEMBER 模式 SHALL 在认证前同时核对唯一网关凭据、HTTPS、登记主机、目标域与业务库绑定，禁止回退默认域。
 
 #### Scenario: FRS-0185-01 独立直连
 
 - **WHEN** 旧客户端省略 Polaris-Realm 或显式指定一次 DEFAULT
 - **THEN** 服务使用当前实例的默认域，原有取票、换票、读写和角色授权语义不变，无需平台网络或空间参数。
+
+#### Scenario: FRS-0185-02 共享入口校验
+
+- **WHEN** 访问共享入口时路由缺失、重复、冲突、未知或绕过网关
+- **THEN** 拒绝请求且不枚举域，合法入口仅返回本域能力和修订。
 
 #### Scenario: FRS-0185-03 非法路由与实例发现
 
@@ -22,12 +27,17 @@
 
 ### Requirement: 默认域存量迁移
 
-服务端 SHALL 在 MySQL 与 PostgreSQL 使用 Flyway V22 初始化唯一的活动 DEFAULT 域，持久化实例 UUID，保留 V21 元数据和授权。H2 内存调试模式使用单进程临时标识。
+服务端 SHALL 在 MySQL 与 PostgreSQL 使用 Flyway V22 初始化唯一的活动 DEFAULT 域，持久化实例 UUID，保留 V21 元数据和授权。H2 内存调试模式使用单进程临时标识。专属库 SHALL 在旧账号停用并排空旧连接后才能切换，CONTROL 和 MEMBER 必须匹配各自的持久化版本标记，切换前的托管票不可续期。
 
 #### Scenario: FRS-0191-01 安装与升级
 
 - **WHEN** 空库安装、V21 升级或按恢复流程处理迁移中断
 - **THEN** 42 张在用业务表均有非空域 ID，原目录 ID、版本、角色关联保留，旧写入自动归入域 1，显式写入其他域失败。重跑不更换已持久化的实例标识。
+
+#### Scenario: FRS-0191-02 降级边界
+
+- **WHEN** 旧副本仍在线或多域库尝试回退
+- **THEN** 混合版本禁止多域，切换前清退历史票与旧连接，多域数据仅由兼容版本恢复。
 
 #### Scenario: FRS-0191-03 旧事务持锁
 

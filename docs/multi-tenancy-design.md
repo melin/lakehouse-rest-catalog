@@ -45,7 +45,7 @@ flowchart LR
 
 参考 Apache Polaris [生产配置](https://polaris.apache.org/in-dev/unreleased/configuration/configuring-polaris-for-production/)、[默认解析器](https://github.com/apache/polaris/blob/28634d9a1505550ab6e267cd5ee91533c25e266b/runtime/service/src/main/java/org/apache/polaris/service/context/DefaultRealmContextResolver.java)与[上下文配置](https://github.com/apache/polaris/blob/28634d9a1505550ab6e267cd5ee91533c25e266b/runtime/service/src/main/java/org/apache/polaris/service/context/RealmContextConfiguration.java)。Polaris 的默认解析器按配置校验域名标识，可要求提供请求头，允许省略时取配置列表首项。以下固定默认域、独立域入口和令牌绑定是本项目的设计选择。
 
-1. **先确定目标域。** 同一域的 OAuth、OIDC 登录与回调、控制台、管理 API、三格式读写和存储取票使用同一入口。共享部署推荐为每个域分配 HTTPS 主机名，入口校验 TLS 和已登记的主机映射，清除外部转发头，由经过认证的网关注入唯一的内部域头（可配置为 `Polaris-Realm`）。后端禁止绕过网关。缺失、重复、未知、冲突的路由一律拒绝，不按首项或客户端参数猜测域。单域仅允许省略路由，不能用伪造头切换域。
+1. **先确定目标域。** 同一域的 OAuth、OIDC 登录与回调、控制台、管理 API、三格式读写和存储取票使用同一入口。共享部署推荐为每个域分配 HTTPS 主机名，入口按[专属库路由契约](frs/realm-gateway.md)校验 TLS 和已登记的主机映射，清除外部转发头，由经过认证的网关注入唯一的内部域头（可配置为 `Polaris-Realm`）。后端禁止绕过网关。缺失、重复、未知、冲突的路由一律拒绝，不按首项或客户端参数猜测域。单域仅允许省略路由，不能用伪造头切换域。
 2. **在域内认证。** 将入口映射为不可变的 `RealmContext(instanceId, realmId, realmRevision)`。域名仅用于路由，稳定 ID 不可复用。首次取票只在目标域查 clientId、主体和密钥。OIDC 按域校验 issuer、audience、state 和 subject 映射，控制台会话限定当前主机。认证失败不遍历其他域，不提供匿名域列表。
 3. **每次访问重新核对。** Catalog 签发的访问票绑定 `realm_id`、实例受众和域修订。按已解析域选取可信密钥，验签后核对域、状态和修订，再计算角色与对象权限。换票、刷新、委托、回调和存储凭据不得切换域。其他域签发的票即使同名同角色也无效。缺少域声明的历史票只在原单域升级窗口内兼容，开启多域前全部失效。
 4. **隔离管理权限。** 实例运维身份经独立管理入口创建域、指定初始域管理员、暂停、恢复和归档。域管理员仅管理本域资源。实例运维角色不自动获得域内数据读取权。域策略与签名、凭据加密密钥按域配置，禁止跨域取用。拒绝跨域授权、跨域血缘关联和存储根路径重叠。
@@ -156,7 +156,7 @@ DataPeak 宕机时，独立客户端继续按目录本地授权工作。受管�
 | P0-A 独立接入 | Catalog 建立默认 Realm、统一域上下文和存量迁移，保留原客户端行为，提供 Helm、实例发现和能力声明。DataPeak 登记专属或 BYOC 实例 | M01、M02、M20。无需 DataPeak 即可接入 Spark、Flink |
 | P0-B 受限身份 | Catalog 同批完成 Role Scoped Token、OAuth Client 上限、换票不扩权、强制策略、委托撤销和凭据隔离 | M03～M08。仅能解析 scope 时不得声明支持 |
 | P0-C 存储凭据保护与平台接入 | [FRS-0190](frs/realm-storage.md) 已在独立部署验收。 DataPeak 实现空间绑定、委托同步、目标发布及校准。目录补预检与预览契约。CyberEngine-Next 贯通执行身份和续期 | M09～M14。按端到端证据逐项开放，能力不足保持关闭 |
-| P0-D 多域隔离（含共享开放前必需的 P1 项） | Catalog 已覆盖专属库域管理、数据和本地认证。仍需共享入口、后台任务和存储联验。DataPeak 验证域登记和绑定 | M15～M21，M01～M14 中适用项在共享环境复测。未通过时仅开放单域专属部署 |
+| P0-D 多域隔离（含共享开放前必需的 P1 项） | Catalog 已覆盖专属库域管理、数据和本地认证。[可信网关、专属库版本门禁](frs/realm-gateway.md)已验，仍需后台任务和存储联验。DataPeak 验证域登记和绑定 | M15～M21，M01～M14 中适用项在共享环境复测。未通过时仅开放单域专属部署 |
 | P1 通用集成增强 | 评估资源级 Scope、独立存储位置与凭据授权、事件和运行诊断 | 以角色无法表达的真实场景决定范围，禁止放宽 P0 |
 
 P0-A 至 P0-C 可在单域交付，P0-D 单独控制共享实例开放。涉及既有数据结构或公开协议的变更，实施前另行提交规格、升级与回退方案。
