@@ -1,5 +1,7 @@
 # Web 管理控制台
 
+CONTROL 部署在 `/console/` 提供独立的 [Realm 运维入口](realm-provisioning.md#使用-control-控制台)，使用独立运维令牌。下文介绍 SINGLE 和 MEMBER 的业务控制台。
+
 控制台是 `lakehouse-rest-server` 自带的一个 Vue 单页应用，挂在 `/console/` 下，
 覆盖服务端两个 API 面：
 

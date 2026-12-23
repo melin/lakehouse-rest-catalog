@@ -58,3 +58,13 @@ python3 scripts/test-realm-deployment.py \
 - BETA 首次安装时镜像拉取超过 180 秒的测试等待窗口，上游未就绪时网关返回 502。沿用原参数、PVC 和密钥重试 Helm 成功。两域登录和服务发现返回 200，交叉使用令牌均返回 401，外部域头返回 403。ALPHA 创建的数据库只在本域可见，CONTROL 未生成业务目录。
 - 冲突主机名返回 409。暂停的 ALPHA 保持 PAUSED 修订 3，初始化工具拒绝自动恢复。显式由运维恢复后，注册工具返回最新 ACTIVE 修订 4，双域回归通过。
 - 已核对临时命名空间及两个 PV 回收，既有 DEFAULT 服务仍有 1 个就绪副本。
+
+## CONTROL 控制台验收
+
+FRS-0184 沿用注册库的运维契约。使用 JDK 17 与本地临时资源，未调整现网部署。
+
+- `bash scripts/test-coordination.sh directory` 在 MySQL 8.0 和 PostgreSQL 16 验证目录为空、两域按 ID 翻页、状态与标识或域名组合查询、百分号字面匹配、非法参数以及业务令牌拒绝。保留原有注册幂等、权限隔离、暂停、恢复、归档及审计断言。
+- 在 `lakehouse-rest-console` 运行 `npm test`，168 项通过。新增输入约束、可用操作和超时重试幂等键测试。运行 `npm run build` 后打包，JAR 同时包含业务页面和独立运维入口。
+- 使用本地 PostgreSQL 16、Chrome 和打包的 CONTROL 执行 `python3 scripts/test-realm-deployment.py "$JAR" --console`。需提供 Node、Playwright Core（可用 PLAYWRIGHT_MODULE 指向其 index.mjs）及 Chrome（CHROME_BIN）。错误令牌被拒绝，WEB_TEST 登记后展示 OWNER，激活后另一个客户端先暂停，过期操作提示刷新。随后恢复、暂停、输入标识归档成功，归档行只读，状态与域名筛选正确。浏览器本地存储及 Cookie 为空，退出重登和刷新均验证。修复归档后退出仍引用已清空行的问题。
+- WEB_TEST 使用临时 UUID 仅验目录操作。独立 TEAM_A 使用真实业务库复验 MEMBER 直连拒绝、TLS 网关登录、审计、暂停恢复、重启与 CONTROL 业务数据隔离。没有由页面创建基础设施。
+- 服务端认证、控制台与架构定向回归 39 项通过，另有双库目录 2 项通过。SINGLE 和 MEMBER 均拒绝独立运维页面。控制台静态检查 266 项通过。
