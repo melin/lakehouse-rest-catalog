@@ -171,7 +171,7 @@
 | FRS-0181 | data-quality | [质量规则字段身份校验](openspec/specs/data-quality/spec.md#requirement-质量规则字段身份校验) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0181) |
 | FRS-0182 | lineage | [血缘资产身份隔离](openspec/specs/lineage/spec.md#requirement-血缘资产身份隔离) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0182) |
 | FRS-0183 | sensitive-data | [Spark 远程敏感数据扫描](openspec/specs/sensitive-data/spec.md#requirement-spark-远程敏感数据扫描) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0183) |
-| FRS-0184 | realm | [Realm 生命周期](openspec/specs/realm/spec.md#requirement-realm-生命周期) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0184) |
+| FRS-0184 | realm | [Realm 生命周期](openspec/specs/realm/spec.md#requirement-realm-生命周期) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0184) |
 | FRS-0185 | realm | [Realm 路由与默认域](openspec/specs/realm/spec.md#requirement-realm-路由与默认域) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0185) |
 | FRS-0186 | realm | [Realm 数据隔离](openspec/specs/realm/spec.md#requirement-realm-数据隔离) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0186) |
 | FRS-0187 | realm | [Realm 身份认证](openspec/specs/realm/spec.md#requirement-realm-身份认证) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0187) |
@@ -184,7 +184,7 @@
 
 ## Realm 需求计划
 
-FRS-0184 包含 [CONTROL 控制台的列表、创建、激活、暂停、恢复及归档](docs/frs/realm-deployment.md#control-控制台验收)。
+FRS-0184 包含[数据库连接测试、MEMBER 初始化及 Store UUID 回填](docs/frs/realm-deployment.md#控制台准备-member-业务库)，以及 [CONTROL 控制台的列表、创建、激活、暂停、恢复及归档](docs/frs/realm-deployment.md#control-控制台验收)。
 
 FRS-0184 至 FRS-0193 已覆盖独立单域及每域独立业务库的服务端场景。参见[主规范](openspec/specs/realm/spec.md)、[入口与版本切换](docs/frs/realm-gateway.md)、[后台任务与配额](docs/frs/realm-work.md)、[完整回归与隔离部署](docs/frs/realm-deployment.md)、[初始化与 Helm 操作指南](docs/realm-provisioning.md)。托管域不接受外部 OIDC。共享业务库、DataPeak 与外部执行平台的[联合验收](docs/multi-tenancy-design.md)另行跟踪。
 

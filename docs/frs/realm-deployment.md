@@ -77,3 +77,11 @@ FRS-0184 沿用注册库的运维契约。使用 JDK 17 与本地临时资源，
 - 交叉使用业务令牌均返回 401。伪造域头和业务令牌读取运维目录均返回 403。ALPHA 创建的 only_alpha 数据库在 BETA 不可见。暂停 ALPHA 后业务请求返回 403，BETA 原令牌仍可用。恢复后 ALPHA 旧票返回 401，新登录修订为 4，原数据库仍可见。
 - 再次暂停并归档 ALPHA，输入错误标识无法确认。归档后页面只读，状态筛选、退出及刷新通过。ALPHA 请求返回 403，BETA 原令牌继续返回 200。注册库核对 ALPHA ARCHIVED v6、BETA ACTIVE v2，操作记录分别为 6 和 2，CONTROL 业务目录为 0。
 - 清理前 6 个 Pod 全部就绪且无重启，未创建 PVC。按 UID 核对后删除测试命名空间，再次查询为空。原 lakehouse-rest-server 仍为 1/1。
+
+## 控制台准备 MEMBER 业务库
+
+对应 FRS-0184-03。使用 JDK 17 和本地隔离容器，未操作现网数据库。在线入口和 CLI 复用同一初始化器，部署前参阅[连接数据库](../realm-provisioning.md#连接数据库)。
+
+- `bash scripts/test-coordination.sh directory` 在 MySQL 8.0 和 PostgreSQL 16 分别通过真实 CONTROL HTTP 接口执行。测试连接后目标仍为空库。未授权请求、未批准目标、带参数库名、错误密码、缺少确认、无效旧账号、并发连接、CONTROL 库和已有业务表都被拒绝。原表数据保留，排空后初始化成功。重复初始化和再次测试返回相同 UUID，与 MEMBER_V2 及 guard 标记一致。移除临时库配额标记后拒绝复用。
+- `python3 scripts/test-realm-deployment.py "$JAR" --console` 在 Chrome 连接临时 PostgreSQL。修改库名后旧确认失效，重新测试、确认初始化、自动回填、清空密码、重新连接后创建并执行生命周期操作。比对注册库 store_id 和业务库 instance_id，检查服务日志不含输入的两个数据库密码。另复验真实 MEMBER 的 TLS 网关、暂停恢复及重启。
+- `bash scripts/test-realm-init.sh "$JAR"` 分别验证两种数据库的 CLI 初始化、重放及模式冲突。远端数据库证书验证参数由 MemberDatabaseTests 核对。本轮数据库均为回环地址，未做外部证书链或线上升级验收。
