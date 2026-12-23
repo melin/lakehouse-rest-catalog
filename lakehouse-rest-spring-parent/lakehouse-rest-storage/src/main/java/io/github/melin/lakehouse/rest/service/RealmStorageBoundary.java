@@ -12,7 +12,18 @@ import java.util.Locale;
 import java.util.Map;
 
 /** 单域部署共享同一份根目录分配清单，归属只取服务端实例与域，不接受客户端指定。 */
-final class RealmStorageBoundary {
+public final class RealmStorageBoundary {
+    /** 清理和扫描不能只信任目录中的逻辑表名，必须核对当前物理根。 */
+    public static void requireOwned(Map<String, List<String>> allocations, RealmContext realm, String raw) {
+        String path = canonical(raw);
+        String owner = realm.instanceId() + "-" + realm.realmId();
+        var boundary = new RealmStorageBoundary(allocations);
+        if (boundary.roots.stream().noneMatch(r -> owner.equals(r.owner())
+                && !path.equals(r.path()) && under(path, r.path()))) {
+            throw denied();
+        }
+    }
+
     private record Root(String owner, String path) {}
     private final List<Root> roots = new ArrayList<>();
 

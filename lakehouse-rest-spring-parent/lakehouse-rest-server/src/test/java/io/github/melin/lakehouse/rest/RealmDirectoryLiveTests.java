@@ -82,7 +82,7 @@ class RealmDirectoryLiveTests {
             sql = new JdbcTemplate(source);
             storeId = sql.queryForObject("select instance_id from lakehouse_realm", String.class);
             if (!key.equals("OPS")) {
-                new ResourceDatabasePopulator(new ClassPathResource("realm-member.sql")).execute(source);
+                new ResourceDatabasePopulator(new ClassPathResource("realm-member.sql"), new ClassPathResource("realm-work.sql")).execute(source);
             }
             fenceLegacyAccess();
         }

@@ -115,6 +115,10 @@ public final class RequestContext {
 
     public static void clear() {
         REALM.remove();
+        clearIdentity();
+    }
+
+    public static void clearIdentity() {
         PRINCIPAL.remove();
         REQUEST_ID.remove();
     }

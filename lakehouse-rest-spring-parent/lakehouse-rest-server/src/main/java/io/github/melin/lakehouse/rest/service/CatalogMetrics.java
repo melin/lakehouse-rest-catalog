@@ -22,6 +22,11 @@ public class CatalogMetrics {
         }
     }
 
+    public void realm(java.util.UUID instance, long realm, String operation, String result) {
+        registry.counter("lakehouse.realm.operations", "instance", instance.toString(),
+                "realm", Long.toString(realm), "operation", operation, "result", result).increment();
+    }
+
     public String scrape() {
         return registry.scrape();
     }
