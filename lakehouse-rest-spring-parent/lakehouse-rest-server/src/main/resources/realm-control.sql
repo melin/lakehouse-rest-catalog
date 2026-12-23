@@ -16,3 +16,8 @@ create table if not exists lakehouse_realm_operation (
     result_json text not null,
     foreign key (realm_id) references lakehouse_realm_directory(realm_id)
 );
+create table if not exists lakehouse_realm_route (
+    realm_id bigint primary key,
+    gateway_host varchar(253) not null unique,
+    foreign key (realm_id) references lakehouse_realm_directory(realm_id)
+);

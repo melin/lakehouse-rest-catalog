@@ -17,7 +17,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public final class RealmDirectory implements AutoCloseable {
     public enum State { PROVISIONING, ACTIVE, PAUSED, ARCHIVED }
 
-    public record Entry(UUID instanceId, long realmId, String realmKey, UUID storeId, State state, long revision) {
+    public record Entry(UUID instanceId, long realmId, String realmKey, UUID storeId, State state, long revision, String gatewayHost) {
         RealmContext context() {
             return new RealmContext(instanceId, realmId, revision, realmKey);
         }
@@ -38,6 +38,7 @@ public final class RealmDirectory implements AutoCloseable {
             if (!store.instanceId().toString().equals(marker)) {
                 throw new IllegalStateException("Realm store identity mismatch");
             }
+            requireHost(settings.getGatewayHost());
             requireSecret(settings.getGatewaySecret());
             if (!properties.getAuth().isEnabled() || !properties.getAuthorization().isEnabled()
                     || properties.getAuth().getConsole().getOidc().isEnabled()
@@ -77,11 +78,20 @@ public final class RealmDirectory implements AutoCloseable {
         }
     }
 
+    // 登记时只接受规范化 DNS 主机名。请求端不拆分列表，也不尝试推导域名。
+    private static void requireHost(String host) {
+        if (host == null || host.length() > 253 || !host.matches(
+                "(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?")) {
+            throw ApiException.badRequest("Invalid gateway host");
+        }
+    }
+
     private Entry find(String key) {
-        return jdbc.query("select * from lakehouse_realm_directory where realm_key = ?", (rs, row) ->
+        return jdbc.query("select d.*, r.gateway_host from lakehouse_realm_directory d "
+                + "join lakehouse_realm_route r on r.realm_id=d.realm_id where d.realm_key = ?", (rs, row) ->
                 new Entry(UUID.fromString(rs.getString("instance_id")), rs.getLong("realm_id"),
                         rs.getString("realm_key"), UUID.fromString(rs.getString("store_id")),
-                        State.valueOf(rs.getString("state_value")), rs.getLong("realm_revision")), key)
+                        State.valueOf(rs.getString("state_value")), rs.getLong("realm_revision"), rs.getString("gateway_host")), key)
                 .stream().findFirst().orElse(null);
     }
 
@@ -90,7 +100,8 @@ public final class RealmDirectory implements AutoCloseable {
             return store;
         }
         Entry entry = find(settings.getKey());
-        if (entry == null || !entry.storeId().equals(store.instanceId())
+        if (entry == null || !settings.getGatewayHost().equals(entry.gatewayHost())
+                || !entry.storeId().equals(store.instanceId())
                 || !entry.realmKey().equals(settings.getKey()) || requireActive && entry.state() != State.ACTIVE) {
             throw ApiException.forbidden("Realm unavailable");
         }
@@ -106,13 +117,18 @@ public final class RealmDirectory implements AutoCloseable {
         return entry;
     }
 
-    public Entry apply(String key, String request, UUID storeId, State target, long expected) {
+    public Entry apply(String key, String request, UUID storeId, String host, State target, long expected) {
         requireKey(key);
         if (settings.getMode() != RealmSettings.Mode.CONTROL || request == null || request.isBlank()
                 || request.length() > 200 || target == null) {
             throw ApiException.badRequest("Invalid realm operation");
         }
-        String digest = Digests.sha256Hex(Json.write(List.of(key, String.valueOf(storeId), target, expected)));
+        if (target == State.PROVISIONING) {
+            requireHost(host);
+        }
+        String digest = Digests.sha256Hex(Json.write(target == State.PROVISIONING
+                ? List.of(key, String.valueOf(storeId), target, expected, host)
+                : List.of(key, String.valueOf(storeId), target, expected)));
         String requestHash = Digests.sha256Hex(request);
         return transactions.execute(status -> {
             // 注册库唯一的 DEFAULT 行串行化低频运维写入，先取锁再查回执，兼容 MySQL RR。
@@ -131,13 +147,16 @@ public final class RealmDirectory implements AutoCloseable {
                     throw ApiException.badRequest("Dedicated store required");
                 }
                 if (jdbc.queryForObject("select count(*) from lakehouse_realm_directory where realm_key=? or store_id=?",
-                        Long.class, key, storeId.toString()) != 0) {
+                        Long.class, key, storeId.toString()) != 0
+                        || jdbc.queryForObject("select count(*) from lakehouse_realm_route where gateway_host=?",
+                                Long.class, host) != 0) {
                     throw ApiException.conflict("Realm or store already registered");
                 }
                 long id = jdbc.queryForObject("select coalesce(max(realm_id),1)+1 from lakehouse_realm_directory", Long.class);
                 jdbc.update("insert into lakehouse_realm_directory "
                         + "(realm_id,instance_id,realm_key,store_id,state_value,realm_revision) values(?,?,?,?,?,1)",
                         id, store.instanceId().toString(), key, storeId.toString(), target.name());
+                jdbc.update("insert into lakehouse_realm_route (realm_id,gateway_host) values (?,?)", id, host);
             } else {
                 Entry old = get(key);
                 if (old.revision() != expected) {

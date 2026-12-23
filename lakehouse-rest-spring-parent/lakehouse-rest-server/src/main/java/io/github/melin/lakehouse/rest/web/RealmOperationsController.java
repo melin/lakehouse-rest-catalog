@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class RealmOperationsController {
     private final RealmDirectory directory;
 
-    public record Registration(UUID storeId) {}
+    public record Registration(UUID storeId, String gatewayHost) {}
     public record Transition(State state, long expectedRevision) {}
 
     @GetMapping("/{key}")
@@ -34,7 +34,7 @@ public class RealmOperationsController {
     @PutMapping("/{key}")
     public Entry register(@PathVariable String key, @RequestHeader("Idempotency-Key") String request,
                           @RequestBody Registration registration) {
-        return directory.apply(key, request, registration.storeId(), State.PROVISIONING, 0);
+        return directory.apply(key, request, registration.storeId(), registration.gatewayHost(), State.PROVISIONING, 0);
     }
 
     @PatchMapping("/{key}")
@@ -43,6 +43,6 @@ public class RealmOperationsController {
         if (transition.state() == State.PROVISIONING) {
             throw ApiException.badRequest("Registration requires PUT");
         }
-        return directory.apply(key, request, null, transition.state(), transition.expectedRevision());
+        return directory.apply(key, request, null, null, transition.state(), transition.expectedRevision());
     }
 }

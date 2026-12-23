@@ -46,6 +46,8 @@ class DefaultRealmTests {
     void rejectWrongRealmBeforeAuthenticationIncludingExemptPaths() throws Exception {
         for (String path : new String[]{INFO, "/v1/config", "/v1/a/namespaces", "/lance/v1/namespace",
                 "/api/catalog/v1/oauth/tokens", "/v1/oauth/tokens", "/api/console/v1/login"}) {
+            assertEquals(400, mvc.perform(get(path).header("X-Realm-Gateway", "misrouted"))
+                    .andReturn().getResponse().getStatus(), path);
             for (String value : new String[]{"", "other", "DEFAULT,other"}) {
                 assertEquals(400, mvc.perform(post(path).header("Polaris-Realm", value))
                         .andReturn().getResponse().getStatus(), path);

@@ -55,7 +55,10 @@ final class RealmFilter extends OncePerRequestFilter {
                 return;
             }
             if (settings.getMode() == RealmSettings.Mode.MEMBER) {
-                if (!exact(request, "Polaris-Realm", settings.getKey())
+                if (request.getHeader("Forwarded") != null
+                        || !exact(request, "X-Forwarded-Host", settings.getGatewayHost())
+                        || !exact(request, "X-Forwarded-Proto", "https")
+                        || !exact(request, "Polaris-Realm", settings.getKey())
                         || !exact(request, "X-Realm-Gateway", settings.getGatewaySecret())) {
                     response.setStatus(403);
                     return;
@@ -76,6 +79,11 @@ final class RealmFilter extends OncePerRequestFilter {
                     return;
                 }
                 chain.doFilter(request, response);
+                return;
+            }
+            // 网关错投到独立服务时也不允许降级至 DEFAULT。
+            if (request.getHeader("X-Realm-Gateway") != null) {
+                response.setStatus(400);
                 return;
             }
             var headers = request.getHeaders("Polaris-Realm");

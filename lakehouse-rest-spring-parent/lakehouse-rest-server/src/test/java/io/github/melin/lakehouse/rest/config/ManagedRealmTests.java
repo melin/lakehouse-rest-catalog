@@ -57,6 +57,7 @@ class ManagedRealmTests {
         var settings = new RealmSettings();
         settings.setMode(RealmSettings.Mode.MEMBER);
         settings.setKey("TEAM_A");
+        settings.setGatewayHost("a.example.org");
         settings.setGatewaySecret(UUID.randomUUID().toString());
         var active = new RealmContext(UUID.randomUUID(), 2, 2, settings.getKey());
         var directory = mock(RealmDirectory.class);
@@ -66,8 +67,16 @@ class ManagedRealmTests {
         beans.registerSingleton("directory", directory);
         var filter = new RealmFilter(beans.getBeanProvider(RealmContext.class),
                 beans.getBeanProvider(RealmDirectory.class), settings);
-        for (String route : new String[]{"", "TEAM_B", "duplicate", "direct", "ok", "offline"}) {
+        for (String route : new String[]{"", "TEAM_B", "duplicate", "direct", "missingHost", "conflict",
+                "insecure", "twoHosts", "forwarded", "badSecret", "ok", "offline"}) {
             var request = new MockHttpServletRequest("GET", "/v1/paimon/databases");
+            if (!route.equals("missingHost")) {
+                request.addHeader("X-Forwarded-Host", route.equals("conflict") ? "b.example.org" : "a.example.org");
+            }
+            if (route.equals("twoHosts")) request.addHeader("X-Forwarded-Host", "a.example.org");
+            if (route.equals("forwarded")) request.addHeader("Forwarded", "host=b.example.org");
+            if (route.equals("badSecret")) request.addHeader("X-Realm-Gateway", "invalid");
+            request.addHeader("X-Forwarded-Proto", route.equals("insecure") ? "http" : "https");
             if (!route.equals("direct")) request.addHeader("X-Realm-Gateway", settings.getGatewaySecret());
             if (!route.isEmpty()) request.addHeader("Polaris-Realm", route.equals("TEAM_B") ? route : "TEAM_A");
             if (route.equals("duplicate")) request.addHeader("Polaris-Realm", "TEAM_A");

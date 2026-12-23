@@ -12,6 +12,7 @@ public class RealmSettings {
 
     private Mode mode = Mode.SINGLE;
     private String key;
+    private String gatewayHost;
     private String gatewaySecret;
     private String operatorToken;
     private String registryUrl;
