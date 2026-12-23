@@ -1,6 +1,6 @@
 # Lakehouse Catalog Realm 多租户与外部平台授权设计
 
-> 设计草案。文件沿用原路径以保留引用。配套文档为 DataPeak 的 `docs/integration/lakehouse-catalog.md`。本轮仅更新设计，不修改运行行为或数据库。
+> P0-A 已提供独立单域、实例发现和 V22 迁移。详见[当前行为](../openspec/specs/realm/spec.md)与[验收记录](frs/realm.md)。以下 LC-DP/3 是目标契约，多域、受限令牌和平台联验尚未交付。DataPeak 配套文档为 `docs/integration/lakehouse-catalog.md`。
 
 **首要目标是让 Spark 和 Flink 能独立使用目录。** 同一服务允许外部平台通过受限客户端接入。Catalog 管理 Realm、应用、主体、角色、数据资源和委托，不托管企业组织模型。
 
@@ -54,7 +54,7 @@ flowchart LR
 
 ## 双方接入契约 LC-DP/3（草案）
 
-本稿替代 LC-DP/2 草案，版本号用于两份设计对齐，不是已上线 API 版本。基线为 Lakehouse Catalog `1617e9c` 和 DataPeak ADR-009。当前仅接受 `PRINCIPAL_ROLE:ALL`，首次取票省略 scope 按 ALL 处理。**以下 Realm、角色子集、客户端上限、委托撤销和新管理接口均为拟议能力，尚未联验。** 能力缺失时禁用需要该能力的受管入口，不得用全权令牌替代。
+本稿替代 LC-DP/2 草案，版本号用于两份设计对齐，不是已上线 API 版本。基线为 Lakehouse Catalog `1617e9c` 和 DataPeak ADR-009。当前仅接受 `PRINCIPAL_ROLE:ALL`，首次取票省略 scope 按 ALL 处理。**以下共享 Realm、角色子集、客户端上限、委托撤销和新管理接口均为拟议能力，尚未联验。** 能力缺失时禁用需要该能力的受管入口，不得用全权令牌替代。
 
 ### 职责与信任边界
 
@@ -183,7 +183,7 @@ P0-A 至 P0-C 可在单域交付，P0-D 单独控制共享实例开放。涉及�
 
 ## 联合验收矩阵
 
-下表是计划，尚未执行。准备企业 A、B 的两个独立实例，另备一个含 A、B 两域的共享实例，均创建同名目录。A 配置研发、受保护生产及分析空间，B 仅给同一用户只读角色。另备普通用户、生产 SA、独立客户端和受限客户端。MySQL、PostgreSQL 分别验证安装与升级。按 Paimon、Iceberg、Lance 及 Spark 3.5/4.1、Flink 1.20/2.3 已声明的组合验证，不支持的组合验证明确拒绝。
+下表为联合计划。P0-A 的独立验证结果见[验收记录](frs/realm.md)，未覆盖部分继续待验。准备企业 A、B 的两个独立实例，另备一个含 A、B 两域的共享实例，均创建同名目录。A 配置研发、受保护生产及分析空间，B 仅给同一用户只读角色。另备普通用户、生产 SA、独立客户端和受限客户端。MySQL、PostgreSQL 分别验证安装与升级。按 Paimon、Iceberg、Lance 及 Spark 3.5/4.1、Flink 1.20/2.3 已声明的组合验证，不支持的组合验证明确拒绝。
 
 | 编号 | 操作 | 预期与证据 |
 |---|---|---|

@@ -1,24 +1,9 @@
 # 数据模型
 
-服务端把 catalog 元数据与授权关系全部放进关系库，共 **37 张表、37 个 JPA 仓储接口**（一对一：一张表一个实体、一个仓储，`MysqlDdlGeneratorTests` 的 `EXPECTED_TABLES` 与 `FlywayBaselineTests` 一起守着这个数）。
-本文件说明表的划分，以及三个容易看错或踩坑的设计点：摘要列、审计列、JSON 文档列。
+V22 对应 **43 个 JPA 实体、42 个仓储接口**。另有 6 张保留历史数据的退役业务表。只读的 `lakehouse_realm` 不提供写仓储。实例 UUID 与默认域 ID 组成稳定标识，同库副本共用。42 张在用业务表的 `realm_id` 由数据库维护，固定为 1。现有主键、全局唯一约束和查询语义不变。单域约束尚不能用于多域共享。详见[升级与恢复](frs/realm.md)。
 
-- 实体与仓储按模块分两处（模块划分见 [`maven-module-design.md`](maven-module-design.md) §8，
-  目录层级见其 §9.1；下面两个路径里的 `lakehouse-rest-spring-parent/` 就是那层嵌套）：
-  - `lakehouse-rest-spring-parent/lakehouse-rest-core/.../domain/entity/` —— **24 个实体**
-    （catalog 侧 12 + 管理侧 5 + 事件审计 1 + 血缘 3 + 行过滤/列脱敏 2 + Lance 版本账 1），
-    另含 `AuditedEntity` 基类、`JsonConverters` 与两个取值枚举（`PrincipalSource` / `GrantSource`）；
-    同级 `domain/repo/` 有 **24 个仓储接口**
-  - `lakehouse-rest-spring-parent/lakehouse-rest-server/.../domain/entity/` —— **5 个实体**
-    （表存储优化 3：`TableOptimization` / `OptimizationJob` / `OptimizationJobItem`；
-    加 catalog 执行集群 1：`CatalogExecutionCluster`；加调度通道租约 1：`SchedulerLease`）；
-    同级 `domain/repo/` 有 5 个仓储接口
-  - 合计 29 个实体 + 29 个仓储接口。分家的依据是**谁读它**而不是谁写它：
-    优化三表只有 server 侧的调度与控制器会读，留在 server；执行集群表只被提交与探活链路读，
-    同样留在 server；其余实体被协议层（`protocol-paimon`）的面复用，所以下沉到 core，
-    否则协议层要反向依赖 server。血缘三表虽然只由 core 的
-    `LineageService` 读，但**删表要顺手清边**——那件事挂在 core 的
-    `LineageEdgeCleanupListener`（订阅目录事件）上，跟着事件框架留在 core 才不用把关系反过来
+- core 包含 31 个实体和 31 个仓储接口，覆盖协议共用资源和治理记录。
+- server 包含 12 个实体和 11 个仓储接口，包含执行集群、优化、扫描和默认域。
 - **表名统一用 `lakehouse_` 前缀，元数据库为 `lakehouse_catalog`**；客户端全走 REST API，
   不直连这个库。加 Iceberg REST 支持时**没有另建一套元数据表**，
   而是在 `lakehouse_catalog` 上加一列 `catalog_format`（PAIMON / ICEBERG，
