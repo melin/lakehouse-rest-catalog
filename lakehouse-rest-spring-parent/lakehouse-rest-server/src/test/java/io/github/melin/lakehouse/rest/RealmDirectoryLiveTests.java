@@ -325,6 +325,8 @@ class RealmDirectoryLiveTests {
             String list = OPS.substring(0, OPS.length() - 1);
             ops.call(403, "GET", list, null, null);
             ops.call(403, "GET", list, secret(), null);
+            ops.call(403, "GET", "/console/index.html", operator, null);
+            ops.call(403, "GET", "/console/realm/assets/missing.html", operator, null);
             ops.call(400, "GET", list + "?limit=101", operator, null);
             ops.call(400, "GET", list + "?after=-1", operator, null);
             assertEquals(0, ops.call(200, "GET", list, operator, null).get("items").size());
@@ -360,6 +362,7 @@ class RealmDirectoryLiveTests {
                 }
                 assertEquals(0, ops.call(200, "GET", list + "?query=%25", operator, null).get("items").size());
                 String alice = first.login();
+                first.call(404, "GET", "/console/realm/index.html", alice, null);
                 ops.call(403, "GET", list, alice, null);
                 String bob = other.login();
                 var info = first.call(200, "GET", INFO, alice, null);

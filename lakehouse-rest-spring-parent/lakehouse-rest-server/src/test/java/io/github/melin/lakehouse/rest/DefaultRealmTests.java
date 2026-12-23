@@ -26,6 +26,12 @@ class DefaultRealmTests {
     @Autowired MockMvc mvc;
 
     @Test
+    void singleRealmDoesNotServeOperatorConsole() throws Exception {
+        assertEquals(404, mvc.perform(get("/console/realm/index.html")).andReturn().getResponse().getStatus());
+        assertEquals(404, mvc.perform(get("/console/realm/assets/test.js")).andReturn().getResponse().getStatus());
+    }
+
+    @Test
     void singleRealmIsExplicitAndDoesNotImplyScopedTokens() throws Exception {
         assertEquals(401, mvc.perform(get(INFO)).andReturn().getResponse().getStatus());
         assertEquals(403, mvc.perform(get(INFO).header("Authorization", "Bearer realm-user"))

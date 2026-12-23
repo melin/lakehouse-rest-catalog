@@ -6,7 +6,7 @@
   "description": "LakeHouse Catalog 的 Web 管理控制台",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && vite build --config vite.realm.config.js",
     "preview": "vite preview",
     "check:login": "vite build --config tools/console-login-check/vite.config.mjs && node tools/console-login-check/dist/main.js",
     "test": "node --test \"tools/*-tests/*.test.mjs\"",

@@ -55,6 +55,20 @@ final class RealmFilter extends OncePerRequestFilter {
                     response.setStatus(403);
                     return;
                 }
+                if (read && (path.equals("/console") || path.equals("/console/"))) {
+                    response.sendRedirect("/console/realm/index.html");
+                    return;
+                }
+                // 仅公开独立运维入口和构建资源，不能让 SPA 路由回退绕过运维接口认证。
+                if (read && (path.equals("/console/realm/index.html")
+                        || path.matches("/console/realm/assets/[a-zA-Z0-9_-]+[.](js|css)"))) {
+                    response.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; "
+                            + "style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; "
+                            + "base-uri 'none'; form-action 'none'; object-src 'none'");
+                    response.setHeader("Referrer-Policy", "no-referrer");
+                    chain.doFilter(request, response);
+                    return;
+                }
                 if (!(read && path.equals("/api/operations/v1/realms")
                         || path.matches("/api/operations/v1/realms/[A-Z][A-Z0-9_]{0,62}"))
                         || !exact(request, "Authorization", "Bearer " + settings.getOperatorToken())) {
@@ -62,6 +76,10 @@ final class RealmFilter extends OncePerRequestFilter {
                     return;
                 }
                 chain.doFilter(request, response);
+                return;
+            }
+            if (path.startsWith("/console/realm/")) {
+                response.setStatus(404);
                 return;
             }
             if (settings.getMode() == RealmSettings.Mode.MEMBER) {

@@ -1,0 +1,193 @@
+<script setup>
+import { computed, ref } from 'vue'
+import { actions, session, states, validate } from './api.js'
+
+const secure = window.isSecureContext
+const token = ref('')
+const connected = ref(false)
+const busy = ref(false)
+const error = ref('')
+const notice = ref('')
+const query = ref('')
+const state = ref('')
+const page = ref({ items: [] })
+const history = ref([0])
+const dialog = ref()
+const current = ref(null)
+const target = ref('')
+const confirmation = ref('')
+const form = ref({})
+const action = computed(() => current.value ? actions[current.value.state][target.value] : '创建')
+let request
+let filters = {}
+
+function cancel() {
+  error.value = ''
+  dialog.value.close()
+}
+function logout() {
+  dialog.value.close()
+  request = null
+  connected.value = false
+  token.value = query.value = state.value = notice.value = error.value = confirmation.value = ''
+  page.value = { items: [] }
+  history.value = [0]
+  current.value = null
+  target.value = ''
+  form.value = {}
+  filters = {}
+}
+window.addEventListener('pagehide', logout)
+
+async function run(work) {
+  if (busy.value) return
+  busy.value = true
+  error.value = notice.value = ''
+  const active = request
+  try {
+    await work()
+  } catch ({ status }) {
+    if (status === 403 || status === 401 || !connected.value) logout()
+    if (status === 412) dialog.value.close()
+    error.value = ({
+      400: '参数无效，请核对输入。',
+      401: '请重新输入运维令牌。',
+      403: '访问被拒绝，请检查 CONTROL 运维令牌。',
+      409: '标识、业务库、域名或状态冲突，请核对目录。',
+      412: '版本已变化，请刷新列表后重新确认。',
+    })[status] || '请求未能确认，请检查连接并刷新列表，或重试原操作。'
+  } finally {
+    if (active !== request && connected.value) logout()
+    busy.value = false
+  }
+}
+function load(cursors = [0], search = { query: query.value, state: state.value }) {
+  return run(async () => {
+    const params = new URLSearchParams({ after: cursors.at(-1), query: search.query })
+    if (search.state) params.set('state', search.state)
+    page.value = await request('?' + params)
+    history.value = cursors
+    filters = search
+    connected.value = true
+  })
+}
+function login() {
+  if (!secure || busy.value || !token.value.trim()) return
+  request = session(token.value.trim())
+  token.value = ''
+  load()
+}
+function open(row = null, next = '') {
+  current.value = row
+  target.value = next
+  confirmation.value = error.value = notice.value = ''
+  form.value = { realmKey: '', gatewayHost: '', storeId: '' }
+  dialog.value.showModal()
+}
+async function save() {
+  if (busy.value) return
+  const row = current.value
+  const { realmKey, gatewayHost, storeId } = form.value
+  if (!row && (error.value = validate(form.value))) return
+  if (target.value === 'ARCHIVED' && confirmation.value !== row.realmKey) return
+  const key = row?.realmKey || realmKey
+  let saved = false
+  await run(async () => {
+    if (row) await request('/' + key, 'PATCH', { state: target.value, expectedRevision: row.revision })
+    else await request('/' + key, 'PUT', { storeId, gatewayHost })
+    saved = true
+    dialog.value.close()
+  })
+  if (saved && connected.value) {
+    query.value = key
+    state.value = ''
+    await load()
+    if (connected.value) notice.value = key + ' 已完成' + action.value + '。'
+  }
+}
+</script>
+
+<template>
+  <header><strong><i>P</i> LakeHouse Catalog</strong><span>CONTROL</span>
+    <button v-if="connected" :disabled="busy" @click="logout">退出</button>
+  </header>
+  <main v-if="!connected" class="login">
+    <h1>Realm 管理</h1>
+    <p>使用 CONTROL 运维令牌访问独立的 Realm 目录。</p>
+    <form v-if="secure" @submit.prevent="login">
+      <label>运维令牌<input v-model="token" type="password" required autocomplete="off" /></label>
+      <p role="alert" v-if="error">{{ error }}</p>
+      <button class="primary" :disabled="busy">进入控制台</button>
+      <small>令牌仅在当前页面有效，刷新后需要重新输入。</small>
+    </form>
+    <p v-else role="alert">请通过 HTTPS 或本机端口转发访问。</p>
+  </main>
+  <main v-else>
+    <div class="bar"><h1>Realm 管理</h1><button class="primary" :disabled="busy" @click="open()">创建 Realm</button></div>
+    <p v-if="notice" role="status">{{ notice }}</p>
+    <p v-if="error && !dialog?.open" role="alert">{{ error }}</p>
+    <section>
+      <form class="bar" @submit.prevent="load()">
+        <input type="search" placeholder="搜索标识或网关域名" aria-label="搜索" maxlength="253" v-model.trim="query" />
+        <select v-model="state" aria-label="状态" @change="load()" :disabled="busy">
+          <option value="">全部状态</option>
+          <option v-for="(label, code) in states" :key="code" :value="code">{{ label }}</option>
+        </select>
+        <button :disabled="busy">查询</button>
+        <button type="button" :disabled="busy" @click="query = state = ''; load()">重置</button>
+        <button type="button" :disabled="busy" @click="load(history, filters)">刷新</button>
+      </form>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Realm 标识</th><th>状态</th><th>网关域名 / Store UUID</th><th>版本</th><th>操作</th></tr></thead>
+          <tbody>
+            <tr v-for="item in page.items" :key="item.realmKey">
+              <td><b>{{ item.realmKey }}</b><small>OWNER</small><small>{{ item.instanceId }}-{{ item.realmId }}</small></td>
+              <td><span :class="item.state">{{ states[item.state] }}</span></td>
+              <td>{{ item.gatewayHost }}<small>{{ item.storeId }}</small></td>
+              <td>v{{ item.revision }}</td>
+              <td>
+                <button v-for="(name, code) in actions[item.state]" :key="code" :disabled="busy"
+                        :class="['link', code]" @click="open(item, code)">{{ name }}</button>
+                <small v-if="item.state === 'ARCHIVED'">只读</small>
+              </td>
+            </tr>
+            <tr v-if="!page.items.length"><td colspan="5" class="empty">{{ busy ? '加载中…' : '暂无匹配的 Realm' }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <footer class="bar">
+        第 {{ history.length }} 页 · 本页 {{ page.items.length }} 条
+        <button :disabled="busy || history.length === 1" @click="load(history.slice(0,-1), filters)">上一页</button>
+        <button :disabled="busy || !page.nextAfter" @click="load([...history, page.nextAfter], filters)">下一页</button>
+      </footer>
+    </section>
+  </main>
+  <dialog ref="dialog" aria-labelledby="title" @cancel.prevent="!busy && cancel()">
+    <form @submit.prevent="save">
+      <h2 id="title">{{ action }} Realm</h2>
+      <template v-if="!current">
+        <p>请先初始化独立业务库。创建仅登记目录和网关域名，激活后才可访问。</p>
+        <label>Realm 标识<input v-model.trim="form.realmKey" required maxlength="63" placeholder="TEAM_A" /></label>
+        <label>Store UUID<input v-model.trim="form.storeId" required placeholder="业务库初始化输出的 UUID" /></label>
+        <label>网关域名<input v-model.trim="form.gatewayHost" required maxlength="253" placeholder="team-a.catalog.example.com" /></label>
+      </template>
+      <template v-else>
+        <b>{{ current.realmKey }} · v{{ current.revision }}</b>
+        <p>{{ current.gatewayHost }}</p>
+        <template v-if="target === 'ARCHIVED'">
+          <p>归档后无法恢复，业务库和存储数据将保留。</p>
+          <label>输入 {{ current.realmKey }} 确认归档<input v-model="confirmation" required /></label>
+        </template>
+        <p v-else-if="target === 'PAUSED'">暂停将阻止新的业务访问，已签发的临时存储凭据可能仍然有效。</p>
+        <p v-else>请确认专属业务库与网关域名无误，操作后将允许业务访问。</p>
+      </template>
+      <p v-if="error && dialog?.open" role="alert">{{ error }}</p>
+      <div class="bar">
+        <button type="button" :disabled="busy" @click="cancel()">取消</button>
+        <button :class="target === 'ARCHIVED' ? 'danger' : 'primary'"
+                :disabled="busy || (target === 'ARCHIVED' && confirmation !== current.realmKey)">确认{{ action }}</button>
+      </div>
+    </form>
+  </dialog>
+</template>
