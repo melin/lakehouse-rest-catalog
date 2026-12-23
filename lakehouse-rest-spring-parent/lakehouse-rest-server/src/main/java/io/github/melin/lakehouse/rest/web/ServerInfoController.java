@@ -1,0 +1,31 @@
+package io.github.melin.lakehouse.rest.web;
+
+import io.github.melin.lakehouse.rest.config.RealmContext;
+import io.github.melin.lakehouse.rest.config.RequestContext;
+import io.github.melin.lakehouse.rest.service.AuthorizationService;
+import io.github.melin.lakehouse.rest.support.ApiException;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequiredArgsConstructor
+public class ServerInfoController {
+    private final AuthorizationService authorizationService;
+
+    public record ServerInfo(UUID instanceId, long realmId, String realmKey, long realmRevision,
+            String realmMode, String version, boolean roleScope, boolean clientRoleLimit,
+            boolean delegationRevocation) {}
+
+    @GetMapping("/api/management/v1/server-info")
+    public ServerInfo serverInfo() {
+        if (!RequestContext.authenticated() || !authorizationService.isServiceAdmin(RequestContext.principal())) {
+            throw ApiException.forbidden("Server discovery requires an authenticated service administrator");
+        }
+        RealmContext realm = RequestContext.realm();
+        return new ServerInfo(realm.instanceId(), realm.realmId(), RealmContext.DEFAULT_KEY,
+                realm.realmRevision(), "SINGLE", getClass().getPackage().getImplementationVersion(),
+                false, false, false);
+    }
+}

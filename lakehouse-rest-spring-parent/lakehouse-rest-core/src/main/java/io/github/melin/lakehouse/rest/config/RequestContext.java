@@ -28,6 +28,21 @@ public final class RequestContext {
      */
     private static final ThreadLocal<String> REQUEST_ID = new ThreadLocal<>();
 
+    // The servlet filter owns this scope, including anonymous discovery and token requests.
+    private static final ThreadLocal<RealmContext> REALM = new ThreadLocal<>();
+
+    public static RealmContext realm() {
+        RealmContext context = REALM.get();
+        if (context == null) {
+            throw new IllegalStateException("No realm bound to this request");
+        }
+        return context;
+    }
+
+    static void bindRealm(RealmContext realm) {
+        REALM.set(realm);
+    }
+
     private RequestContext() {
     }
 
@@ -75,6 +90,7 @@ public final class RequestContext {
     }
 
     public static void clear() {
+        REALM.remove();
         PRINCIPAL.remove();
         REQUEST_ID.remove();
     }

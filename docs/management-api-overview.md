@@ -5,7 +5,7 @@
 | 半边 | 基址 | 依据 | operation |
 | --- | --- | --- | --- |
 | **权限端点**（官方） | `/v1/{prefix}/permissions` | Paimon REST Management API 的 Permission model | 3 |
-| **扩展端点**（本服务端） | `/api/management/v1/**` | catalog / principal / principal role 的生命周期 + 组映射 + 存储优化 + 表统计聚合 | 41 |
+| **扩展端点**（本服务端） | `/api/management/v1/**` | catalog / principal / principal role 的生命周期 + 组映射 + 存储优化 + 表统计聚合 + 实例发现 | 42 |
 
 官方 Paimon 管理 API 只有 10 个 operation（labels / permissions / policies），其中
 labels 与 policies 本服务端未实现；权限那 3 个是**当前唯一的契约**，规格见
@@ -106,3 +106,9 @@ labels 与 policies 本服务端未实现；权限那 3 个是**当前唯一的�
 ### 主体停用和恢复
 
 V13 为存量主体设置 disabled=false。管理员使用 `PUT /principals/{principalName}` 提交 currentEntityVersion 与 disabled 即可停用或恢复其他主体，省略 properties 时保留原属性。停用期间阻止新登录和使用已有令牌。恢复后未过期的令牌可能再次可用。密钥轮换保留 clientId，旧密钥不能再换票。
+
+### 单域实例发现
+
+`GET /api/management/v1/server-info` 是 Catalog 扩展。只接受已认证的服务管理员。缺少令牌且开启认证时返回 401，普通用户以及关闭认证后的调试身份返回 403。所有入口在认证前拒绝非 DEFAULT 或重复的 `Polaris-Realm` 请求头，返回 400。
+
+成功时返回 instanceId（数据库生成并持久化的 UUID）、realmId（实例内数字 1）、realmKey（DEFAULT）、realmRevision（1）、realmMode（SINGLE）和 version（发行包版本，开发环境可能为空）。roleScope、clientRoleLimit、delegationRevocation 均为 false。此接口仅用于独立实例发现，不声明完整 LC-DP/3 支持，不返回密钥或其他域。
