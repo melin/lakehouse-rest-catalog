@@ -10,7 +10,7 @@
 
 [Git 原子提交规范](git-commit-convention.md) · 提交拆分、中文标题、暂存检查与可选 Hooks。
 
-[默认 Realm 规格](../openspec/specs/realm/spec.md) · [双库验收与恢复](frs/realm.md) · [多租户目标设计](multi-tenancy-design.md)
+[Realm 初始化与 Helm 部署](realm-provisioning.md) · [默认 Realm 规格](../openspec/specs/realm/spec.md) · [双库验收与恢复](frs/realm.md) · [多租户目标设计](multi-tenancy-design.md)
 
 ## 从哪里开始
 

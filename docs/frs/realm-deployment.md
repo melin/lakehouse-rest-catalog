@@ -47,3 +47,14 @@ python3 scripts/test-realm-deployment.py \
 - 切换后 A 读取表详情返回 200，字段类型仍为 BIGINT。B 读取同一标识返回 404，业务库表记录为 0。A 的 `qaonly.db/orders/schema/schema-0` 仍在，额外写入的探针文件 SHA-256 与切换前一致。CONTROL 目录、授权及敏感类型表仍为空。未写入数据行，不包含行级一致性、跨版本升级或数据库故障恢复验收。
 - 首选 PostgreSQL 镜像与 Java 镜像检查在 node4 长时间处于 Pending。改用 node1 上成功启动的 PostgreSQL 16 Alpine 和其他已验证的节点。未修改 node4 配置，未判定该节点的镜像拉取根因。
 - 验收后确认临时命名空间和 PV 均已回收，原 Catalog 的就绪副本数为 1。
+
+## 初始化工具与 Helm 验收
+
+对应 FRS-0184、0185、0186、0191。[操作指南](../realm-provisioning.md)列出初始化、部署和重试步骤。
+
+- 使用 JDK 17 和 V23 JAR，在临时 MySQL 8.0 和 PostgreSQL 16 上运行 `scripts/test-realm-init.sh`。CONTROL 和 MEMBER 均可完成切换。同模式重跑返回相同 UUID，错误模式被拒绝。两种数据库的测试容器均在运行后删除。
+- `scripts/test-realm-cli.py` 的 4 项测试验证幂等键复用、最新回执、暂停与归档保护、绑定冲突及输入校验。`scripts/test-realm-helm.sh` 覆盖原 SINGLE、CONTROL、独立 PVC 和对象存储配置的模板渲染，以及缺少证书、错误域名、保留 key 等错误输入。对象存储仅验证模板。
+- Kubernetes 隔离命名空间使用 git-9be869e 的 amd64 镜像和 PostgreSQL 16。脚本初始化三个库，Helm 3.14 安装一个 CONTROL 和两个 MEMBER，每域独立 TLS 网关、只读注册账号和 1 GiB Longhorn RWX 卷。两域重复注册均保持 PROVISIONING 修订 1，首次及重复激活均返回 ACTIVE 修订 2。
+- BETA 首次安装时镜像拉取超过 180 秒的测试等待窗口，上游未就绪时网关返回 502。沿用原参数、PVC 和密钥重试 Helm 成功。两域登录和服务发现返回 200，交叉使用令牌均返回 401，外部域头返回 403。ALPHA 创建的数据库只在本域可见，CONTROL 未生成业务目录。
+- 冲突主机名返回 409。暂停的 ALPHA 保持 PAUSED 修订 3，初始化工具拒绝自动恢复。显式由运维恢复后，注册工具返回最新 ACTIVE 修订 4，双域回归通过。
+- 已核对临时命名空间及两个 PV 回收，既有 DEFAULT 服务仍有 1 个就绪副本。
