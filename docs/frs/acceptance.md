@@ -591,6 +591,7 @@ FRS-0049 通过
 - 场景验收 FRS-0050 · 带提交条件更新表并加载元数据 · 通过 · 执行条件检查，拒绝不满足的更新，快照记录反映提交摘要。[IcebergRestCatalogApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/IcebergRestCatalogApiTests.java) `tableLifecycleWritesMetadataIntoTheWarehouse`、`commitAppliesUpdatesAndEnforcesRequirements`、`commitSummaryIsProjectedIntoSnapshotRows`
 - 场景验收 FRS-0050 · 按引用加载带有历史统计的元数据 · 通过 · IcebergRestCatalogApiTests.refsFiltersBothKindsOfHistoricalStatisticsWithoutChangingStoredDocument。[存储与提交安全](storage-commit-safety.md)
 - 场景验收 FRS-0050 · 确认提交结果与重试 · 通过 · SideEffectOutboxTests.lostCommitResponseReadsTheReceiptWithoutRepeatingTheAction 与 IcebergRestCatalogApiTests.guardedCommitAndDeferredPurge。[存储与提交安全](storage-commit-safety.md)
+- 场景验收 FRS-0050 · 断连后同键竞争的回执归属 · 通过 · SideEffectOutboxTests.lostRollbackCannotClaimAnotherRequestsReceipt 与真实 MySQL、PostgreSQL 连接中断回归。[双库并发与断连复验](storage-commit-safety.md#双库并发与断连复验)
 
 FRS-0050 通过
 
@@ -794,6 +795,7 @@ FRS-0070 通过
 - 场景验收 FRS-0071 · 拒绝重叠目录和越界改址 · 通过 · IcebergRestCatalogApiTests.overlappingAllocationsHaveOnlyOneWinner、viewLifecycle 与 PaimonRestCatalogApiTests.nonPaimonTableHonoursClientPathAsItsLocation。[存储与提交安全](storage-commit-safety.md)
 - 场景验收 FRS-0071 · 校验存储端点 · 通过 · StorageConfigDtosTests.endpointsMustBeOriginsAndMustNotEchoSecrets。[存储与提交安全](storage-commit-safety.md)
 - 场景验收 FRS-0071 · 双库与双 Spark 三格式回归 · 通过 · MySQL 8.0.46 与 PostgreSQL 16.16 上 Spark 3.5.9 和 4.1.2 共 12 组通过。[存储与提交安全](storage-commit-safety.md)
+- 场景验收 FRS-0071 · 跨目录分配的锁范围与冲突 · 通过 · IcebergRestCatalogApiTests.unrelatedLockDoesNotBlockAllocationAndSharedRootsStillConflict 与双库万表回归。[双库并发与断连复验](storage-commit-safety.md#双库并发与断连复验)
 
 FRS-0071 通过
 
