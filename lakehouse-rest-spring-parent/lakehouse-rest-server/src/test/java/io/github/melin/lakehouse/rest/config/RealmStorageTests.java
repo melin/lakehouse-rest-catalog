@@ -48,6 +48,16 @@ class RealmStorageTests {
     }
 
     @Test
+    void scopedIdentityCannotChangeSecretsThroughService() {
+        login(a, "limited", now + 1200, now + 1800);
+        var principals = org.mockito.Mockito.mock(io.github.melin.lakehouse.rest.domain.repo.PrincipalRepository.class);
+        var service = new io.github.melin.lakehouse.rest.service.PrincipalService(principals, null, null, null);
+        assertEquals(403, assertThrows(ApiException.class, () -> service.rotate("user")).getStatus());
+        assertEquals(403, assertThrows(ApiException.class, () -> service.reset("user", null)).getStatus());
+        org.mockito.Mockito.verifyNoInteractions(principals);
+    }
+
+    @Test
     void legacyEndpointRequiresBothRealmAndStsPermission() {
         var rules = properties.getStorage().getAuthentication();
         var realm = new RealmContext(UUID.randomUUID(), 3, 1, "BLUE");

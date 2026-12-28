@@ -244,6 +244,36 @@ class RoleScopeTests {
         expect(login(read).param("delegation_id", id), 400);
     }
 
+    @Test
+    void scopedTokenCannotRotateOrResetEvenWhenAdminCheckIsDisabled(
+            @Autowired io.github.melin.lakehouse.rest.config.RestServerProperties settings) throws Exception {
+        String token = expect(login(read), 200).get("access_token").asString();
+        var before = principals.findById(id).orElseThrow();
+        var authorization = settings.getAuthorization();
+        boolean enabled = authorization.isEnabled();
+        try {
+            for (boolean mode : List.of(true, false)) {
+                authorization.setEnabled(mode);
+                // 授权关闭后 Scoped Token 在认证阶段已失效。
+                int denied = mode ? 403 : 401;
+                for (String name : List.of(before.getName(), "root")) {
+                    String url = API + "/principals/" + name;
+                    expect(bearer(post(url + "/rotate"), token), denied);
+                    expect(bearer(post(url + "/reset").contentType(MediaType.APPLICATION_JSON).content("{}"), token), denied);
+                }
+            }
+        } finally {
+            authorization.setEnabled(enabled);
+        }
+        var after = principals.findById(id).orElseThrow();
+        assertEquals(before.getSecretHash(), after.getSecretHash());
+        assertEquals(before.getClientId(), after.getClientId());
+        assertEquals(before.getEntityVersion(), after.getEntityVersion());
+        expect(login(read), 200);
+        expect(bearer(post(API + "/principals/" + before.getName() + "/rotate"), ADMIN), 200);
+        assertNotEquals(before.getSecretHash(), principals.findById(id).orElseThrow().getSecretHash());
+    }
+
     /** 默认测试用本机 STS 应答，显式设置测试端点后改用隔离 MinIO 及真实 AWS CLI。 */
     @Test
     void storageRefreshRechecksDelegationBeforeReturningCachedTicket() throws Exception {

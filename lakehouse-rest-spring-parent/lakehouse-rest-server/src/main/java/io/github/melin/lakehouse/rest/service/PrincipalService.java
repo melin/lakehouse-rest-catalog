@@ -177,9 +177,16 @@ public class PrincipalService {
                 Map.of());
     }
 
+    private static void requireUnscopedCredentialChange() {
+        if (RequestContext.roleScope() != null) {
+            throw ApiException.forbidden("Role scoped tokens cannot change principal credentials");
+        }
+    }
+
     /** {@code POST /principals/{principalName}/rotate}：换密钥，保留 clientId。 */
     @Transactional
     public PrincipalWithCredentials rotate(String name) {
+        requireUnscopedCredentialChange();
         PrincipalEntity entity = require(name);
         String secret = Secrets.newSecret();
         String clientId = entity.getClientId() == null ? Secrets.newClientId() : entity.getClientId();
@@ -202,6 +209,7 @@ public class PrincipalService {
      */
     @Transactional
     public PrincipalWithCredentials reset(String name, ResetPrincipalRequest request) {
+        requireUnscopedCredentialChange();
         PrincipalEntity entity = require(name);
         String clientId = request == null || request.clientId() == null || request.clientId().isBlank()
                 ? Secrets.newClientId()
