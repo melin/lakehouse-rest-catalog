@@ -19,7 +19,7 @@ mvn -pl :lakehouse-rest-server -am package -DskipTests
 ~~~bash
 WORK=$(mktemp -d)
 mkdir -p "$WORK/data"
-java -jar lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.0.0.jar \
+java -jar lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.1.0-SNAPSHOT.jar \
   --spring.profiles.active=h2 --server.address=127.0.0.1 --server.port=8080 \
   --lakehouse.rest.default-warehouse="file://$WORK/data/" \
   --lakehouse.rest.auto-create-catalog=true
