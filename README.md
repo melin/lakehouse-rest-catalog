@@ -102,4 +102,4 @@ helm upgrade --install lc deploy/helm/lakehouse-catalog \
 
 ## License
 
-当前仓库尚未提供项目级 LICENSE 文件。
+本项目采用 [Apache License 2.0](LICENSE) 许可。
