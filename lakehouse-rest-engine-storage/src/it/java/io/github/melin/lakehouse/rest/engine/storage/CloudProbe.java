@@ -1,11 +1,15 @@
 package io.github.melin.lakehouse.rest.engine.storage;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.Serializable;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import org.apache.hadoop.fs.FSDataInputStream;
+import org.apache.hadoop.fs.FileSystem;
+import org.apache.hadoop.fs.FilterFileSystem;
 import org.apache.paimon.fs.Path;
 import org.apache.paimon.table.FileStoreTable;
 import org.junit.jupiter.api.Assertions;
@@ -89,17 +93,18 @@ public final class CloudProbe implements Serializable {
         }
     }
 
-    public static int run(String base, List<CloudProbe> probes) throws Exception {
+    private static CloudSession.Factory loopback(String base, List<RenewingKeys> providers) {
         var origin = URI.create(base);
         Assertions.assertEquals("127.0.0.1", origin.getHost());
-        var providers = new java.util.ArrayList<RenewingKeys>();
-        CloudSession.FACTORY.set((path, conf) -> {
-            providers.add(RenewingKeys.current());
+        return (path, conf) -> {
+            if (providers != null) providers.add(RenewingKeys.current());
             Assertions.assertNull(conf.get("fs.cosn.userinfo.secretKey"));
             Assertions.assertNull(conf.get("fs.obs.secret.key"));
             Assertions.assertTrue(conf.getBoolean("fs." + path.getScheme() + ".impl.disable.cache", false));
             if ("obs".equals(path.getScheme())) {
                 Assertions.assertTrue(conf.getBoolean("fs.obs.connection.ssl.enabled", false));
+                // 限制并行分片，便于模拟端在首片响应前让旧票过期。
+                if (providers == null) conf.setInt("fs.obs.fast.upload.active.blocks", 1);
                 conf.setInt("fs.obs.multipart.size", PART);
                 conf.setInt("fs.obs.readahead.range", 1048576);
                 conf.set("fs.obs.fast.upload.buffer", "array");
@@ -107,6 +112,7 @@ public final class CloudProbe implements Serializable {
                 conf.setBoolean("fs.obs.connection.ssl.enabled", false);
             } else {
                 Assertions.assertTrue(conf.getBoolean("fs.cosn.useHttps", false));
+                if (providers == null) conf.setInt("fs.cosn.io_thread_pool.maxSize", 1);
                 conf.setInt("fs.cosn.upload.part.size", PART);
                 conf.setInt("fs.cosn.read.ahead.queue.size", 1);
                 conf.setInt("fs.cosn.read.ahead.block.size", 1048576);
@@ -116,8 +122,51 @@ public final class CloudProbe implements Serializable {
                 conf.setInt("fs.cosn.maxRetries", 0);
                 conf.setInt("fs.cosn.client.maxRetries", 0);
             }
-            return org.apache.hadoop.fs.FileSystem.newInstance(path, conf);
-        });
+            FileSystem client = FileSystem.newInstance(path, conf);
+            if (providers != null) return client;
+            // 原生读取器可能为文件尾和行组分别开流。按每次打开划分 Range 请求，
+            // 不把第二条流重新取票当成第一条流跨期续传。
+            return new FilterFileSystem(client) {
+                @Override
+                public FSDataInputStream open(org.apache.hadoop.fs.Path file, int size) throws IOException {
+                    if (file.getName().endsWith(".parquet")) {
+                        try (var marker = URI.create(base + "/opened" + file.toUri().getRawPath())
+                                .toURL().openStream()) {
+                            marker.readAllBytes();
+                        }
+                    }
+                    return super.open(file, size);
+                }
+            };
+        };
+    }
+
+    public static AutoCloseable localSql(String base) {
+        CloudSession.sqlTestFactory = loopback(base, null);
+        return () -> CloudSession.sqlTestFactory = null;
+    }
+
+    public static String insert(String table, String source) {
+        return "INSERT INTO " + table + " SELECT id, REPEAT(MD5(CAST(id AS STRING)), 40) FROM " + source;
+    }
+
+    public static String scan(String table) {
+        return "SELECT COUNT(*), COUNT(DISTINCT id), MIN(id), MAX(id), "
+                + "SUM(CASE WHEN payload = REPEAT(MD5(CAST(id AS STRING)), 40) THEN 0 ELSE 1 END) FROM " + table;
+    }
+
+    public static void verifySql(String base, String name, java.util.function.IntFunction<Object> field)
+            throws Exception {
+        long[] expected = {10000, 10000, 0, 9999, 0};
+        for (int i = 0; i < expected.length; i++) {
+            Assertions.assertEquals(expected[i], ((Number) field.apply(i)).longValue(), name + " column " + i);
+        }
+        Assertions.assertEquals(1L, report(base, "verified/" + name));
+    }
+
+    public static int run(String base, List<CloudProbe> probes) throws Exception {
+        var providers = new java.util.ArrayList<RenewingKeys>();
+        CloudSession.FACTORY.set(loopback(base, providers));
         try (AutoCloseable cleanup = () -> closeAll(probes)) {
             return verify(base, probes, providers);
         } finally {

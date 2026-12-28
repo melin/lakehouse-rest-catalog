@@ -15,7 +15,8 @@ from urllib.parse import parse_qs, unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 ENGINES = ("spark-3.5", "spark-4.1", "flink-1.20", "flink-2.3")
 NAMES = ("paobs", "pacos", "icobs", "iccos")
-TTL = 18000
+# 首批凭据从 SQL 规划时开始计时，给冷启动和四组异步首片留出空间。
+TTL = 30000
 blocked = set()
 denied = set()
 renewing = threading.Event()
@@ -33,9 +34,9 @@ def location(name):
     return ("obs://warehouse/" if name.endswith("obs") else "cosn://warehouse-1250000000/") + name + "/db/orders"
 
 
-def issue(name):
+def issue(name, ttl=TTL):
     token = secrets.token_hex(20)
-    expires = now() + TTL
+    expires = now() + ttl
     # Iceberg 在规划阶段取票，Paimon 在算子内取票。首批使用同一截止时间，
     # 避免慢启动把其中一组的临期拒签检查拖到过期之后。
     if first and not renewing.is_set():
