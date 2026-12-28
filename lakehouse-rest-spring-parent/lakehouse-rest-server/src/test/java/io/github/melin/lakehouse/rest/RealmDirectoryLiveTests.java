@@ -5,8 +5,11 @@ import static org.junit.jupiter.api.Assertions.*;
 import io.github.melin.lakehouse.rest.support.Json;
 import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.config.RealmTasks;
-import io.github.melin.lakehouse.rest.domain.repo.SideEffectOutboxRepository;
 import io.github.melin.lakehouse.rest.service.SchedulerLease;
+import io.github.melin.lakehouse.rest.service.StorageCredentialCache;
+import io.github.melin.lakehouse.rest.service.StorageRuntimePolicy;
+import io.github.melin.lakehouse.rest.domain.repo.SideEffectOutboxRepository;
+import io.github.melin.lakehouse.rest.domain.repo.CatalogRepository;
 import io.github.melin.lakehouse.rest.service.OptimizationJobService;
 import io.github.melin.lakehouse.rest.support.OptimizationOptions.Action;
 import io.github.melin.lakehouse.rest.support.ApiException;
@@ -555,12 +558,29 @@ class RealmDirectoryLiveTests {
                     ops.transition(a, "PAUSED", 1, 412);
                     var scheduler = first.app.getBean(SchedulerLease.class);
                     Runnable queued;
+                    var policy = first.app.getBean(StorageRuntimePolicy.class);
+                    var replicaPolicy = replica.app.getBean(StorageRuntimePolicy.class);
+                    var catalog = first.app.getBean(CatalogRepository.class).findByPrefix("paimon").orElseThrow();
+                    var cache = first.app.getBean(StorageCredentialCache.class);
                     String oldScope;
+                    String oldKey;
                     try (var before = scheduler.acquire(SchedulerLease.CHANNEL_DISPATCH)) {
                         assertTrue(before.held());
                         queued = first.app.getBean(RealmTasks.class).capture(() -> fail("旧队列不能恢复执行"));
                         oldScope = RequestContext.realm().namespace();
+                        oldKey = StorageCredentialCache.key(catalog.getId(), null, "orders", false);
+                        long now = System.currentTimeMillis();
+                        var ticket = new io.github.melin.lakehouse.rest.support.VendedStorageCredential(
+                                Map.of("fixture", "old"), 900,
+                                io.github.melin.lakehouse.rest.dto.ManagementEnums.StorageType.S3,
+                                "fixture", "s3-token", now + 900_000);
+                        cache.put(oldKey, ticket, now);
+                        assertTrue(cache.get(oldKey).isPresent());
+                        policy.requireCurrent(catalog);
+                        replicaPolicy.requireCurrent(catalog);
                         ops.transition(a, "PAUSED", 2, 200);
+                        assertThrows(ApiException.class, () -> policy.requireCurrent(catalog));
+                        assertThrows(ApiException.class, () -> replicaPolicy.requireCurrent(catalog));
                         assertTrue(before.lost());
                     }
                     try (var paused = scheduler.acquire(SchedulerLease.CHANNEL_DISPATCH)) {
@@ -572,6 +592,11 @@ class RealmDirectoryLiveTests {
                     ops.transition(a, "ACTIVE", 3, 200);
                     try (var resumed = scheduler.acquire(SchedulerLease.CHANNEL_DISPATCH)) {
                         assertTrue(resumed.held());
+                        policy.requireCurrent(catalog);
+                        replicaPolicy.requireCurrent(catalog);
+                        var newKey = StorageCredentialCache.key(catalog.getId(), null, "orders", false);
+                        assertNotEquals(oldKey, newKey);
+                        assertTrue(cache.get(newKey).isEmpty());
                         verifyOutboxPage(first, oldScope, RequestContext.realm().namespace());
                     }
                     queued.run();

@@ -42,9 +42,21 @@ public class StorageRuntimePolicy {
     private final StorageCredentialManager credentialManager;
 
     private final CatalogRepository catalogs;
+    private final StorageRealmGuard realmGuard;
 
     public StorageRuntimePolicy(RestServerProperties properties, List<StorageCredentialManager> managers,
                                 CatalogRepository catalogs) {
+        this(properties, managers, catalogs, () -> {
+            if (io.github.melin.lakehouse.rest.config.RequestContext.managedRealm().isPresent()) {
+                throw ApiException.forbidden("Realm verification unavailable");
+            }
+        });
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public StorageRuntimePolicy(RestServerProperties properties, List<StorageCredentialManager> managers,
+                                CatalogRepository catalogs, StorageRealmGuard realmGuard) {
+        this.realmGuard = realmGuard;
         this.properties = properties;
         this.catalogs = catalogs;
         this.fileIo = FileIoType.require(properties.getFileIo().getType());
@@ -54,6 +66,7 @@ public class StorageRuntimePolicy {
 
     /** 查缓存前和签发后均校验，防止其他实例复用旧配置或返回跨越停用窗口的票。 */
     public void requireCurrent(CatalogEntity catalog) {
+        realmGuard.requireActiveRealm();
         var config = StorageConfigs.of(catalog);
         StorageAuthentication.checkEndpoints(config, properties);
         boolean platform = config != null && StorageAuthentication.workload(config);

@@ -13,7 +13,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /** 专属库内的任务归属不可变。不能由回调、重试或恢复逻辑补认无归属的存量任务。 */
 @Component
-public class RealmTasks {
+public class RealmTasks implements io.github.melin.lakehouse.rest.service.StorageRealmGuard {
+
+    @Override
+    public void requireActiveRealm() {
+        checked();
+    }
+
     public enum Kind { QUALITY, SCAN, OPTIMIZE, OUTBOX }
 
     private final RealmSettings settings;

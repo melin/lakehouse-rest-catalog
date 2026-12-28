@@ -276,10 +276,16 @@ class RoleScopeTests {
 
     /** 默认测试用本机 STS 应答，显式设置测试端点后改用隔离 MinIO 及真实 AWS CLI。 */
     @Test
-    void storageRefreshRechecksDelegationBeforeReturningCachedTicket() throws Exception {
+    void storageRefreshRechecksDelegationBeforeReturningCachedTicket(
+            @Autowired io.github.melin.lakehouse.rest.config.RestServerProperties settings) throws Exception {
         String endpoint = System.getenv("REALM_TEST_MINIO");
         var fake = com.sun.net.httpserver.HttpServer.create();
         var issued = new java.util.concurrent.atomic.AtomicInteger();
+        var policy = settings.getStorage().getAuthentication();
+        var endpoints = policy.getAllowedEndpoints();
+        var issuers = policy.getAllowedStsEndpoints();
+        boolean custom = policy.isAllowCustomEndpoint();
+        boolean http = policy.isAllowHttpEndpoint();
         try {
             String access = "fixture-access";
             String secret = "fixture-secret";
@@ -308,6 +314,10 @@ class RoleScopeTests {
                 access = System.getenv("REALM_TEST_ACCESS");
                 secret = System.getenv("REALM_TEST_SECRET");
             }
+            policy.setAllowedEndpoints(List.of(endpoint));
+            policy.setAllowedStsEndpoints(List.of(endpoint));
+            policy.setAllowHttpEndpoint(true);
+            policy.setAllowCustomEndpoint(true);
             String prefix = "realm-probe";
             var config = Map.of("storageType", "S3", "allowedLocations", List.of("s3://realm-probe/a/"),
                     "region", "us-east-1", "endpoint", endpoint, "stsEndpoint", endpoint, "pathStyleAccess", true,
@@ -365,6 +375,10 @@ class RoleScopeTests {
                 assertEquals(2, issued.get());
             }
         } finally {
+            policy.setAllowedEndpoints(endpoints);
+            policy.setAllowedStsEndpoints(issuers);
+            policy.setAllowHttpEndpoint(http);
+            policy.setAllowCustomEndpoint(custom);
             if (fake.getAddress() != null) {
                 fake.stop(0);
             }
