@@ -119,6 +119,7 @@ public class ConsoleStorageProbeService {
                     + " exact configuration the form would save");
         }
         StorageConfigInfo draft = request.storageConfigInfo();
+        StorageConfigs.requireEndpoints(draft);
         requireMergeableDraft(draft, request.catalog());
         if (draft.storageType() == StorageType.FILE) {
             // 本地仓库没有「认证」这回事，两档都不探（设计稿 §5.5 第 1 条）

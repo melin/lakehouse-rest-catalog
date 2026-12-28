@@ -456,4 +456,23 @@ class StorageConfigDtosTests {
         assertEquals(azure, restored, "落库再读回应逐字段相等");
         assertFalse(stored.contains("roleArn"), "Azure 配置不应混入 S3 字段: " + stored);
     }
+
+    @Test
+    void endpointsMustBeOriginsAndMustNotEchoSecrets() {
+        for (String key : List.of("endpoint", "stsEndpoint", "endpointInternal")) {
+            for (String value : List.of("file:///tmp/key", "ftp://example", "https://user:secret@host",
+                    "https://host:0", "https://host:65536", "https://host:", "https://host?#",
+                    "https://host/path", "http:///missing", "https://host?token=secret", "https://host#frag")) {
+                var config = Json.read("{\"storageType\":\"S3\",\"" + key + "\":\"" + value + "\"}", StorageConfigInfo.class);
+                var failure = assertThrows(io.github.melin.lakehouse.rest.support.ApiException.class,
+                        () -> StorageConfigs.validate(config));
+                assertEquals(400, failure.getStatus());
+                assertFalse(failure.getMessage().contains("secret"));
+            }
+        }
+        StorageConfigs.validate(Json.read("""
+                {"storageType":"S3","endpoint":"http://rustfs:9000","stsEndpoint":"http://minio:9000/",
+                 "endpointInternal":"https://s3.example.com"}
+                """, StorageConfigInfo.class));
+    }
 }

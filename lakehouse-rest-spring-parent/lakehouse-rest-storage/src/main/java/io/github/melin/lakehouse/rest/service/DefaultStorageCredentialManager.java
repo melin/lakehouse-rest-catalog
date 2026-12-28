@@ -288,6 +288,7 @@ public class DefaultStorageCredentialManager implements StorageCredentialManager
     @Override
     public VendedStorageCredential vend(StorageConfigInfo storage, String tableId, String tablePath,
                                         boolean allowWrite) {
+        StorageConfigs.requireEndpoints(storage);
         requireStorage(storage);
         CredentialContext context = CredentialContext.forTable(storage, tableId, tablePath,
                 RequestContext.principal(), allowWrite);
@@ -319,6 +320,7 @@ public class DefaultStorageCredentialManager implements StorageCredentialManager
     @Override
     public VendedStorageCredential vendForCatalog(StorageConfigInfo storage, String catalogId,
                                                  List<String> allowedLocations, boolean allowWrite) {
+        StorageConfigs.requireEndpoints(storage);
         requireStorage(storage);
         CredentialContext context = CredentialContext.forCatalog(storage, catalogId,
                 allowedLocations, RequestContext.principal(), allowWrite);

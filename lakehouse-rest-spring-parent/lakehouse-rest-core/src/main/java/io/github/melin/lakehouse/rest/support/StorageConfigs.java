@@ -47,6 +47,16 @@ import java.util.List;
  */
 public final class StorageConfigs {
 
+    public static void requireEndpoints(StorageConfigInfo info) {
+        if (info instanceof AwsStorageConfigInfo s3) {
+            requireEndpoint(s3.endpoint());
+            requireEndpoint(s3.endpointInternal());
+            requireEndpoint(s3.stsEndpoint());
+        } else if (info instanceof AliyunOssStorageConfigInfo oss) {
+            requireEndpoint(oss.stsEndpoint());
+        }
+    }
+
     static void requireEndpoint(String raw) {
         if (raw == null || raw.isEmpty()) return;
         try {
@@ -113,6 +123,7 @@ public final class StorageConfigs {
             return;
         }
         requireLocationsNotBlank(info);
+        requireEndpoints(info);
 
         if (info instanceof AzureStorageConfigInfo azure && !StorageAuthentication.workload(info) && isBlank(azure.tenantId())) {
             throw ApiException.badRequest(

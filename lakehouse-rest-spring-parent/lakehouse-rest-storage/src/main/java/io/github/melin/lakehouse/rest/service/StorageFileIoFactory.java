@@ -133,6 +133,7 @@ public class StorageFileIoFactory {
         Map<String, String> options = new LinkedHashMap<>();
         storagePolicy.requireCurrent(catalog);
         StorageConfigInfo storage = StorageConfigs.of(catalog);
+        StorageConfigs.requireEndpoints(storage);
         if (storage != null) {
             VendedStorageCredential vended = storagePolicy.credentialManager()
                     .vend(storage, scopeId, scopePath, allowWrite);
@@ -163,6 +164,7 @@ public class StorageFileIoFactory {
         Map<String, String> options = new LinkedHashMap<>();
         storagePolicy.requireCurrent(catalog);
         StorageConfigInfo storage = StorageConfigs.of(catalog);
+        StorageConfigs.requireEndpoints(storage);
         if (storage != null) {
             options.putAll(catalogCredential(catalog, storage, allowWrite).token());
         }
