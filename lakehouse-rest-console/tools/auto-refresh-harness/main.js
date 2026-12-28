@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 /**
  * 渲染检查用的最小页面：把 AutoRefreshControl 放进真实的页头动作区里画一遍。
  *

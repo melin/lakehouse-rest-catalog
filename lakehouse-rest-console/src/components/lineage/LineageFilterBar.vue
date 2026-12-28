@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
 <template>
   <div class="lf-bar">
     <div class="lf-group">

@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 ARG BASE_IMAGE=docker.1ms.run/eclipse-temurin:17-jdk
 FROM ${BASE_IMAGE}
 

@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
 <template>
   <span class="pc-copy pc-mono pc-break">
     <span>{{ display }}</span>

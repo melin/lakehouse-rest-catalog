@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 package io.github.melin.lakehouse.rest.service.exec;
 
 import io.fabric8.kubernetes.client.OAuthTokenProvider;

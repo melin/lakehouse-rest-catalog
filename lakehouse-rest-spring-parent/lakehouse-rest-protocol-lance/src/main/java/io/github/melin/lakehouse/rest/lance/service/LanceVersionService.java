@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 package io.github.melin.lakehouse.rest.lance.service;
 
 import io.github.melin.lakehouse.rest.config.RequestContext;

@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
 <template>
   <div class="pc-opt">
     <ResourceState :loading="policy.loading.value" :error="policy.error.value" />

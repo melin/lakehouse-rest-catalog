@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 /**
  * 定时刷新的偏好与「这一拍要不要发请求」的判定。
  *

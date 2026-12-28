@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: Apache-2.0
 # 先用 JDK 17 执行 mvn -Prelease -pl :lakehouse-rest-server -am -DskipTests package
 # 从分发包启动一次性服务。临时表会真正执行合并、过期和孤儿文件删除。
 set -euo pipefail

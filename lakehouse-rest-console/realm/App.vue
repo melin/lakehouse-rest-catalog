@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup>
 import { computed, ref } from 'vue'
 import MemberDatabase from './MemberDatabase.vue'

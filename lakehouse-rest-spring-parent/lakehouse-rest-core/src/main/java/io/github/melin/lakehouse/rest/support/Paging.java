@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 package io.github.melin.lakehouse.rest.support;
 
 import java.util.List;

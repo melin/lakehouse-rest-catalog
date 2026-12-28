@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 /**
  * `utils/engineSnippet.js` 的用例：五个面的接入片段。
  *

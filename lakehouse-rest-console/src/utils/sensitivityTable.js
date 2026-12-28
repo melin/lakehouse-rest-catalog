@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 /**
  * 表详情「敏感数据」页签（mockup `#table`；设计稿 §11）的纯函数层。
  *

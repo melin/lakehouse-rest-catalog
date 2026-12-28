@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 /**
  * `utils/lineageLayout.js` 的用例：分层、折叠、确定性、坐标锁定。
  *

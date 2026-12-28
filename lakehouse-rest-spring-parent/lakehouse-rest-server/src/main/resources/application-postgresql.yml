@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 # PostgreSQL：元数据存储的备用方言，与 MySQL 共用同一套 JPA 实体。
 #
 # 建表与变更**由 Flyway 在启动时执行**：迁移脚本是 db/migration/postgresql/V*.sql，

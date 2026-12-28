@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 # 生产环境配置（--spring.profiles.active=prod）
 #
 # 与默认 application.yml / 本地 h2 profile 的分工：

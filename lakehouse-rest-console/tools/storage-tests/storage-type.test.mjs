@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 /**
  * `utils/storageType.js` 的用例：存储类型的中文名、排列顺序与「能不能选」。
  *

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: Apache-2.0
 """校验血缘文档与实现的一致性：端点、配置键。
 
 为什么需要它：血缘是「一份设计文档 + 一次落地」同时存在的形态，而文档里的端点表

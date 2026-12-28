@@ -1,5 +1,4 @@
 #!/bin/bash
-# SPDX-License-Identifier: Apache-2.0
 # 敏感识别「下推扫描」的真集群 e2e：服务端跑在集群里，扫描作业也跑在集群里。
 #
 # 为什么必须有这一条，而单测不够：

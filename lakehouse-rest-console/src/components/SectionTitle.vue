@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup>
 /**
  * 表单 / 卡片里的小节标题，替代 `el-divider content-position="left"`。

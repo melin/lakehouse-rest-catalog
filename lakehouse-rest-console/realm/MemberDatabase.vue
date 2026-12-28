@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 

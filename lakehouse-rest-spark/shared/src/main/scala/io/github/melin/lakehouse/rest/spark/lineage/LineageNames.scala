@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 package io.github.melin.lakehouse.rest.spark.lineage
 
 import io.github.melin.lakehouse.rest.spark.policy.PolicyRelation

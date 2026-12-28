@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 groups:
   - name: lakehouse
     interval: 1m

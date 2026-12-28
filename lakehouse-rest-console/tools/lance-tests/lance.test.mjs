@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 /**
  * Lance 面的 id 拼接与路径拼装。
  *

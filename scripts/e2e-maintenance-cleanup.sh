@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: Apache-2.0
 # 只对新建的本地 H2 目录和临时仓库执行删除测试。
 set -euo pipefail
 cd "$(dirname "$0")/.."

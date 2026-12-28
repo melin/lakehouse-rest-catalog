@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: Apache-2.0
 """生成 Paimon 管理端点表，保留原 Polaris 存档。"""
 import sys
 from pathlib import Path

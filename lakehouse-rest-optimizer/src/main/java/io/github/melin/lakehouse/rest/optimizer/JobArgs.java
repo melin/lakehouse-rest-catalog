@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 package io.github.melin.lakehouse.rest.optimizer;
 
 import java.util.ArrayList;

@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
 <template>
   <div>
     <div v-if="label || $slots.actions" class="pc-json-head">

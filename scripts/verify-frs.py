@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: Apache-2.0
 """离线核对 FRS 与主规范、验收记录的对应关系。--open 列出开放项。"""
 import argparse
 import re

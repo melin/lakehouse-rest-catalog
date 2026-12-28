@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
 <template>
   <div class="pc-repeat">
     <div v-for="(row, index) in rows" :key="index" class="pc-repeat-row">

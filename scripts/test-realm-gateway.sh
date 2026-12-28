@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: Apache-2.0
 # 使用本地一次性证书和容器内回环上游校验真实 Nginx TLS 转发。禁止加载生产配置。
 set -euo pipefail
 cd "$(dirname "$0")/.."

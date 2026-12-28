@@ -1,5 +1,4 @@
 #!/bin/bash
-# SPDX-License-Identifier: Apache-2.0
 # 单独构建 Web 管理控制台前端，并把产物落到服务端的 classpath 里。
 #
 # 什么时候需要它：**大多数时候不需要**。`mvn package` 里的 frontend-maven-plugin

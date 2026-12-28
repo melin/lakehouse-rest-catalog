@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
 <template>
   <div class="pc-page">
     <el-result icon="warning" title="页面不存在" :sub-title="`没有找到路径 ${$route.fullPath}`">

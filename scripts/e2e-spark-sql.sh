@@ -1,5 +1,4 @@
 #!/bin/bash
-# SPDX-License-Identifier: Apache-2.0
 # Spark SQL 扩展对着真实服务端的端到端验收。
 #
 # 为什么需要它：spark 模块的其它测试都用桩管理 API，只能证明「客户端与自己的假设

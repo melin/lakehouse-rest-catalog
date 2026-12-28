@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: Apache-2.0
 """为专属空库初始化 Realm，或通过 CONTROL 注册和首次激活。"""
 import argparse
 import hashlib

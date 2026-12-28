@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup>
 /**
  * 执行集群配置抽屉（优化任务提交到哪个 k8s、用什么身份）。

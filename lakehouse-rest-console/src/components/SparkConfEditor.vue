@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup>
 import { computed, ref } from 'vue'
 import { sparkConfTokens } from '@/utils/executionCluster.js'

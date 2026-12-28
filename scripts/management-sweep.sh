@@ -1,5 +1,4 @@
 #!/bin/bash
-# SPDX-License-Identifier: Apache-2.0
 # Polaris Management API 全量验收：覆盖规格中全部 33 个 operation。
 #
 # 用法：

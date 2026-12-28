@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 /**
  * `utils/lineageColumns.js` 的用例：报文解码、卡片列清单的构成与确定性。
  *

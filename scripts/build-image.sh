@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: Apache-2.0
 #
 # 构建服务端镜像。默认同时产出 linux/amd64 与 linux/arm64 两个平台。
 #

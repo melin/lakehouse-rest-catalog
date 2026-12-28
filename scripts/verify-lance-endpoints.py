@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: Apache-2.0
 """校验 Lance 面「54 个 operation 的台账」：规格副本 ↔ 控制器 ↔ 授权登记。
 
 为什么需要它：这一面的取舍是**用一张清单表达能力边界**（设计文档 §3.1）——

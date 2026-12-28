@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 /**
  * 行过滤 / 列脱敏的**结构化编辑器共享逻辑**（设计稿 row-filter-column-mask-design.md §5.3）。
  *

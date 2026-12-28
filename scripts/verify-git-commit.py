@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: Apache-2.0
 """检查 Git 暂存区和中文原子提交说明。仅依赖 Python 标准库及 Git。"""
 import argparse
 import re

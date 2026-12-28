@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: Apache-2.0
 """校验 docs/spark-sql-reference.md 与实现三者一致。
 
 为什么需要它：SQL 参考文档里最贵的一类错误是「写得很像但不成立」——

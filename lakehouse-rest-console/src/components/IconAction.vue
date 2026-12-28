@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup>
 /**
  * 图标动作按钮：列表操作列里「只显示图标、悬停出文字」的按钮。

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 // 仅连接 LancePreviewTests 启动的临时回环服务。
 const { chromium } = require('playwright-core')
 const assert = require('node:assert/strict')

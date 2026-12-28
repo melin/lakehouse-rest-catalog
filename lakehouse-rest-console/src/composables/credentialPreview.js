@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 import { onBeforeUnmount, ref, watch } from 'vue'
 
 import { consoleApi } from '@/api/console.js'

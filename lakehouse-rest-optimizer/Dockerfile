@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 # 表存储优化任务的运行镜像。
 #
 # 这不是本服务端的镜像（那个在仓库根目录的 Dockerfile），而是**被服务端投到 k8s 的

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 /**
  * 血缘图的绘制层：一帧画什么、怎么画（§9.3）。
  *

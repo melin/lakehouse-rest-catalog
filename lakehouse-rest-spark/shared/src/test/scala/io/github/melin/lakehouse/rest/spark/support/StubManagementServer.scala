@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 package io.github.melin.lakehouse.rest.spark.support
 
 import com.sun.net.httpserver.{HttpExchange, HttpServer}

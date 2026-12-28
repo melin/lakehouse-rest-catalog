@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 """从已提交的端点表构造错误样本，确保校验器逐项拒绝。"""
 import subprocess
 import sys

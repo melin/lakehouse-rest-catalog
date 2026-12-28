@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 package io.github.melin.lakehouse.rest.spark.client;
 
 import com.fasterxml.jackson.databind.JsonNode;

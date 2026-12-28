@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
 <template>
   <section v-loading="loading" class="quality-panel">
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />

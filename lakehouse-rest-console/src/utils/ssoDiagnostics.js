@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 /**
  * SSO 登录失败的**分类**：把服务端 / IdP 抛回来的那句话翻成「为什么 + 下一步做什么」。
  *

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 package io.github.melin.lakehouse.rest.paimon.preview;
 
 import io.github.melin.lakehouse.rest.preview.PreviewValues;

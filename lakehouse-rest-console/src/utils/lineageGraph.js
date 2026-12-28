@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 /**
  * 血缘图的纯函数层：解码、索引、过滤。
  *

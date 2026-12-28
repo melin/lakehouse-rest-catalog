@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
 <template>
   <div class="pc-shell">
     <aside class="pc-sidebar pc-scroll" :class="{ 'pc-sidebar--collapsed': collapsed }">

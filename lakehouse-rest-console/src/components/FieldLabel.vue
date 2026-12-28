@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup>
 /**
  * 表单字段的标签，备注收进字段名后的问号图标。

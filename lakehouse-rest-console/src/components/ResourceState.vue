@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
 <template>
   <el-alert v-if="error" type="error" :closable="false" show-icon class="pc-state">
     <template #title>{{ error }}</template>

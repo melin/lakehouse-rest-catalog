@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 """Offline registration checks for scripts/realm.py."""
 import argparse
 from io import BytesIO

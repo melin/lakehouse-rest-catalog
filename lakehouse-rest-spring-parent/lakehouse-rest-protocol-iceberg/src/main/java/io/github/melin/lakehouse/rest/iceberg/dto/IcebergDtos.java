@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 package io.github.melin.lakehouse.rest.iceberg.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;

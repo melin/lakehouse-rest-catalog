@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 /**
  * `utils/autoRefresh.js` 的用例：偏好收敛与「这一拍要不要发请求」。
  *

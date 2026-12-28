@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup>
 /**
  * 区块级的补充说明，收进一个问号图标，鼠标悬停才展开。

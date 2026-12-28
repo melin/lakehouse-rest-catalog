@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 /**
  * 表格式（`schema.options.type`）的读取与显示名。
  *

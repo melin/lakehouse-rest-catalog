@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 // Iceberg 快照可能超过 Number 的安全范围，提交时保留原字符串。
 export function validQualityInput(format, input) {
   const match = /^(snapshot|version):([1-9][0-9]{0,18})$/.exec(input.trim())

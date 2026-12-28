@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: Apache-2.0
 """独立核对 Paimon 规格与 Markdown 端点表，可传入规格和文档路径。"""
 import sys
 from pathlib import Path

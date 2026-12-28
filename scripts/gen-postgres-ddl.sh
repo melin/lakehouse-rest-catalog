@@ -1,5 +1,4 @@
 #!/bin/bash
-# SPDX-License-Identifier: Apache-2.0
 # 生成 PostgreSQL 建表语句并安装到 sql/schema-postgres.sql。
 #
 # 为什么要有这个脚本：DDL 必须与实体一致，手工维护 29 张表迟早会漂移。

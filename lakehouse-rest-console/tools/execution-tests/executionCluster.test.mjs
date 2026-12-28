@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 /**
  * `utils/executionCluster.js` 里 M5 新增部分的用例：Spark 参数白名单与两组策略的默认值。
  *

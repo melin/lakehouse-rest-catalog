@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
 <template>
   <!-- 两个子视图是**整页**：它们自己渲染 `PageHeader` 与 `.pc-page` 容器。
        所以这里必须并到根层，不能塞进下面那个 `.pc-page` 里——嵌套会让 padding

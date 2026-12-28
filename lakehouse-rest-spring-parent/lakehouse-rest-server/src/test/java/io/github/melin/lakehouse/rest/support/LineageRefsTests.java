@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 package io.github.melin.lakehouse.rest.support;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;

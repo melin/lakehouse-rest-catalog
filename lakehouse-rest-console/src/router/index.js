@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 import { createRouter, createWebHistory } from 'vue-router'
 
 import { auth } from '@/store/auth.js'

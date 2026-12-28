@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: Apache-2.0
 """在回环地址启动 H2 服务、短票 STS 和 S3 测试端点。依赖 moto[server] 5.1.22。"""
 import base64
 import http.client

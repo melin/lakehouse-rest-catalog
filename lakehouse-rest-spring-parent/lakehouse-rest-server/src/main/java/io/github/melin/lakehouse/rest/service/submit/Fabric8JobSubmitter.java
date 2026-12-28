@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 package io.github.melin.lakehouse.rest.service.submit;
 
 import io.fabric8.kubernetes.api.model.DeletionPropagation;
