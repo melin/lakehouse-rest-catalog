@@ -112,3 +112,25 @@
 服务端定向 Maven 回归选择 `Iceberg*Tests,PaimonRestCatalogApiTests,Lance*Tests,*Storage*Tests,*Credential*Tests,ConsoleApiTests,SideEffectOutboxTests`。MinIO（本地 dt-q24-minio:local 开发构建）373 项通过，RustFS 1.1.0 在增加撤权后只改属性的用例后 374 项通过。两轮均无失败、错误和跳过，覆盖范围重合。控制台使用现有静态构建产物。
 
 OpenSpec 严格校验通过 35 份规格。FRS-0040、0041、0048、0050、0055、0071 的 22 个场景已核对。全量 verify-frs.py 仍因原有 FRS-0077 场景与证据数量不符而未通过，本次没有改动该需求。
+
+## 清理恢复与凭据一致性
+
+### FIX-09 清理中断
+
+调度器先回收超时任务，再领取到期任务。MEMBER 先匹配当前 Realm 修订再取前 50 条。旧修订任务保留隔离，不会自动迁移。TABLE_PURGE 领取后超过 5 分钟未确认会占用一次重试额度，第 8 次超时后转 FAILED，继续保留路径。存储异常只记录异常类型，避免泄露签名 URL。
+
+IcebergRestCatalogApiTests 删除部分真实元数据文件后注入失败，验证路径复用返回 409。随后模拟目录已删除但确认丢失，验证重试成功、旧确认被拒绝、同名重建表不受影响。SideEffectOutboxTests 验证反复超时耗尽额度。这里通过控制领取与确认时序模拟进程中断，未强杀生产进程。
+
+人工恢复时，先在 lakehouse_side_effect_outbox 核对 TABLE_PURGE 的 id、状态、attempt、更新时间和错误。确认没有在途删除、原表身份已不存在、目录未复用、Catalog 版本和存储映射未变化，且任务仍属于当前活跃域和修订。任一条件不满足时保留隔离。排除临时故障后，由授权 DBA 在事务内按原 id、类型、FAILED 状态、attempt 和更新时间做条件更新，仅将状态改为 NEW、next_retry_at 设为 0，影响行数必须为 1。保留原 attempt、载荷和修订，让调度器重新校验并执行。禁止直接删除目录。
+
+### CHECK-12 密钥轮换
+
+RoleScopeTests 使用受限 OAuth 令牌对自身和管理员尝试轮换与重置密钥，开启鉴权时返回 403，停用鉴权后受限令牌返回 401。原密钥摘要、客户端和版本保持不变。普通管理员路径通过。RealmStorageTests 验证服务层在读取主体前拒绝受限身份。此项增加纵深防护，未复现原 HTTP 接口越权成功。
+
+### CHECK-13 Realm 修订
+
+存储运行时在读取缓存前和签发后复核当前域状态及修订。RealmDirectoryLiveTests 在两个 MEMBER 实例预热测试凭据，验证暂停后均拒绝旧上下文、恢复后新修订无法命中旧缓存，以及 50 条旧任务未阻塞当前修订的清理。旧缓存允许按 TTL 淘汰，已交付客户端的票据有效期仍由存储端控制。
+
+### 回归结果
+
+JDK 17 定向回归 123 项，122 项通过，1 项缺少 MinIO 环境跳过。启动隔离 MinIO 后重跑 RoleScopeTests 和 RealmStorageTests 共 16 项全部通过，覆盖跳过项。MySQL 8.0 和 PostgreSQL 16 各通过 1 项多实例集成测试。各组覆盖有重合，不累加。未使用真实云账号。

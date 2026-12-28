@@ -1600,6 +1600,8 @@ FRS-0137 通过
 - 场景验收 FRS-0138 · 重复投递业务键或外部交付失败 · 通过 · 按业务键去重，成功后记录交付，失败退避重试。[SideEffectOutboxTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SideEffectOutboxTests.java) `enqueueIsIdempotentByBusinessKey`、`deliveryPublishesTheEventAndConfirms`、`failedDeliveryBacksOffAndEventuallyGivesUp`
 - 场景验收 FRS-0138 · 在事务提交与外部执行之间强制中断，重启核对最终副作用 · 通过 · CoordinationLiveTests 覆盖提交后未投递、外部成功未确认两处中断。三次尝试收敛到两份按 eventId 去重的文件和两条审计。SideEffectOutboxTests 验证旧领取次数不能覆盖新领取。
 
+- 场景验收 FRS-0138 · 清理中断与跨修订积压 · 通过 · IcebergRestCatalogApiTests.partialPurgeAndLostConfirmationRecoverWithoutDeletingReplacement、SideEffectOutboxTests、RealmDirectoryLiveTests。[故障恢复及身份验收](storage-commit-safety.md#清理恢复与凭据一致性)
+
 FRS-0138 通过
 
 ## FRS-0139
@@ -1892,6 +1894,8 @@ FRS-0191 通过
 - 场景验收 FRS-0188 · FRS-0188-01 申请角色子集 · 通过 · RoleScopeTests 校验去重、未知项、直授权限隔离及真实表行列策略解析。
 - 场景验收 FRS-0188 · FRS-0188-02 续期收窄 · 通过 · RoleScopeTests 校验省略继承、主动收窄、拒绝扩权和同名重建失效。
 
+- 场景验收 FRS-0188 · FRS-0188-03 受限身份变更密钥 · 通过 · RoleScopeTests.scopedTokenCannotRotateOrResetEvenWhenAdminCheckIsDisabled、RealmStorageTests.scopedIdentityCannotChangeSecretsThroughService。[故障恢复及身份验收](storage-commit-safety.md#清理恢复与凭据一致性)
+
 FRS-0188 通过
 
 ## FRS-0189
@@ -1909,6 +1913,8 @@ FRS-0189 通过
 
 - 场景验收 FRS-0190 · FRS-0190-01 隔离签发 · 通过 · RealmStorageTests 使用两组实例上下文和同名角色验证根重叠、路径越界、缓存分离、真实 MinIO 读写和列举。
 - 场景验收 FRS-0190 · FRS-0190-02 凭据期限 · 通过 · RoleScopeTests 核对真实取票、撤销后拒绝刷新。RealmStorageTests 核对期限上下界。另用真实 MinIO 记录存量票自然到期。
+
+- 场景验收 FRS-0190 · FRS-0190-03 暂停与修订切换 · 通过 · RealmDirectoryLiveTests.directoryAndMembers、RoleScopeTests.storageRefreshRechecksDelegationBeforeReturningCachedTicket。[故障恢复及身份验收](storage-commit-safety.md#清理恢复与凭据一致性)
 
 FRS-0190 通过
 

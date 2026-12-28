@@ -146,7 +146,7 @@
 | FRS-0135 | table-optimization | [Lance 维护](openspec/specs/table-optimization/spec.md#requirement-lance-维护) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0135) |
 | FRS-0136 | coordination | [多实例调度](openspec/specs/coordination/spec.md#requirement-多实例调度) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0136) |
 | FRS-0137 | coordination | [租约与失效接管](openspec/specs/coordination/spec.md#requirement-租约与失效接管) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0137) |
-| FRS-0138 | coordination | [外部副作用幂等](openspec/specs/coordination/spec.md#requirement-外部副作用幂等) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0138) |
+| FRS-0138 | coordination | [外部副作用幂等](openspec/specs/coordination/spec.md#requirement-外部副作用幂等) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0138) |
 | FRS-0139 | audit | [领域事件与监听](openspec/specs/audit/spec.md#requirement-领域事件与监听) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0139) |
 | FRS-0140 | audit | [审计字段及敏感信息](openspec/specs/audit/spec.md#requirement-审计字段及敏感信息) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0140) |
 | FRS-0141 | audit | [增量读取和分页](openspec/specs/audit/spec.md#requirement-增量读取和分页) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0141) |
@@ -175,9 +175,9 @@
 | FRS-0185 | realm | [Realm 路由与默认域](openspec/specs/realm/spec.md#requirement-realm-路由与默认域) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0185) |
 | FRS-0186 | realm | [Realm 数据隔离](openspec/specs/realm/spec.md#requirement-realm-数据隔离) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0186) |
 | FRS-0187 | realm | [Realm 身份认证](openspec/specs/realm/spec.md#requirement-realm-身份认证) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0187) |
-| FRS-0188 | realm | [角色范围令牌](openspec/specs/realm/spec.md#requirement-角色范围令牌) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0188) |
+| FRS-0188 | realm | [角色范围令牌](openspec/specs/realm/spec.md#requirement-角色范围令牌) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0188) |
 | FRS-0189 | realm | [客户端授权上限与委托](openspec/specs/realm/spec.md#requirement-客户端授权上限与委托) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0189) |
-| FRS-0190 | realm | [Realm 存储凭据保护](openspec/specs/realm/spec.md#requirement-realm-存储凭据保护) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0190) |
+| FRS-0190 | realm | [Realm 存储凭据保护](openspec/specs/realm/spec.md#requirement-realm-存储凭据保护) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0190) |
 | FRS-0191 | realm | [默认域存量迁移](openspec/specs/realm/spec.md#requirement-默认域存量迁移) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0191) |
 | FRS-0192 | realm | [Realm 后台任务隔离](openspec/specs/realm/spec.md#requirement-realm-后台任务隔离) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0192) |
 | FRS-0193 | realm | [Realm 审计与配额](openspec/specs/realm/spec.md#requirement-realm-审计与配额) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0193) |
