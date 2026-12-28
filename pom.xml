@@ -8,13 +8,6 @@
 	<version>1.1.0-SNAPSHOT</version>
 	<packaging>pom</packaging>
 	<name>lakehouse-rest-parent</name>
-	<licenses>
-		<license>
-			<name>Apache-2.0</name>
-			<url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
-			<distribution>repo</distribution>
-		</license>
-	</licenses>
 	<description>湖仓 REST Catalog 服务端、Spark SQL 扩展与表优化任务</description>
 
 	<!--
@@ -65,8 +58,6 @@
 	</modules>
 
 	<properties>
-		<!-- 相对于各 JAR 模块，单独构建子模块时也能找到仓库许可文件。 -->
-		<license.root>../..</license.root>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 		<maven.compiler.release>17</maven.compiler.release>
@@ -331,26 +322,6 @@
 					<groupId>org.apache.maven.plugins</groupId>
 					<artifactId>maven-resources-plugin</artifactId>
 					<version>3.5.0</version>
-					<executions>
-						<execution>
-							<id>package-project-license</id>
-							<phase>process-resources</phase>
-							<goals><goal>copy-resources</goal></goals>
-							<configuration>
-								<outputDirectory>${project.build.outputDirectory}/META-INF</outputDirectory>
-								<resources>
-									<resource>
-										<directory>${project.basedir}/${license.root}</directory>
-										<includes>
-											<include>LICENSE</include>
-											<include>NOTICE</include>
-										</includes>
-										<filtering>false</filtering>
-									</resource>
-								</resources>
-							</configuration>
-						</execution>
-					</executions>
 				</plugin>
 				<plugin>
 					<groupId>org.apache.maven.plugins</groupId>

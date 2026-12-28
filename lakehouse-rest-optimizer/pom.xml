@@ -15,10 +15,6 @@
 	<name>lakehouse-rest-optimizer</name>
 	<description>表存储优化任务：在 k8s 上跑 Spark，按批次对多张 Paimon / Iceberg / Lance 表执行合并、快照清理与孤儿文件回收</description>
 
-	<properties>
-		<license.root>..</license.root>
-	</properties>
-
 	<!--
 		Iceberg 的版本由根 POM 的 `iceberg.version` 统一给出（与 lakehouse-rest-spark
 		的测试依赖同一个值）。它**必须与 spring-parent 的 iceberg.version 一致**：

@@ -35,8 +35,6 @@
 FROM docker.1ms.run/apache/spark:3.5.9-scala2.12-java17-python3-ubuntu
 
 WORKDIR /opt/optimizer
-LABEL org.opencontainers.image.licenses="Apache-2.0"
-COPY LICENSE NOTICE /opt/optimizer/
 
 # 本模块的产物。它是普通 jar（不是 uber jar）：Spark / Jackson 依赖都是 provided，
 # 由发行版提供。

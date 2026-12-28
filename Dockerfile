@@ -25,8 +25,6 @@ RUN command -v curl >/dev/null || (apt-get update \
     && rm -rf /var/lib/apt/lists/*)
 
 WORKDIR /app
-LABEL org.opencontainers.image.licenses="Apache-2.0"
-COPY LICENSE NOTICE /app/
 
 # 宿主机构建好的 jar。文件名是 POM 的约定产物名——改版本号时这里要跟着改，
 # `.dockerignore` 那条放行规则写的是通配符，不需要动。

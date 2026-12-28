@@ -14,10 +14,6 @@
 	<name>lakehouse-rest-engine-auth</name>
 	<description>引擎侧的主体令牌获取与续期：Paimon AuthProvider 与 Spark 治理通道共用的 TokenSource</description>
 
-	<properties>
-		<license.root>..</license.root>
-	</properties>
-
 	<!--
 		这个模块回答一个问题：**引擎手里的主体令牌过期了，去哪里换、什么时候换。**
 
