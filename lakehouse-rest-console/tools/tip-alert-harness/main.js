@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * 渲染检查页：把 TipAlert 与它替换掉的 el-alert 摆在一起看。
  *

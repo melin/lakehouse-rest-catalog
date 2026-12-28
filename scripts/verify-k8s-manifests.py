@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """校验 deploy/kubernetes 清单的内部一致性。
 
 为什么需要这个脚本：K8s 清单里的错误大多不是语法错误，而是**跨文件的引用对不上**——

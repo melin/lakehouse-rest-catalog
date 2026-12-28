@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * `utils/ssoDiagnostics.js` 的单测。
  *

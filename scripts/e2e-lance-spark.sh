@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Lance 协议面对真实服务端的端到端验收（Spark → /lance/v1/**）。
 #
 # 为什么要一个单独脚本而不是并进 e2e-spark-sql.sh：

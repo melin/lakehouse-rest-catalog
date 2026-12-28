@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <template>
   <div class="ll-bar">
     <div class="ll-item"><span class="ll-swatch ll-paimon" />Paimon</div>

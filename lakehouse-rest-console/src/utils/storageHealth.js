@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * Catalog「存储」页的行级派生值与口径常量。
  *

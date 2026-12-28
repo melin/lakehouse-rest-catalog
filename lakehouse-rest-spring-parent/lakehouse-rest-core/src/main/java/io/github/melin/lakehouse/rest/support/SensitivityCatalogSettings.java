@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.github.melin.lakehouse.rest.support;
 
 import io.github.melin.lakehouse.rest.scan.SensitivityEnums;

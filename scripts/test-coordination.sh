@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # 在本机临时数据库中验证升级、双 JVM 调度和故障恢复。只清理由本次创建的容器。
 set -euo pipefail
 cd "$(dirname "$0")/.."

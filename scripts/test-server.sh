@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # 跑服务端（连带 core / storage / 三个协议面）的测试。
 #
 # 为什么不直接 `mvn test`：

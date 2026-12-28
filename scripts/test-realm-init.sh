@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # 仅创建回环端口和临时数据库，不读取已有集群配置。
 set -euo pipefail
 cd "$(dirname "$0")/.."

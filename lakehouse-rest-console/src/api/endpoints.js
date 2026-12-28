@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * 控制台调用的**全部**服务端端点，集中在这一处声明。
  *

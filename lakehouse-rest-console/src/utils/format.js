@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /** 展示用的格式化。全部对 `null` / `undefined` 宽容，返回占位符而不是 `null` 字样。 */
 
 const PLACEHOLDER = '—'

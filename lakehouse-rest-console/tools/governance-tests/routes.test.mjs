@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { collectLancePages } from '../../src/utils/lancePages.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'

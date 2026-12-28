@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * 「这个 catalog 用哪种方式认证」——**方式表与可用性判定，不含档位**。
  *

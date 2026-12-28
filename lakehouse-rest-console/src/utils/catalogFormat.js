@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * catalog 的**表格式**（`catalogFormat`）的读取、显示名与影响面说明。
  *

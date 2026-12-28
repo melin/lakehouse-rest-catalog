@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * 「引擎怎么连这个 catalog」的**可复制片段**生成器。
  *

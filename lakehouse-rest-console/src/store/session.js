@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { reactive } from 'vue'
 
 import { describeError } from '@/api/client.js'

@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # 真实 Keycloak 的 SSO 端到端联调：登录 → 建主体 → 拿角色 → 换票 → 数据面。
 #
 # 为什么需要它：单测里的 OIDC 是拿本地生成的 RSA 密钥自签的令牌（OidcServiceTests），

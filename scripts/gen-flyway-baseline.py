@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """从 sql/schema-{mysql,postgres}.sql 派生出 Flyway 迁移基线（**一次性工具**）。
 
 为什么要这个脚本

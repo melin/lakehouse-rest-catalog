@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # Flink 通过 Lakehouse REST catalog 读写 Paimon / Iceberg 的端到端验收。
 #
 # 为什么需要它：模块里的用例都用真实 Flink + 真实连接器，但「谁来起服务端、

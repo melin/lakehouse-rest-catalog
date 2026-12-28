@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <template>
   <el-tooltip :content="raw" placement="top" :disabled="!millis">
     <span class="pc-nowrap">{{ text }}</span>

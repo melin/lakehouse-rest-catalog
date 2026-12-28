@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.github.melin.lakehouse.rest.service.submit;
 
 import io.github.melin.lakehouse.rest.service.submit.OptimizationJobSubmitter.JobState;

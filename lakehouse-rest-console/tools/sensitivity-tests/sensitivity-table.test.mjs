@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * `utils/sensitivityTable.js` 的用例：表详情「敏感数据」页签的行合成与四条判据。
  *

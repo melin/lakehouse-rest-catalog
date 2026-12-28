@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # 内存 H2：即用即丢，适合本地调试与端到端脚本。
 #
 # 使用方式：java -jar lakehouse-rest-server.jar --spring.profiles.active=h2

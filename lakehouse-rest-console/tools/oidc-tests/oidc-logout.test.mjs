@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * `api/oidc.js#logoutRedirectUrl` 的用例。
  *

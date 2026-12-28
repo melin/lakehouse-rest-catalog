@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.github.melin.lakehouse.rest.lance.web;
 
 import io.github.melin.lakehouse.rest.lance.dto.LanceDtos;

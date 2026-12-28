@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """在 Docker Desktop 和 JDK 17 上用临时 PostgreSQL、真实网关验收本地可执行 JAR。"""
 import base64
 import json

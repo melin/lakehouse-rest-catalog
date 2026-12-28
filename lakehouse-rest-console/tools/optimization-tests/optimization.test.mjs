@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * `utils/optimization.js` 的用例：按格式取参数集、动作级「不可用」、以及三套指标键。
  *

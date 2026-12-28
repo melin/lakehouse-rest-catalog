@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # 血缘的端到端验收：真实服务端 + 真实 SparkSession + 真实上报（docs/lineage-design.md §11.4）。
 #
 # 为什么需要它：抽取器有 24 条表驱动单测、上报器有队列单测、服务端有端点用例，

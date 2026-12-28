@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <template>
   <div class="pc-sso-diag" :class="`is-${diagnosis.tone}`">
     <div class="pc-sso-diag-head">

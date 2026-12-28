@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { ICEBERG, LANCE } from '@/utils/catalogFormat.js'
 import { icebergApi, collectPages, listAllNamespaces, namespaceLabel, namespaceLevels } from '@/api/iceberg.js'
 import { collectLancePages } from '@/utils/lancePages.js'

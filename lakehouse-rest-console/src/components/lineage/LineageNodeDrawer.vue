@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <template>
   <el-drawer :model-value="open" :size="340" :with-header="false" @update:model-value="$emit('update:open', $event)">
     <div v-if="node" class="ld-body">

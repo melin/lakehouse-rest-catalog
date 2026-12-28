@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 export const states = { PROVISIONING: '待激活', ACTIVE: '运行中', PAUSED: '已暂停', ARCHIVED: '已归档' }
 export const actions = {
   PROVISIONING: { ACTIVE: '激活', ARCHIVED: '归档' },

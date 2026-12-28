@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <template>
   <section class="pc-card">
     <header v-if="title || $slots.actions" class="pc-card-head">

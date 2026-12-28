@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /** 选择器需要完整列表。拒绝重复游标，避免服务端忽略分页参数时无限请求。 */
 export async function collectLancePages(fetchPage, field) {
   const items = []

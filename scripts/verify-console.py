@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """校验控制台与接口规格、服务端静态资源三者一致。
 
 为什么需要它：控制台是用字符串拼 URL 的，而服务端的路径属于契约

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { createApp } from 'vue'
 
 import ElementPlus from 'element-plus'

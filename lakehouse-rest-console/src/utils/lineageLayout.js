@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * 血缘图的布局：跳数即层号（§9.2）。
  *

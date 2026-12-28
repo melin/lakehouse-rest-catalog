@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # 本地渲染，不访问 Kubernetes。
 set -euo pipefail
 cd "$(dirname "$0")/.."

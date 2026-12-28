@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * `utils/lineageGraph.js` 的用例：解码、索引、过滤、合并。
  *

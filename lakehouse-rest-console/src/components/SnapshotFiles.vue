@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <template>
   <el-button link type="primary" @click="show">数据文件</el-button>
   <el-dialog v-model="open" :title="'快照 ' + snapshot + ' 的数据文件'" append-to-body destroy-on-close

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * `utils/lineageRender.js` 里能脱离 Canvas 验证的那部分：LOD 滞回、线宽、短名、取色。
  *

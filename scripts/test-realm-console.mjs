@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Only called against the ephemeral CONTROL created by test-realm-deployment.py.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # 每个版本由两个独立的 Spark JVM 写入和重开相同仓库，使用临时 H2 服务。
 set -euo pipefail
 cd "$(dirname "$0")/.."

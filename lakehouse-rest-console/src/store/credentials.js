@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { reactive } from 'vue'
 
 import { getBaseUrl, getToken, setBaseUrl, setToken } from '@/api/client.js'

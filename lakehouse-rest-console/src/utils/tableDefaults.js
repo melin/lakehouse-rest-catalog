@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * catalog 级的表属性默认值：{@code table-default.<Paimon table property name>}。
  *

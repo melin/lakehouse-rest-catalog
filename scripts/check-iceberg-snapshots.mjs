@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // 复用控制台请求代码，验证超出 JS 安全整数范围的快照 ID 在切换版本时不失真。
 import assert from 'node:assert/strict'
 import { setBaseUrl, setToken } from '../lakehouse-rest-console/src/api/client.js'

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """从专用主体换取短期令牌，只更新指定自建集群。管理令牌由标准输入传入。"""
 import argparse
 import getpass

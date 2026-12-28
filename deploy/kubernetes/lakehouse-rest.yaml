@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # LakeHouse Catalog Server —— 应用清单，仓库卷由 warehouse-pvc.yaml 独立管理。
 #
 # ---------------------------------------------------------------------------

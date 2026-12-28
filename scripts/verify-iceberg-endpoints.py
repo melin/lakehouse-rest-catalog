@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """校验 Iceberg 端点的三份真相彼此一致：规格、声明、实现。
 
 为什么需要它：{@code GET /v1/config} 的 {@code endpoints} 字段是服务端对客户端的

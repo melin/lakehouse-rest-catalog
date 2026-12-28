@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * 「凭据从哪来」的**展示层词表**：把服务端算出来的 `mode` 翻成标签、颜色与一句说明。
  *

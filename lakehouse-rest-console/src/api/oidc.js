@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * OpenID Connect 授权码 + PKCE（浏览器侧）。
  *

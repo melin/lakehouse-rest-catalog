@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * 表存储优化的展示知识与参数表单定义。
  *

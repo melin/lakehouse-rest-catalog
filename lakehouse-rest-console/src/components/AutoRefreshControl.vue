@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <template>
   <!--
     列表页的「定时刷新」开关 + 节拍。放在页头动作区、刷新按钮左边：

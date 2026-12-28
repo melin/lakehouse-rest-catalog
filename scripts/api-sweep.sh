@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # LakeHouse Catalog 全量验收：覆盖规格中全部 60 个 operation。
 #
 # 用法：

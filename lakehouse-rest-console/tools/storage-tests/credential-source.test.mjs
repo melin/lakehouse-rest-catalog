@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { credentialSourceCell, credentialSourceInfo, indexCredentialSources } from '../../src/utils/credentialSource.js'

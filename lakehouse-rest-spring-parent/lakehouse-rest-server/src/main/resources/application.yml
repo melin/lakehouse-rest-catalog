@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 server:
   port: 8080
   # LakeHouse Catalog 客户端会把 database / table 名称作为单个 UTF-8 路径段传入，

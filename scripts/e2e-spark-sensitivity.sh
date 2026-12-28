@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # 真实连接器与执行器共用各版本的 Spark 测试类路径，不混用两个 Scala 二进制版本。
 set -euo pipefail
 cd "$(dirname "$0")/.."

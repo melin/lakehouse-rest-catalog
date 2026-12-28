@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.github.melin.lakehouse.rest.engine.auth;
 
 import java.net.URI;
