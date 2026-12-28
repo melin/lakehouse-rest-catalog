@@ -28,6 +28,7 @@ import io.github.melin.lakehouse.rest.paimon.support.TableKinds;
 import io.github.melin.lakehouse.rest.service.CatalogService;
 import io.github.melin.lakehouse.rest.service.CommitGuard;
 import io.github.melin.lakehouse.rest.service.DataPolicyService;
+import io.github.melin.lakehouse.rest.service.PurgeQueue;
 import io.github.melin.lakehouse.rest.service.StorageLocations;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.CatalogFormat;
@@ -68,6 +69,7 @@ import tools.jackson.databind.JsonNode;
 @RequiredArgsConstructor
 @Slf4j
 public class TableService {
+    private final PurgeQueue purges;
     private final CommitGuard commits;
     private final StorageLocations locations;
 
@@ -304,14 +306,17 @@ public class TableService {
                 Map.of("format", "PAIMON"));
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void drop(String prefix, String databaseName, String tableName) {
         TableEntity table = tableLookup.requireTable(prefix, databaseName, tableName);
         partitionRepository.deleteByTableId(table.getId());
         consumerRepository.deleteByTableId(table.getId());
         tableRepository.delete(table);
         // 表目录是否一起删由 lakehouse.rest.table-metadata.purge-on-drop 决定，默认不删
-        tableMetadataService.dropTableDirectory(table);
+        if (tableMetadataService.shouldPurge(table)) {
+            var catalog = catalogService.resolveForFormat(prefix, CatalogFormat.PAIMON);
+            purges.enqueuePurge(locations.purgeTask(catalog, table.getId(), table.getPath()));
+        }
         events.publish(CatalogEventType.TABLE_DROPPED, prefix, CatalogEvent.TARGET_TABLE,
                 databaseName + "." + tableName,
                 Map.of("format", "PAIMON", "external", table.isExternal()));

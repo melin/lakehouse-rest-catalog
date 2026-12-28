@@ -53,6 +53,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * <p>用独立的 H2 库，避免与其它测试类共享内存库导致状态互相污染。
  */
 @SpringBootTest(properties = {
+        "lakehouse.rest.event.outbox-interval=PT1H",
         "spring.datasource.url=jdbc:h2:mem:paimon-iceberg-api;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE"
 })
 @ActiveProfiles("test")
@@ -919,6 +920,9 @@ class IcebergRestCatalogApiTests {
         return values;
     }
 
+    @Autowired
+    private io.github.melin.lakehouse.rest.service.SideEffectOutboxDispatcher dispatcher;
+
     @Test
     @Order(61)
     void refsFiltersBothKindsOfHistoricalStatisticsWithoutChangingStoredDocument() throws Exception {
@@ -953,6 +957,47 @@ class IcebergRestCatalogApiTests {
             assertEquals(2, entries.get(0).get("snapshot-id").asLong());
         }
         assertEquals(doc.toString(), json(200, "GET", ns + "/tables/stats?snapshots=all", null).get("metadata").toString());
+    }
+
+    @Test
+    @Order(62)
+    void guardedCommitAndDeferredPurge(
+            @Autowired org.springframework.transaction.PlatformTransactionManager manager,
+            @Autowired io.github.melin.lakehouse.rest.iceberg.service.IcebergTableService tableService) throws Exception {
+        json(200, "POST", BASE + "/namespaces", "{\"namespace\":[\"commit_guard\"]}");
+        String tables = BASE + "/namespaces/commit_guard/tables";
+        String url = tables + "/guarded";
+        var created = json(200, "POST", tables, createTableBody("guarded"));
+        String body = "{\"updates\":[{\"action\":\"set-properties\",\"updates\":{\"tier\":\"gold\"}}]}";
+        for (String key : List.of("write.data.path", "write.metadata.path")) {
+            json(400, "POST", url, body.replace("tier", key).replace("gold", WAREHOUSE + "/other"));
+        }
+        json(400, "POST", url, "{\"updates\":[{\"action\":\"set-location\",\"location\":\"" + WAREHOUSE + "/../bad\"}]}");
+        assertEquals(created.get("metadata-location"), json(200, "GET", url, null).get("metadata-location"));
+        var first = call(200, builder("POST", url).header("Idempotency-Key", "retry")
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+        assertEquals(first, call(200, builder("POST", url).header("Idempotency-Key", "retry")
+                .contentType(MediaType.APPLICATION_JSON).content(body)));
+        call(409, builder("POST", url).header("Idempotency-Key", "retry")
+                .contentType(MediaType.APPLICATION_JSON).content(body.replace("gold", "silver")));
+        Path file = localFile(first.get("metadata-location").asString());
+        new org.springframework.transaction.support.TransactionTemplate(manager).executeWithoutResult(status -> {
+            tableService.drop(CATALOG, List.of("commit_guard"), "guarded", true);
+            status.setRollbackOnly();
+        });
+        dispatcher.tick();
+        assertTrue(Files.exists(file));
+        json(200, "GET", url, null);
+        status(204, "DELETE", url + "?purgeRequested=true");
+        assertTrue(Files.exists(file));
+        json(409, "POST", tables, createTableBody("guarded"));
+        dispatcher.tick();
+        assertTrue(Files.notExists(file));
+        var next = json(200, "POST", tables, createTableBody("guarded"));
+        dispatcher.tick();
+        assertTrue(Files.exists(localFile(next.get("metadata-location").asString())));
+        call(409, builder("POST", url).header("Idempotency-Key", "retry")
+                .contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     @Test

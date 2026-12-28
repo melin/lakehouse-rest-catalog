@@ -17,6 +17,7 @@ import io.github.melin.lakehouse.rest.iceberg.support.IcebergUpdateCodec;
 import io.github.melin.lakehouse.rest.service.AuthorizationService;
 import io.github.melin.lakehouse.rest.service.CatalogService;
 import io.github.melin.lakehouse.rest.service.CommitGuard;
+import io.github.melin.lakehouse.rest.service.PurgeQueue;
 import io.github.melin.lakehouse.rest.service.StorageFileAccess;
 import io.github.melin.lakehouse.rest.service.StorageLocations;
 import io.github.melin.lakehouse.rest.support.ApiException;
@@ -82,6 +83,7 @@ import tools.jackson.databind.JsonNode;
 @Slf4j
 public class IcebergTableService {
     private final CommitGuard commits;
+    private final PurgeQueue purges;
     private final StorageLocations locations;
 
     /**
@@ -529,7 +531,7 @@ public class IcebergTableService {
      * 甚至是另一个 catalog 的本体。删掉它是**不可逆的越权**，因此
      * {@code purgeRequested=true} 也挡不住这一条。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void drop(String prefix, List<String> levels, String tableName, Boolean purgeRequested) {
         CatalogEntity catalog = resolve(prefix);
         TableEntity table = requireIcebergTable(catalog, levels, tableName);
@@ -538,11 +540,11 @@ public class IcebergTableService {
         boolean purge = Boolean.TRUE.equals(purgeRequested)
                 || properties.getTableMetadata().isPurgeOnDrop();
         if (purge && !table.isExternal()) {
-            fileAccess.deleteDirectory(catalog.getId(), table.getPath());
+            purges.enqueuePurge(locations.purgeTask(catalog, table.getId(), table.getPath()));
         }
         events.publish(CatalogEventType.TABLE_DROPPED, prefix, CatalogEvent.TARGET_TABLE,
                 NamespacePaths.toStorageName(levels) + "." + tableName,
-                Map.of("format", "ICEBERG", "purged", purge && !table.isExternal()));
+                Map.of("format", "ICEBERG", "purgeQueued", purge && !table.isExternal()));
     }
 
     /**

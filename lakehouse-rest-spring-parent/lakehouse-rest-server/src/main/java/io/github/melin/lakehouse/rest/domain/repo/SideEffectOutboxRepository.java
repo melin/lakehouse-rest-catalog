@@ -30,6 +30,9 @@ public interface SideEffectOutboxRepository extends JpaRepository<SideEffectOutb
      * <p>按 {@code next_retry_at} 过滤而不是「扫全表再判断」：退避重排的行也在这个
      * 集合里（它们下一次被捞到是退避到期之后），因此 NEW 与「退避后的 NEW」共用一条查询。
      */
+    List<SideEffectOutboxEntity> findTop50ByTypeAndStatusAndNextRetryAtLessThanEqualOrderByNextRetryAtAsc(
+            String type, String status, long now);
+
     List<SideEffectOutboxEntity> findTop50ByStatusAndNextRetryAtLessThanEqualOrderByNextRetryAtAsc(
             String status, long now);
 

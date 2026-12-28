@@ -1,7 +1,9 @@
 package io.github.melin.lakehouse.rest.service;
 
 import io.github.melin.lakehouse.rest.config.RealmTasks;
+import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.domain.entity.SideEffectOutboxEntity;
+import io.github.melin.lakehouse.rest.domain.repo.CatalogRepository;
 import io.github.melin.lakehouse.rest.domain.repo.SideEffectOutboxRepository;
 import io.github.melin.lakehouse.rest.domain.repo.TableRepository;
 import io.github.melin.lakehouse.rest.event.CatalogEvent;
@@ -17,6 +19,8 @@ import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -35,7 +39,18 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Component
 @RequiredArgsConstructor
-public class SideEffectOutbox {
+public class SideEffectOutbox implements PurgeQueue {
+    private final StorageLocations locations;
+    private final StorageFileAccess files;
+    private final CatalogRepository catalogs;
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void enqueuePurge(Task task) {
+        enqueue(realmTasks.key("purge:" + task.tableId()), "TABLE_PURGE", Json.write(task),
+                RequestContext.auditPrincipal());
+    }
+
     private final RealmTasks realmTasks;
 
     private static final Logger log = LoggerFactory.getLogger(SideEffectOutbox.class);
@@ -125,10 +140,20 @@ public class SideEffectOutbox {
      * 按领取批次锁定本行，确认状态和数据库审计一起提交。投递中退出时两者一起回滚，
      * 行仍为 SENDING。外部监听器仍须以稳定的 eventId 去重。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deliverAndConfirm(SideEffectOutboxEntity row, int attempt, long now) {
         realmTasks.require(RealmTasks.Kind.OUTBOX, row.getId());
         if (repository.markDelivered(row.getId(), attempt, SideEffectOutboxEntity.CONFIRMED, now) != 1) {
+            return;
+        }
+        if ("TABLE_PURGE".equals(row.getType())) {
+            Task task = Json.read(row.getPayload(), Task.class);
+            var catalog = catalogs.findById(task.catalogId()).orElseThrow();
+            if (tables.existsById(task.tableId())
+                    || !task.equals(locations.purgeTask(catalog, task.tableId(), task.path()))) {
+                throw new IllegalStateException("Purge ownership changed");
+            }
+            files.deleteDirectory(task.catalogId(), task.path());
             return;
         }
         if (QualityWebhook.TYPE.equals(row.getType())) {

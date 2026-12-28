@@ -289,6 +289,7 @@ public class StorageFileAccess {
                 return false;
             }
             fileIO.delete(path, true);
+            if (fileIO.exists(path)) throw new IOException("Incomplete directory deletion");
             return true;
         } catch (IOException e) {
             throw failure("delete", location, e);

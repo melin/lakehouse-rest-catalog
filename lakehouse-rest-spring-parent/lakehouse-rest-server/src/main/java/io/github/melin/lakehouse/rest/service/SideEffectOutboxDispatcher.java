@@ -62,10 +62,6 @@ public class SideEffectOutboxDispatcher {
     @Scheduled(fixedDelayString = "${lakehouse.rest.event.outbox-interval:PT10S}",
             initialDelayString = "${lakehouse.rest.event.outbox-interval:PT10S}")
     public void tick() {
-        if (!properties.getEvent().isOutboxEnabled()) {
-            // 关闭时整拍早退：此时事件由发布点同步发出，outbox 表里不会新增行
-            return;
-        }
         long now;
         try {
             now = dbClock.nowMillis();
@@ -87,7 +83,10 @@ public class SideEffectOutboxDispatcher {
     }
 
     private void deliverDue(SchedulerLease.Lease scope, long now) {
-        for (SideEffectOutboxEntity row : outbox.due(now)) {
+        var due = properties.getEvent().isOutboxEnabled() ? outbox.due(now)
+                : repository.findTop50ByTypeAndStatusAndNextRetryAtLessThanEqualOrderByNextRetryAtAsc(
+                        "TABLE_PURGE", SideEffectOutboxEntity.NEW, now);
+        for (SideEffectOutboxEntity row : due) {
             if (scope.lost()) {
                 log.warn("stop outbox delivery: lease {} was taken over", scope.channel());
                 return;

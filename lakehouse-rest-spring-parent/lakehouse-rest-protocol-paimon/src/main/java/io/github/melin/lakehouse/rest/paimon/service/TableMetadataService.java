@@ -263,11 +263,8 @@ public class TableMetadataService {
      * 外部表的位置不归本服务端所有，删它等于删别人的数据；这一点与 Paimon 的
      * {@code HiveCatalog.dropTable} 一致（它对 {@code externalTable=true} 的表不删目录）。
      */
-    public void dropTableDirectory(TableEntity table) {
-        if (!materializationEnabled(table) || !properties.getTableMetadata().isPurgeOnDrop()) {
-            return;
-        }
-        attempt("delete table directory", table, () -> fileIO(table).deleteDirectoryQuietly(new Path(table.getPath())));
+    public boolean shouldPurge(TableEntity table) {
+        return materializationEnabled(table) && properties.getTableMetadata().isPurgeOnDrop();
     }
 
     // ------------------------------------------------------------------ 策略与错误处理
