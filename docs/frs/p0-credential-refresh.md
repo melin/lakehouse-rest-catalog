@@ -21,11 +21,48 @@
 | Flink 1.20.5 | 通过 | 通过 | 通过 | 通过 |
 | Flink 2.3.0 | 通过 | 通过 | 通过 | 通过 |
 
-每个版本执行一次本地 SQL 查询，通过标量函数 cloud_transfer 向算子传入四个从真实连接器加载的表级 FileIO。Flink 函数关闭确定性优化，Spark 使用 range 列作为入参。验证首张 18 秒模拟票、临期拒签与恢复、新票于首票过期前生效，以及过期后仍能 GET 和 PUT。对象端检查路径、身份标识、会话令牌、有效期及读写内容。Iceberg 额外复用同一个 InputFile，测试越界和缺少会话令牌。每个版本需出现一次 PASS，缺失结果或跳过测试均不算通过。
+每个版本执行一次本地 SQL 查询，通过标量函数 cloud_transfer 向算子传入四个从真实连接器加载的表级 FileIO。Flink 函数关闭确定性优化，Spark 使用 range 列作为入参。验证首张 30 秒模拟票、临期拒签与恢复、新票于首票过期前生效，以及过期后仍能 GET 和 PUT。对象端检查路径、身份标识、会话令牌、有效期及读写内容。Iceberg 额外复用同一个 InputFile，测试越界和缺少会话令牌。每个版本需出现一次 PASS，缺失结果或跳过测试均不算通过。
 
 同一任务同时打开四对流，每个对象长 10 MiB 加 17 字节。先读取 64 KiB 并上传首片，再撤销取票权限，分别检查在途签名器和新流取票被拒。恢复权限后等待所有流首个请求所用的凭据过期。在同一输入流定位到末字节再回到 64 KiB 处，逐字节比对余下内容。在同一输出流写完并提交。回环服务校验跨期 Range 请求、唯一上传 ID、分片编号、ETag、提交清单和拼接内容，拒绝重复上传或重复提交。COSN 另检查 CRC64。
 
-引擎用例模拟 REST 与对象端，使用真实 OBSA 和腾讯云 COSN 客户端。服务端 H2 和云端换票走独立的 ObsAgencyTests 与 CosCamTests。覆盖 SQL 算子内的流读写，未覆盖原生表扫描、SQL INSERT 提交、生产集群、真实云 IAM 或进程重启恢复。
+引擎用例模拟 REST 与对象端，使用真实 OBSA 和腾讯云 COSN 客户端。服务端 H2 和云端换票走独立的 ObsAgencyTests 与 CosCamTests。上述函数用例专门验证流操作与拒签恢复。原生 SQL 读写使用下面的独立用例。
+
+### 原生 SQL 写入和扫描
+
+在本地配置 JDK 17 和已缓存依赖的 Maven 仓库，运行 `python3 scripts/test-native-cloud.py`。通过 `CLOUD_ENGINES=spark-3.5,flink-2.3` 可选择版本。每个版本分别启动回环模拟服务和独立的引擎进程，在同一进程依次执行 Paimon OBS、Paimon COS、Iceberg OBS、Iceberg COS。每个版本要求四个 PASS、无过期请求、无未完成的分片上传，且 Maven 构建成功。
+
+1. 原生 `INSERT INTO … SELECT` 生成 10,000 行数据。Spark 使用 range，Flink 用两个 VALUES 数据集交叉连接。每行包含 0 到 9,999 的整数 ID 和由 ID 确定的 1,280 字符内容。连接器生成无压缩 Parquet 文件、清单和快照。模拟 REST 服务接收 Paimon commit 或 Iceberg 快照与 main 引用更新。
+2. 票期为 3.5 秒，分片大小为 5 MiB。模拟对象端延迟首片响应至签名凭据过期。后续分片和合并请求必须携带有效新票并沿用原上传 ID，提交清单必须匹配全部分片编号和 ETag。
+3. 原生 SELECT 从已提交的表读取数据。模拟端按 Parquet 输入流的每次打开分别记录 Range 请求，延迟首段响应，在同一条流上确认原票过期后又用有效票读取不同偏移。SQL 检查总行数、不同 ID 数、最小值、最大值和内容不符行数，预期分别为 10,000、10,000、0、9,999 和 0。逐行内容校验要求实际扫描数据列。
+4. 该组使用原生 Spark SQL 和 Flink 批 SQL，未注册测试 UDF。模拟端只实现本用例所需的单次追加、快照回读和对象操作。没有验证真实云 IAM 与签名接受度、生产 Catalog 提交及并发冲突。流式恢复见下一节。
+
+| 本地版本 | Paimon OBS | Paimon COS | Iceberg OBS | Iceberg COS |
+| --- | --- | --- | --- | --- |
+| Spark 3.5.9 | 通过 | 通过 | 通过 | 通过 |
+| Spark 4.1.2 | 通过 | 通过 | 通过 | 通过 |
+| Flink 1.20.5 | 通过 | 通过 | 通过 | 通过 |
+| Flink 2.3.0 | 通过 | 通过 | 通过 | 通过 |
+
+本轮共回读 160,000 行。16 组各完成 3 个分片，OBS 每组在一次打开内记录到 4 次 Range GET，COS 每组为 15 次。请求次数受文件布局和预读窗口影响，验收以同一流确实跨期、同一上传 ID 的后续分片与合并使用有效新票、数据完整为准。
+
+### Flink 流式 Checkpoint 与进程重启恢复
+
+使用 JDK 17 和已缓存的 Maven 依赖，在仓库根目录运行 `python3 scripts/test-native-cloud.py --checkpoint`。可通过 `CLOUD_ENGINES=flink-1.20` 或 `CLOUD_ENGINES=flink-2.3` 单独运行。每版应产生四组 RECOVERED 和 PASS，且 Maven 构建成功。单独运行 JUnit 时缺少模拟服务端口会跳过用例。
+
+[流式用例](../../lakehouse-rest-flink/shared/src/it/java/io/github/melin/lakehouse/rest/flink/CloudCheckpointTests.java) 以并行度 1 启动本地 MiniCluster，关闭进程内自动重试。文件源持续监听输入目录，算子用 ListState 记录下一行 ID，Flink SQL 将数据写入 Paimon 或 Iceberg。回环服务跨两次 JVM 启动保留对象和提交历史，包括 Paimon 恢复时用于识别已提交数据的快照文件。
+
+1. 首批写入 ID 0 至 9,999。等待 Checkpoint 完成通知和首个表快照提交后，再投递第二个文件。算子读到 ID 10,499 时阻塞，父进程强制终止该作业 JVM，确认只提交了一个快照。
+2. 等待此表旧凭据全部到期。新 JVM 从带有 `_metadata` 的外部化 Checkpoint 目录启动。校验恢复标志、算子状态和源实际输出顺序，要求从 ID 10,000 重放。新上传须使用有效新票，后续 Checkpoint 编号必须递增。
+3. 等待第二次 Checkpoint 与第二个快照，取消持续监听的作业。独立批 SQL 扫描两个 Parquet 文件，核对 20,000 行、20,000 个不同 ID、范围 0 至 19,999、内容错误 0 行。两个文件分别执行前述跨期分片上传和同一流跨期 Range 校验。拒签或未完成的分片上传均使测试失败。
+
+| 本地版本 | Paimon OBS | Paimon COS | Iceberg OBS | Iceberg COS |
+| --- | --- | --- | --- | --- |
+| Flink 1.20.5 | 通过 | 通过 | 通过 | 通过 |
+| Flink 2.3.0 | 通过 | 通过 | 通过 | 通过 |
+
+本轮 8 组均从 `chk-1` 恢复到不同 PID 的进程并完成 `chk-2`。合计回读 160,000 行，每组两个文件各上传 3 个分片。OBS 每个文件记录到 4 次 Range GET，COS 每个文件为 15 次。请求次数只作为观测结果。
+
+Checkpoint 和输入文件位于本机文件系统。OBS 与 COS 模拟端承载表数据和表元数据。此用例覆盖作业进程退出后的状态恢复与未提交输入重放，不覆盖将 Checkpoint 放在云端、跨机器 HA 调度、真实云权限或进程退出后沿用原上传 ID。
 
 ## 两版 Spark 的实际结果
 

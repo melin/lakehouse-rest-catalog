@@ -47,7 +47,7 @@ REST Server 用签名密钥或管理员授权的平台身份扮演指定目标�
 - 三种 AWS 平台身份使用合成凭据分别验证。Spark 的 Paimon、Iceberg 及 Flink 的 Paimon 验证自动续期，Lance 验证显式重取。详见[复验步骤和验证边界](frs/p0-credential-refresh.md)。
 - 真实云联调前保持平台身份默认关闭。上线前按身份提供者分别验证信任策略、允许和禁止前缀、票据到期及撤权行为。
 
-- OBS 委托和 COS CAM 已通过 Spark 3.5、4.1 及 Flink 1.20、2.3 的 Paimon 和 Iceberg 本地 SQL 函数验证，覆盖新流续期、同一输入流跨期分段读取和同一上传 ID 跨期分片提交。见[插件部署](integration/object-storage.md#obs-与-cos-长作业自动续期)和[模拟结果](frs/p0-credential-refresh.md#obs-与-cos-任务验收)。
+- OBS 委托和 COS CAM 已通过 Spark 3.5、4.1 及 Flink 1.20、2.3 的 Paimon 和 Iceberg 本地 SQL 函数及[原生 SQL 验证](frs/p0-credential-refresh.md#原生-sql-写入和扫描)，覆盖新流续期、同一输入流跨期分段读取和同一上传 ID 跨期分片提交，以及 INSERT 提交快照后的表扫描与数据核对。Flink 另有[流式 Checkpoint 与进程重启恢复验证](frs/p0-credential-refresh.md#flink-流式-checkpoint-与进程重启恢复)，覆盖本地状态恢复、旧票过期后重新授权和未提交输入重放。见[插件部署](integration/object-storage.md#obs-与-cos-长作业自动续期)和[模拟结果](frs/p0-credential-refresh.md#obs-与-cos-任务验收)。
 
 ## P2 连接器评估与实施顺序
 
