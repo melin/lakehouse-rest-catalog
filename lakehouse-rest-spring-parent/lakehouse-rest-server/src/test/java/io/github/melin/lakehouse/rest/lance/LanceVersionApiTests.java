@@ -251,8 +251,13 @@ class LanceVersionApiTests {
                 .get("location").asString();
         String manifest = writeManifest(location, 3);
 
-        JsonNode created = postJson(200, "/lance/v1/table/" + TABLE_ID + "/version/create",
-                "{\"version\":3,\"manifest_path\":\"" + manifest + "\",\"metadata\":{\"by\":\"test\"}}");
+        String body = "{\"version\":3,\"manifest_path\":\"" + manifest + "\",\"metadata\":{\"by\":\"test\"}}";
+        URI endpoint = URI.create("/lance/v1/table/" + TABLE_ID + "/version/create");
+        JsonNode created = call(200, post(endpoint).header("Idempotency-Key", "version-3")
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+        assertEquals(created, call(200, post(endpoint).header("Idempotency-Key", "version-3")
+                .contentType(MediaType.APPLICATION_JSON).content(body)));
+        postJson(400, endpoint.toString(), body.replace(manifest, WAREHOUSE + "/other/3.manifest"));
         assertEquals(3L, created.get("version").get("version").asLong());
         assertEquals("test", created.get("version").get("metadata").get("by").asString());
 

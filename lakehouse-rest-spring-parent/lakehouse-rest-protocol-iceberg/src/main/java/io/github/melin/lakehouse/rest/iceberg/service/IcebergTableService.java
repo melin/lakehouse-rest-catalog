@@ -16,6 +16,7 @@ import io.github.melin.lakehouse.rest.iceberg.support.IcebergMetadataFiles;
 import io.github.melin.lakehouse.rest.iceberg.support.IcebergUpdateCodec;
 import io.github.melin.lakehouse.rest.service.AuthorizationService;
 import io.github.melin.lakehouse.rest.service.CatalogService;
+import io.github.melin.lakehouse.rest.service.CommitGuard;
 import io.github.melin.lakehouse.rest.service.StorageFileAccess;
 import io.github.melin.lakehouse.rest.service.StorageLocations;
 import io.github.melin.lakehouse.rest.support.ApiException;
@@ -80,6 +81,7 @@ import tools.jackson.databind.JsonNode;
 @RequiredArgsConstructor
 @Slf4j
 public class IcebergTableService {
+    private final CommitGuard commits;
     private final StorageLocations locations;
 
     /**
@@ -295,8 +297,21 @@ public class IcebergTableService {
      * 反过来的话，一次本该被拒的过期提交会先被应用、再被拒——副作用虽然都回滚了，
      * 但日志里留下的是一条「已经改过又回退」的记录，排障时看不出真正发生过什么。
      */
-    @Transactional
     public IcebergDtos.LoadTableResponse commit(String prefix, List<String> levels, String tableName,
+                                                IcebergDtos.UpdateTableRequest request) {
+        return commits.execute(List.of("iceberg-table", prefix, levels, tableName), request,
+                () -> requireIcebergTable(resolve(prefix), levels, tableName).getId(),
+                () -> doCommit(prefix, levels, tableName, request),
+                IcebergDtos.LoadTableResponse::metadataLocation, pointer -> {
+                    var current = requireIcebergTable(resolve(prefix), levels, tableName);
+                    if (!pointer.equals(current.getMetadataLocation())) {
+                        throw ApiException.conflict("Commit already applied and metadata has advanced");
+                    }
+                    return new IcebergDtos.LoadTableResponse(pointer, Json.readTree(requireDocument(current)), null, null);
+                });
+    }
+
+    private IcebergDtos.LoadTableResponse doCommit(String prefix, List<String> levels, String tableName,
                                                 IcebergDtos.UpdateTableRequest request) {
         CatalogEntity catalog = resolve(prefix);
         TableEntity table = requireIcebergTable(catalog, levels, tableName);
@@ -377,8 +392,21 @@ public class IcebergTableService {
      * <p><b>空 updates 的子请求按 no-op 跳过</b>（requirements 仍然校验）：
      * 与单表提交的「空提交不产生新一代元数据」同一取舍。
      */
-    @Transactional
     public void commitTransaction(String prefix, IcebergDtos.CommitTransactionRequest request) {
+        commits.execute(List.of("iceberg-transaction", prefix), request,
+                () -> Json.write(request.tableChanges().stream().map(change -> {
+                    var id = change.identifier();
+                    authorizationService.require(prefix,
+                            io.github.melin.lakehouse.rest.dto.PermissionDtos.ResourceType.TABLE,
+                            id.namespace(), id.name(), Access.ALTER, "commit transaction");
+                    return requireIcebergTable(resolve(prefix), id.namespace(), id.name()).getId();
+                }).toList()), () -> {
+                    doCommitTransaction(prefix, request);
+                    return true;
+                }, Object::toString, Boolean::valueOf);
+    }
+
+    private void doCommitTransaction(String prefix, IcebergDtos.CommitTransactionRequest request) {
         CatalogEntity catalog = resolve(prefix);
         List<IcebergDtos.UpdateTableRequest> changes = request == null ? null : request.tableChanges();
         if (changes == null || changes.isEmpty()) {

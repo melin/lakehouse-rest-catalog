@@ -22,6 +22,8 @@ public interface SideEffectOutboxRepository extends JpaRepository<SideEffectOutb
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     java.util.Optional<SideEffectOutboxEntity> findLockedByIdempotencyKey(String key);
 
+    java.util.Optional<SideEffectOutboxEntity> findByIdempotencyKey(String key);
+
     /**
      * 到期待投递的一批。
      *

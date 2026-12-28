@@ -27,6 +27,17 @@ public final class RequestContext {
      * 取值规则在 {@code BearerAuthInterceptor}——先信客户端带来的
      * {@code X-Request-Id}，没有才生成，因此**跨服务调用可以透传同一个 id**。
      */
+    private static final ThreadLocal<String> IDEMPOTENCY = new ThreadLocal<>();
+
+    public static String idempotencyKey() {
+        return IDEMPOTENCY.get();
+    }
+
+    static void setIdempotencyKey(String value) {
+        if (value == null || value.isBlank()) IDEMPOTENCY.remove();
+        else IDEMPOTENCY.set(value);
+    }
+
     private static final ThreadLocal<String> REQUEST_ID = new ThreadLocal<>();
 
     // The servlet filter owns this scope, including anonymous discovery and token requests.
@@ -121,6 +132,7 @@ public final class RequestContext {
     public static void clearIdentity() {
         PRINCIPAL.remove();
         REQUEST_ID.remove();
+        IDEMPOTENCY.remove();
     }
 
     public static long now() {

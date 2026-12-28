@@ -9,6 +9,7 @@ import io.github.melin.lakehouse.rest.domain.repo.LanceTableVersionRepository;
 import io.github.melin.lakehouse.rest.domain.repo.TableRepository;
 import io.github.melin.lakehouse.rest.lance.dto.LanceDtos;
 import io.github.melin.lakehouse.rest.lance.support.LanceIds;
+import io.github.melin.lakehouse.rest.service.CommitGuard;
 import io.github.melin.lakehouse.rest.service.StorageLocations;
 import io.github.melin.lakehouse.rest.support.Json;
 import io.github.melin.lakehouse.rest.support.LanceErrors;
@@ -57,6 +58,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Slf4j
 public class LanceVersionService {
+    private final CommitGuard commits;
     private final StorageLocations locations;
 
     /** 托管版本的开关写在表的透传属性里（{@code declare} / {@code register} 时给定）。 */
@@ -144,8 +146,15 @@ public class LanceVersionService {
      * 只有唯一约束能让其中一个失败。因此 {@code DataIntegrityViolationException}
      * 必须被翻译成 {@code ConcurrentModification}，而不是透成 500。
      */
-    @Transactional
     public LanceDtos.CreateTableVersionResponse create(String id, String delimiter,
+                                                       LanceDtos.CreateTableVersionRequest request) {
+        return commits.execute(java.util.Arrays.asList("lance", id, delimiter), request,
+                () -> resolve(id, delimiter).table().getId(), () -> doCreate(id, delimiter, request),
+                Json::write,
+                value -> Json.read(value, LanceDtos.CreateTableVersionResponse.class));
+    }
+
+    private LanceDtos.CreateTableVersionResponse doCreate(String id, String delimiter,
                                                        LanceDtos.CreateTableVersionRequest request) {
         Resolved resolved = resolve(id, delimiter);
         long version = requireVersion(request == null ? null : request.version());

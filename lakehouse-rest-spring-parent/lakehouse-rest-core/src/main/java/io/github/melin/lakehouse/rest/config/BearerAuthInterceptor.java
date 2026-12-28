@@ -80,6 +80,7 @@ public class BearerAuthInterceptor implements HandlerInterceptor {
         String token = bearerToken(request);
         // 请求关联 ID 先于主体名定下来：事件、审计与日志都按它串起同一次请求。
         // 客户端带了 X-Request-Id 就透传（跨服务共用一个 id 才有意义），没有才生成。
+        RequestContext.setIdempotencyKey(request.getHeader("Idempotency-Key"));
         String requestId = RequestContext.managedRealm().isPresent()
                 ? RequestContext.requestId() : request.getHeader("X-Request-Id");
         RequestContext.setRequestId(requestId == null || requestId.isBlank()

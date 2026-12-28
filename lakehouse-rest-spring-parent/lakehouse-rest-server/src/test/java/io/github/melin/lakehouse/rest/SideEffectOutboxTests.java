@@ -195,4 +195,36 @@ class SideEffectOutboxTests {
                 "重试到上限之后必须停下（否则日志会被一条坏事件刷满）");
         assertNotNull(failed.getLastError(), "失败原因要留下来，否则只知道「没发出去」");
     }
+
+    @Test
+    void lostCommitResponseReadsTheReceiptWithoutRepeatingTheAction(@Autowired PlatformTransactionManager manager) {
+        var calls = new AtomicInteger();
+        var commits = new AtomicInteger();
+        var unreliable = new PlatformTransactionManager() {
+            @Override
+            public org.springframework.transaction.TransactionStatus getTransaction(
+                    org.springframework.transaction.TransactionDefinition definition) {
+                return manager.getTransaction(definition);
+            }
+
+            @Override
+            public void commit(org.springframework.transaction.TransactionStatus status) {
+                manager.commit(status);
+                if (commits.incrementAndGet() == 1) throw new IllegalStateException("lost acknowledgement");
+            }
+
+            @Override
+            public void rollback(org.springframework.transaction.TransactionStatus status) {
+                manager.rollback(status);
+            }
+        };
+        var guard = new io.github.melin.lakehouse.rest.service.TransactionalCommitGuard(repository, unreliable);
+        Integer result = guard.execute("test", "payload", () -> "id", calls::incrementAndGet,
+                Object::toString, Integer::valueOf);
+        assertEquals(1, result);
+        assertEquals(1, calls.get());
+        assertEquals(2, commits.get());
+        assertEquals(1, repository.count());
+        assertTrue(outbox.due(Long.MAX_VALUE).isEmpty());
+    }
 }

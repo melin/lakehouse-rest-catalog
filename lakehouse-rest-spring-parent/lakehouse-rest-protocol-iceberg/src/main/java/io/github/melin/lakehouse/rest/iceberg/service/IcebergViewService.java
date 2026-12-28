@@ -13,6 +13,7 @@ import io.github.melin.lakehouse.rest.iceberg.dto.IcebergDtos;
 import io.github.melin.lakehouse.rest.iceberg.support.IcebergMetadataFiles;
 import io.github.melin.lakehouse.rest.iceberg.support.IcebergUpdateCodec;
 import io.github.melin.lakehouse.rest.service.CatalogService;
+import io.github.melin.lakehouse.rest.service.CommitGuard;
 import io.github.melin.lakehouse.rest.service.StorageFileAccess;
 import io.github.melin.lakehouse.rest.service.StorageLocations;
 import io.github.melin.lakehouse.rest.support.ApiException;
@@ -81,6 +82,7 @@ import tools.jackson.databind.JsonNode;
 @RequiredArgsConstructor
 @Slf4j
 public class IcebergViewService {
+    private final CommitGuard commits;
     private final StorageLocations locations;
 
     private final ViewRepository viewRepository;
@@ -223,8 +225,21 @@ public class IcebergViewService {
      * <p>没有 update 时直接回当前状态、不写文件：空提交不产生新一代元数据，
      * 而多写一个文件会让「这一代的序号为什么跳了」变成一个需要读代码才能回答的问题。
      */
-    @Transactional
     public IcebergDtos.LoadViewResponse commit(String prefix, List<String> levels, String viewName,
+                                               IcebergDtos.UpdateViewRequest request) {
+        return commits.execute(List.of("iceberg-view", prefix, levels, viewName), request,
+                () -> requireIcebergView(resolve(prefix), levels, viewName).getId(),
+                () -> doCommit(prefix, levels, viewName, request),
+                IcebergDtos.LoadViewResponse::metadataLocation, pointer -> {
+                    var current = requireIcebergView(resolve(prefix), levels, viewName);
+                    if (!pointer.equals(current.getMetadataLocation())) {
+                        throw ApiException.conflict("Commit already applied and metadata has advanced");
+                    }
+                    return new IcebergDtos.LoadViewResponse(pointer, Json.readTree(requireDocument(current)), null);
+                });
+    }
+
+    private IcebergDtos.LoadViewResponse doCommit(String prefix, List<String> levels, String viewName,
                                                IcebergDtos.UpdateViewRequest request) {
         CatalogEntity catalog = resolve(prefix);
         ViewEntity view = requireIcebergView(catalog, levels, viewName);

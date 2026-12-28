@@ -26,6 +26,7 @@ import io.github.melin.lakehouse.rest.paimon.support.Codecs;
 import io.github.melin.lakehouse.rest.paimon.support.SchemaSupport;
 import io.github.melin.lakehouse.rest.paimon.support.TableKinds;
 import io.github.melin.lakehouse.rest.service.CatalogService;
+import io.github.melin.lakehouse.rest.service.CommitGuard;
 import io.github.melin.lakehouse.rest.service.DataPolicyService;
 import io.github.melin.lakehouse.rest.service.StorageLocations;
 import io.github.melin.lakehouse.rest.support.ApiException;
@@ -67,6 +68,7 @@ import tools.jackson.databind.JsonNode;
 @RequiredArgsConstructor
 @Slf4j
 public class TableService {
+    private final CommitGuard commits;
     private final StorageLocations locations;
 
     private static final String OPTION_TABLE_TYPE = "type";
@@ -417,7 +419,6 @@ public class TableService {
      * {@code operation}、{@code nextRowId} 等，按 DTO 重新拼一份就会丢。理由见
      * {@link TableMetadataService#materializeSnapshot}。
      */
-    @Transactional
     public TableDtos.CommitTableResponse commit(String prefix, String databaseName, String tableName,
                                                 JsonNode body) {
         return commit(prefix, databaseName, tableName,
@@ -432,7 +433,6 @@ public class TableService {
      * （上面的重载）拿到的是客户端原文。两条路对数据库的影响完全一致，差别只在落到仓库里的
      * 快照文件有多完整。
      */
-    @Transactional
     public TableDtos.CommitTableResponse commit(String prefix, String databaseName, String tableName,
                                                 TableDtos.CommitTableRequest request) {
         return commit(prefix, databaseName, tableName, request,
@@ -441,6 +441,15 @@ public class TableService {
 
     private TableDtos.CommitTableResponse commit(String prefix, String databaseName, String tableName,
                                                  TableDtos.CommitTableRequest request, String snapshotDoc) {
+        return commits.execute(java.util.List.of("paimon", prefix, databaseName, tableName),
+                java.util.Arrays.asList(request, snapshotDoc),
+                () -> tableLookup.requireTable(prefix, databaseName, tableName).getId(),
+                () -> doCommit(prefix, databaseName, tableName, request, snapshotDoc),
+                result -> result.success().toString(), result -> new TableDtos.CommitTableResponse(Boolean.valueOf(result)));
+    }
+
+    private TableDtos.CommitTableResponse doCommit(String prefix, String databaseName, String tableName,
+                                                   TableDtos.CommitTableRequest request, String snapshotDoc) {
         TableEntity table = tableLookup.requireForUpdate(prefix, databaseName, tableName);
         if (request == null || request.snapshot() == null) {
             throw ApiException.badRequest("commit requires a snapshot");
