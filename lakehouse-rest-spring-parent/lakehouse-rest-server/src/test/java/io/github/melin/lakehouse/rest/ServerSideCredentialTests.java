@@ -5,8 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.github.melin.lakehouse.rest.config.RequestContext;
+import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
 import io.github.melin.lakehouse.rest.domain.repo.CatalogRepository;
@@ -128,28 +130,22 @@ class ServerSideCredentialTests {
         FakeSts sts = new FakeSts();
         List<String> locations = List.of("file:///tmp/wh");
 
-        VendedStorageCredential vended = managerWith(sts)
-                .vendForCatalog(aws("arn:aws:iam::1:role/r", locations), "cat-1", locations, false);
-
-        // 认不出桶名时不签：整桶票看起来生效、实际把收窄整个跳过
-        assertNull(sts.last.get(), "认不出作用域时不该调用 STS");
-        assertFalse(vended.token().containsKey("s3.session-token"), vended.token().toString());
+        assertEquals(503, assertThrows(ApiException.class, () -> managerWith(sts)
+                .vendForCatalog(aws("arn:aws:iam::1:role/r", locations), "cat-1", locations, false)).getStatus());
+        assertNull(sts.last.get());
     }
 
     @Test
     void emptyAllowedLocationsYieldNoTicket() {
         FakeSts sts = new FakeSts();
 
-        VendedStorageCredential vended = managerWith(sts)
-                .vendForCatalog(aws("arn:aws:iam::1:role/r", List.of()), "cat-1", List.of(), false);
-
+        assertEquals(503, assertThrows(ApiException.class, () -> managerWith(sts)
+                .vendForCatalog(aws("arn:aws:iam::1:role/r", List.of()), "cat-1", List.of(), false)).getStatus());
         assertNull(sts.last.get());
-        // 只剩定位键：这是「没有位置可收窄，于是不发密钥」的形状
-        assertEquals(Map.of("s3.region", "us-east-1"), vended.token());
     }
 
     @Test
-    void disabledProviderChainKeepsCatalogVendingUnchanged() {
+    void disabledProviderChainRejectsRoleFallback() {
         FakeSts sts = new FakeSts();
         // 显式清空：缺省是**开**（三家签发器），本用例测的是「没启用签发」那一档，
         // 不能靠缺省值——靠了就会在缺省值变化时变成「测了另一件事但仍然是绿的」
@@ -158,12 +154,9 @@ class ServerSideCredentialTests {
                 properties, cipher, List.of(new S3TokenCredentialProvider(properties, cipher, sts)));
         List<String> locations = List.of("s3://wh/db1/t1");
 
-        VendedStorageCredential vended = manager.vendForCatalog(
-                aws("arn:aws:iam::1:role/r", locations), "cat-1", locations, false);
-
-        assertNull(sts.last.get(), "链为空时不该有远程调用");
-        assertEquals(VendedStorageCredential.PROVIDER_RELAY, vended.provider());
-        assertFalse(vended.shortLived());
+        assertEquals(503, assertThrows(ApiException.class, () -> manager.vendForCatalog(
+                aws("arn:aws:iam::1:role/r", locations), "cat-1", locations, false)).getStatus());
+        assertNull(sts.last.get());
     }
 
     /**
