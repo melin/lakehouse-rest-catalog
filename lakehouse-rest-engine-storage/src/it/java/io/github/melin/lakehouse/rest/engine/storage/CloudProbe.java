@@ -153,7 +153,12 @@ public final class CloudProbe implements Serializable {
         while (report(base, "streams") < 4 && System.currentTimeMillis() < first - 4000) Thread.sleep(50);
         Assertions.assertEquals(4L, report(base, "streams"));
         long deadline = report(base, "deadline");
-        Thread.sleep(Math.max(0, deadline - System.currentTimeMillis() - 2500));
+        // 冷启动时最后一个签名器拿到的剩余寿命较短。按所有流就绪后的余额计算，
+        // 保证最迟创建的客户端也进入了自身的三分之一刷新窗口。
+        long remaining = deadline - System.currentTimeMillis();
+        Assertions.assertTrue(remaining > 2000, "Insufficient time to exercise pre-expiry rejection");
+        long margin = Math.min(2500, remaining / 4);
+        Thread.sleep(Math.max(0, remaining - margin));
         // 服务端撤销取票权时，不允许绕过 403 继续使用尚未过期的旧票。
         // 直接检查已绑定到在途流的签名器，再独立检查打开新流的路径。
         report(base, "deny");
