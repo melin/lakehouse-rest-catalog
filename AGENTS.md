@@ -392,7 +392,7 @@ core / storage / server **共用同一个包树**（`io.github.melin.lakehouse.r
   COS **没有任何临时凭据能力**（`org.apache.hadoop.fs.cosn.auth` 下没有能消费 sessionToken
   的 provider），因此 `KeyFamily.sessionToken` 允许为 `null`，`putSecrets` 在「有令牌要发、
   但这一族没有令牌键」时抛 500——不要改成静默丢弃。
-- **catalog 静态凭据是唯一来源**（超出 Polaris 规格的扩展，见 `README.md` §5）。
+- **catalog 静态凭据是唯一来源**（超出 Polaris 规格的扩展，见 `docs/configuration/README.md`）。
   服务端配置里的六组对象存储凭据（`lakehouse.rest.storage.{aws,gcp,azure,obs,oss,cos}`）
   与具名 `storages` 映射**已全部删除**，`lakehouse.rest.storage` 下只剩落库加密密钥与
   连接池参数——每个 catalog 的存储配置本来就不一样，凭据跟着 catalog 走。
@@ -490,7 +490,7 @@ core / storage / server **共用同一个包树**（`io.github.melin.lakehouse.r
 | **改管理 API / 权限** | ① 实现落在 `lakehouse-rest-server`（`web/` + `service/` + `dto/ManagementDtos`），词表类在 `lakehouse-rest-core`（`dto/ManagementEnums`、`dto/Privilege`）→ 改规格副本与实现后 `python3 scripts/gen-management-contract.py`；② 权限枚举变了 → `scripts/gen-management-privileges.py` 重生成 `dto/Privilege.java`；官方权限词表（access / ResourceType）变了 → 跑 `verify-spark-sql-doc.py`（比对语法/PermissionDtos/客户端三方）；③ 管理语句跟随改动时进 `lakehouse-rest-spark/shared`（语法 + AstBuilder + Command 三处；两个版本模块编译同一份源码，改一处即两边生效） |
 | **跨模块搬类 / 加模块** | ① **先算依赖图再动手**——凭「看起来该属于这里」搬会把方向搬反，本仓实测出现过 46 条反向边；工具在 `outputs/maven-module-refactor/module-graph.py`（分类表 `RULES`、允许方向 `ALLOWED`）；② 包名不动 → 不需要改任何 `import`，`mvn -o -DskipTests clean install` 编译通过＝搬对了，enforcer 红＝方向搬反；③ 同步 `docs/maven-module-design.md`（§8 落地记录）与本文第 3 节的类数 |
 | **改控制台** | ① 按 `docs/console.md` §5.3 清单做（endpoints.js → api/*.js → views/ → router）；② `mvn package` 会自己构建前端（`frontend-maven-plugin` 绑 `generate-resources`），无需手工步骤；只想单独重建前端时才跑 `./scripts/build-console.sh`（**产物不入库，但不构建就没有**，见第 8 节陷阱 1）；③ 页面渲染不写进服务端测试，服务端侧只覆盖托管机制（`ConsoleApiTests`） |
-| **改配置项** | ① `lakehouse-rest-core` 的 `config/RestServerProperties.java` 加字段 + javadoc（默认值、留空含义、非法取值行为）；② `lakehouse-rest-server` 的 `application.yml` 加注释示例；③ `README.md` §5 配置表加一行。涉及存储凭据时，`docs/polaris-capabilities-and-design.md` 的「下发优先级」表也加一级 |
+| **改配置项** | ① `lakehouse-rest-core` 的 `config/RestServerProperties.java` 加字段 + javadoc（默认值、留空含义、非法取值行为）；② `lakehouse-rest-server` 的 `application.yml` 加注释示例；③ `docs/configuration/README.md` 配置表加一行。涉及存储凭据时，`docs/polaris-capabilities-and-design.md` 的「下发优先级」表也加一级 |
 
 ---
 
@@ -646,7 +646,7 @@ core / storage / server **共用同一个包树**（`io.github.melin.lakehouse.r
 
 ## 参考
 
-- 全局说明：[`README.md`](README.md)（工程结构、配置项、测试清单、部署、已知边界 21 条）
+- 全局说明：[`README.md`](README.md)（项目特性、构建和快速部署）· [配置参考](docs/configuration/README.md) · [开发与测试](docs/development/README.md)
 - 模块划分：[`docs/maven-module-design.md`](docs/maven-module-design.md)（依赖图、两条父 POM、enforcer 不变量、落点与依赖分工 §8、对外名字 §4）
 - 设计对照：[`docs/polaris-capabilities-and-design.md`](docs/polaris-capabilities-and-design.md)
 - 存储凭据下发：[`docs/credential-vending-design.md`](docs/credential-vending-design.md)（**P0 已实现、P1 部分实现**：`lakehouse.rest.credential.providers` **默认开三家**（`s3-token` / `azure-sas` / `oss-sts`），写成 `[]` 才只走 relay 转发长期 AK/SK；S3 catalog 配了 `roleArn` 就改走 STS `AssumeRole` + session policy 收窄（代价：读表路径上多一次远程调用，roleArn 配错时是 503 而不是「看起来能读」）；**服务端自己也按 catalog 的允许位置单独取票（P1-9）**；**腾讯云 COS 已按 COSN 原生落地（P1-12，`fs.cosn.*` 键族 + `cosn` wire 名 + `useHttps` 缺省反向修正）**，但 COS 在这条链上没有临时凭据能力，`G18` / `P1-13` 经 jar 实测后作废；其余四家与权限点仍是 P1；Gravitino / Polaris 的三层抽象与键名契约、**2026 年 7–10 月 Gravitino `vended` PR 的九条改动**（静态用 `expireTimeInMs()==0` 表达而非 mode 开关、`USE_CREDENTIAL`/`USE_SECRET` 两个权限点、打码值回写、Flink 非 REST 后端只取一次凭据、联邦 delegation 头、服务端自身 FileIO、ADLS 多路径、COS）、七种存储的签发映射（**COS 定案 COSN 原生 `fs.cosn.*`，但只在 Paimon 面成立**——Iceberg 只能 `HadoopFileIO` 收不到下发凭据、Lance 是 Rust 没有 COSN）、18 条缺口、引擎侧四面矩阵与那段 AK/SK 配置的逐行点评、§10 控制台三态与引擎片段生成规则、P0/P1/P2 路线与 P0 的对应用例名；配套原型 `docs/credential-vending-mockup.html`）

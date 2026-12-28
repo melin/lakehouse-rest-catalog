@@ -21,7 +21,7 @@ V23 对应 **44 个 JPA 实体、43 个仓储接口**。新增的 `lakehouse_oau
   上面两份 `sql/schema-*.sql` 是「给人执行的全量快照」（用 `mysql < ...` 手工重建空库时用），
   `V1__baseline.sql` 是从它们**纯派生**的同一份结构（`scripts/gen-flyway-baseline.py`）。
   两条路径同一个真源，因此不会分叉；`gen-flyway-baseline.py --check` 在有 V2 之前守这一点。
-  演进期**不再改 V1**，改结构一律新增 `V2__xxx.sql`（理由见 [`../README.md`](../README.md) §2.1）——
+  演进期**不再改 V1**，改结构一律新增 `V2__xxx.sql`（理由见 [数据库迁移](operations/README.md#数据库迁移)）——
   此时脚本两条路径分叉：写路径拒绝运行，`--check` 降级为信息性跳过（「V1 与快照逐字一致」本就不该再成立），
   新列与快照的一致性改由 `FlywayBaselineTests` 与 `verify-console.py` 第 22 组守。
 - 库结构另由 `ddl-auto: validate` 兜底：Flyway 负责「结构该长什么样」，validate 负责

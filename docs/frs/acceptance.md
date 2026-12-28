@@ -794,7 +794,7 @@ FRS-0072 通过
 
 ## FRS-0073
 
-**P0 · 通过**　目录级可逆停用。见[操作说明](../../README.md#静态凭据停用与恢复)和 [StaticCredentialStateTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StaticCredentialStateTests.java)。依据见[StaticCredentialApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StaticCredentialApiTests.java)、[StaticCredentialDisabledApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StaticCredentialDisabledApiTests.java)、[CredentialCipher](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/support/CredentialCipher.java)。
+**P0 · 通过**　目录级可逆停用。见[操作说明](../configuration/README.md#静态凭据停用与恢复)和 [StaticCredentialStateTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StaticCredentialStateTests.java)。依据见[StaticCredentialApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StaticCredentialApiTests.java)、[StaticCredentialDisabledApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StaticCredentialDisabledApiTests.java)、[CredentialCipher](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/support/CredentialCipher.java)。
 
 [storage · 静态凭据管理](../../openspec/specs/storage/spec.md#requirement-静态凭据管理) · [原始范围](../../docs/catalog-storage-auth-design.md) · 验证加密保存、脱敏查询、更新保留和禁用。
 

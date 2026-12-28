@@ -452,7 +452,7 @@ curl -s -X POST -H "$AUTH" -H "$J" \
 2. **访问令牌无法即时撤销。** 服务端不保存会话，令牌在 `access-token.ttl` 内一直有效；
    要立刻失效只能轮换 `access-token.signing-key`（会作废所有人的令牌）。
    轮换本身可以不停服：配 `signing-key-id` 后令牌头部带 `kid`，服务端能「用一把签、
-   用两把验」，按 [`../README.md`](../README.md) §9.1 的三步走，滚动重启期间零 401。
+   用两把验」，按 [轮换签名密钥](operations/README.md#轮换签名密钥) 的三步走，滚动重启期间零 401。
 3. **两个 `_ALL` 不含容器本身。** 这是官方描述的直译。想「一条授权管全部」做不到，
    因为 `CATALOG_ALL` / `DATABASE_ALL` 的词表里没有 `CREATEDATABASE` /
    `CREATETABLE` / `DESCRIBE` 这些容器级取值。要建库、建表、读 catalog 详情，

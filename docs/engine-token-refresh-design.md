@@ -413,7 +413,7 @@ spark.sql.catalog.<name>.scope=PRINCIPAL_ROLE:ALL      # 必须有，理由见�
 | --- | --- | --- | --- |
 | P0-1 | 服务端 exchange：`TokenExchangeService` + `OAuthTokenController` 分支 + `TokenResponse.issued_token_type` | **已落地** | `TokenExchangeTests`（17 条）：正常换票 / 换出的票能被受保护端点接受 / 过期 subject → `invalid_grant` / `scope` 不支持 → `invalid_scope` / `actor_token` → `invalid_request` / `requested_token_type` 与 `subject_token_type` 不支持 → `invalid_request` / 换出的票 `sub` 与原票一致且 `exp - iat` 不放大 / 连换两级主体不变 / 静态令牌可换 / 失败限速 / client_credentials 响应不多出 `issued_token_type` / JSON 体与两个路径都通 |
 | P0-2 | Paimon `OAuth2AuthProvider` + `Factory` + SPI 文件 | **已落地** | `RefreshingAuthProviderTests`（30 条）：未进窗口不换票 / 进窗口换一次（并发 8 线程只发 1 次请求）/ 换票失败返回旧票且不抛 / `expires_in` 缺失时读 JWT `exp` / 两者都缺失时不换且打 WARN / 窗口被压到 TTL 的 90% / 重建 provider 后复用已续期的票 / 缓存键不含令牌 / SPI 文件确实存在 / 起始票已过期时直接取票 |
-| P0-3 | Iceberg 配置落地：两份 e2e 文档加 `scope` 那一行与对照表，无代码 | **已落地**（文档） | 短 TTL e2e：`ttl=90s`，跑 5 分钟反复 `select`，跨过 90 秒仍成功；日志里有 exchange 记录。步骤写进 `README.md` §2.3 |
+| P0-3 | Iceberg 配置落地：两份 e2e 文档加 `scope` 那一行与对照表，无代码 | **已落地**（文档） | 短 TTL e2e：`ttl=90s`，跑 5 分钟反复 `select`，跨过 90 秒仍成功；日志里有 exchange 记录。步骤写进 [验证令牌续期](operations/README.md#验证令牌续期) |
 | P0-4 | `TokenSource` + `ManagementApiClient` 改造 | **已落地** | `TokenSourceTests`（8 条）：`fixed` 行为与今天一致（逐字节：同一 `Authorization` 头）/ 到期前换票 / 401 只重放一次 / 第二次 401 原样抛 / `invalidate()` 为 false 时不重放；`ManagementApiClientTests`（31 条）全绿 |
 
 ### P1（让人不用读文档也能用对）
@@ -459,7 +459,7 @@ spark.sql.catalog.<name>.scope=PRINCIPAL_ROLE:ALL      # 必须有，理由见�
 
 理由：默认 1 小时的用例没人会在 CI 里跑，而在 TTL 之内「配置看起来对」与「真的续上了」**完全无法区分**——
 Iceberg 的失败甚至要等到 55 分钟后才出现。短 TTL 是唯一能把「没续上」变成 2 分钟内可复现的手段。
-这条要写进 `README.md` 的本地验证段落，否则下一个人还会用 1 小时的 TTL 去验。
+短 TTL 验证步骤见[运维指南](operations/README.md#验证令牌续期)。
 
 ---
 

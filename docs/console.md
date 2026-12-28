@@ -300,7 +300,7 @@ meta 提供枚举、配置摘要和当前请求的仓库浏览能力 `service.wa
 创建 / 编辑 catalog 时的存储配置（`components/StorageConfigFields.vue`）在
 `S3` / `OBS` / `OSS` / `COS` 四种类型下多出一组「静态凭据」：`accessKeyId` 与
 `secretAccessKey`（密码框，可切换显示）。它是本工程在规格之外的扩展，语义与边界见
-[`README.md` 的存储与凭据一节](../README.md#5-配置项)，这里只说表单侧的做法。
+[存储与凭据](configuration/README.md#存储与凭据)，这里只说表单侧的做法。
 
 **凭据只有一种形态：写在 catalog 的 `storageConfigInfo` 上。** 服务端配置里一行都没有
 （`lakehouse.rest.storage` 只剩落库加密密钥与连接参数），因为每个 catalog 的存储配置

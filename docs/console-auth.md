@@ -774,7 +774,7 @@ curl -s -X POST http://localhost:8080/api/management/v1/principals \
   令牌头部带 `kid`，服务端可以「用一把签、用两把验」：先让所有副本学会验新钥，
   再让它们开始用新钥签，最后删旧钥（`verify-only-keys`）。顺序反了的表现是
   滚动发布期间**随机 401**——一半节点不认另一半签的票。三步做法与「三个不要」
-  见 [`../README.md`](../README.md) §9.1「轮换签名密钥」。未知 `kid` 的票直接判
+  见 [轮换签名密钥](operations/README.md#轮换签名密钥)。未知 `kid` 的票直接判
   `INVALID` 且**不回退**去试其它钥匙：回退会把「顺序错了」洗成静默通过。
   单实例部署不需要这一套——直接换 `signing-key` 重启即可。
 - **OIDC 的 RP-initiated logout 只在 IdP 提供端点时成立。** `end_session_endpoint`
