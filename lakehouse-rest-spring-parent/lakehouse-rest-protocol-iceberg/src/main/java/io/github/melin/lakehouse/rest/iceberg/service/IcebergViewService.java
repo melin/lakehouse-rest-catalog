@@ -14,6 +14,7 @@ import io.github.melin.lakehouse.rest.iceberg.support.IcebergMetadataFiles;
 import io.github.melin.lakehouse.rest.iceberg.support.IcebergUpdateCodec;
 import io.github.melin.lakehouse.rest.service.CatalogService;
 import io.github.melin.lakehouse.rest.service.StorageFileAccess;
+import io.github.melin.lakehouse.rest.service.StorageLocations;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.CatalogFormat;
 import io.github.melin.lakehouse.rest.support.Json;
@@ -35,6 +36,7 @@ import org.apache.iceberg.view.ViewMetadata;
 import org.apache.iceberg.view.ViewMetadataParser;
 import org.apache.iceberg.view.ViewVersion;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 
@@ -79,6 +81,7 @@ import tools.jackson.databind.JsonNode;
 @RequiredArgsConstructor
 @Slf4j
 public class IcebergViewService {
+    private final StorageLocations locations;
 
     private final ViewRepository viewRepository;
     private final IcebergNamespaceService namespaceService;
@@ -155,7 +158,7 @@ public class IcebergViewService {
      * 会同时看到两类文件：这是刻意保留的，因为**视图不该有自己的一套目录约定**——
      * Iceberg 的视图与表本来就住在同一个 namespace 下。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public IcebergDtos.LoadViewResponse create(String prefix, List<String> levels,
                                                IcebergDtos.CreateViewRequest request) {
         CatalogEntity catalog = resolve(prefix);
@@ -178,7 +181,7 @@ public class IcebergViewService {
                 : request.location();
         // 视图与表走同一条白名单：视图不写数据，但它会在自己的 location 下写 metadata，
         // 而引擎取票时同样按这个位置收窄。漏掉视图这一处，等于给「越界写」留了个后门。
-        Paths.requireWithin(location, catalog.getAllowedLocations());
+        locations.iceberg(catalog, null, null, location, viewProperties);
         ViewMetadata metadata = ViewMetadata.builder()
                 .setLocation(location)
                 .setProperties(viewProperties)
@@ -241,6 +244,7 @@ public class IcebergViewService {
                     Json.readTree(requireDocument(view)), null);
         }
         ViewMetadata updated = IcebergUpdateCodec.apply(base, updates);
+        locations.iceberg(catalog, view.getId(), base.location(), updated.location(), updated.properties());
 
         String newLocation = IcebergMetadataFiles.nextViewMetadataLocation(updated.location(),
                 expectedLocation);
@@ -277,7 +281,7 @@ public class IcebergViewService {
      * {@code name} 与 {@code metadata-location} 两个字段，因此重名一律 409——
      * 不去学表侧「带 overwrite 就覆盖」的行为，规格没给的字段就别提供语义。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public IcebergDtos.LoadViewResponse register(String prefix, List<String> levels,
                                                  IcebergDtos.RegisterViewRequest request) {
         CatalogEntity catalog = resolve(prefix);
@@ -288,19 +292,22 @@ public class IcebergViewService {
             throw ApiException.badRequest("metadata-location is required to register a view");
         }
         // 与表侧 register 同一条：这是下一个要读、且后续每次提交都要往上写的路径。
-        // 视图实体不存 path（位置只在 ViewMetadata 里），所以判这一处就够了。
-        Paths.requireWithin(metadataLocation, catalog.getAllowedLocations());
+        // 先验证读取位置，解析后再验证文档声明的视图根。
+        locations.check(catalog, metadataLocation);
         // 文件读不到时 StorageFileAccess 抛 404——先排除位置写错这一种，语义正是它那个 404
         String document = fileAccess.read(catalog.getId(), metadataLocation);
         // 这里的文档是**调用方指来**的：解析不动是它给错了位置（指向了不是视图元数据的文件），
         // 报 400 而不是像读路径那样 500——读路径的 500 语义是「服务端自己的一致性坏了」
+        ViewMetadata registered;
         try {
-            ViewMetadataParser.fromJson(metadataLocation, document);
+            registered = ViewMetadataParser.fromJson(metadataLocation, document);
         } catch (RuntimeException e) {
             throw ApiException.badRequest("Cannot parse ViewMetadata at " + metadataLocation
                     + ": " + messageOf(e));
         }
 
+        locations.child(catalog, registered.location(), metadataLocation);
+        locations.iceberg(catalog, null, null, registered.location(), registered.properties());
         if (viewRepository.existsByDatabaseIdAndName(database.getId(), viewName)) {
             throw viewAlreadyExists(levels, viewName);
         }
@@ -334,7 +341,7 @@ public class IcebergViewService {
      * 而删它要求「先落库、后删文件」的跨事务次序，为几 KB 引入一个跨事务的补偿动作
      * 不划算。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void drop(String prefix, List<String> levels, String viewName) {
         CatalogEntity catalog = resolve(prefix);
         ViewEntity view = requireIcebergView(catalog, levels, viewName);

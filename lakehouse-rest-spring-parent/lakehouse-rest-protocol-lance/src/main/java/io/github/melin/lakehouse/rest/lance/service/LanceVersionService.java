@@ -9,6 +9,8 @@ import io.github.melin.lakehouse.rest.domain.repo.LanceTableVersionRepository;
 import io.github.melin.lakehouse.rest.domain.repo.TableRepository;
 import io.github.melin.lakehouse.rest.lance.dto.LanceDtos;
 import io.github.melin.lakehouse.rest.lance.support.LanceIds;
+import io.github.melin.lakehouse.rest.service.StorageLocations;
+import io.github.melin.lakehouse.rest.support.Json;
 import io.github.melin.lakehouse.rest.support.LanceErrors;
 import io.github.melin.lakehouse.rest.support.Paging;
 import java.util.ArrayList;
@@ -55,6 +57,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Slf4j
 public class LanceVersionService {
+    private final StorageLocations locations;
 
     /** 托管版本的开关写在表的透传属性里（{@code declare} / {@code register} 时给定）。 */
     public static final String MANAGED_VERSIONING_PROPERTY = "lance.managed_versioning";
@@ -155,7 +158,7 @@ public class LanceVersionService {
                     + "\" is not managed-versioning; declare or register it with the property \""
                     + MANAGED_VERSIONING_PROPERTY + "\" set to true");
         }
-        support.requireAllowedLocation(resolved.catalog(), request.manifestPath());
+        locations.child(resolved.catalog(), table.getPath(), request.manifestPath());
         Boolean present = support.manifestExists(resolved.catalog(), request.manifestPath());
         if (Boolean.FALSE.equals(present)) {
             throw LanceErrors.invalidInput("no manifest at \"" + request.manifestPath() + "\";"

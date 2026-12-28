@@ -91,7 +91,12 @@ public final class TableKinds {
     public static Kind prepareCreate(TypeDtos.Schema schema, String tablePath, Kind kind) {
         switch (kind) {
             case PAIMON -> {
-                // Paimon 表不需要 path：它的位置由目录决定，options 里多一个 path 反而是噪音。
+                // 引擎读取 options 时也不得覆盖目录分配的位置。
+                if (schema.getOptions() != null && schema.getOptions().containsKey(PATH_OPTION)) {
+                    var options = new java.util.LinkedHashMap<>(schema.getOptions());
+                    options.remove(PATH_OPTION);
+                    schema.setOptions(options);
+                }
             }
             case FORMAT -> {
                 if (!schema.getPrimaryKeys().isEmpty()) {

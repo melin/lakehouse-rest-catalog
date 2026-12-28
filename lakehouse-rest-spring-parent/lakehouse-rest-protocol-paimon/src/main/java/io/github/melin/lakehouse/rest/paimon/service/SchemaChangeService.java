@@ -202,6 +202,9 @@ public class SchemaChangeService {
         if (key == null || key.isBlank()) {
             throw ApiException.badRequest("Schema change requires a non-blank key");
         }
+        if ("path".equalsIgnoreCase(key.trim())) {
+            throw ApiException.badRequest("Table path cannot be changed through schema options");
+        }
         return key;
     }
 

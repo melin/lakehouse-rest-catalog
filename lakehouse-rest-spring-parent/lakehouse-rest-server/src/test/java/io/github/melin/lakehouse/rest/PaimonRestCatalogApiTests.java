@@ -295,7 +295,8 @@ class PaimonRestCatalogApiTests {
         for (String db : List.of("db_c", "db_b", "db_a")) {
             databaseService.create(other, new DatabaseDtos.CreateDatabaseRequest(db, Map.of()));
         }
-        createDatabase("db_a");
+        assertEquals(409, assertThrows(ApiException.class, () -> createDatabase("db_a")).getStatus());
+        createDatabase("db_default_a");
         createDatabase("db_only_in_default");
         var page = databaseService.list(other, 2, null, null, null);
         assertEquals(List.of("db_a", "db_b"), page.databases());
@@ -972,11 +973,14 @@ class PaimonRestCatalogApiTests {
             var external = tableSchema(kind, kind.startsWith("format") ? "csv" : null,
                     List.of(field(0, "id", "BIGINT")));
             external.getOptions().put("path", objectDir + "/" + name);
+            assertEquals(409, assertThrows(ApiException.class, () -> tableService.create(PREFIX, database,
+                    new TableDtos.CreateTableRequest(new CommonDtos.Identifier(database, name), external))).getStatus());
+            external.getOptions().put("path", objectDir + "-" + name);
             tableService.create(PREFIX, database, new TableDtos.CreateTableRequest(
                     new CommonDtos.Identifier(database, name), external));
             var loaded = tableService.get(PREFIX, database, name);
             assertTrue(loaded.isExternal());
-            assertEquals(objectDir + "/" + name, loaded.path());
+            assertEquals(objectDir + "-" + name, loaded.path());
             external.getOptions().put("path", "file:///tmp/outside-catalog/" + name);
             var denied = new CommonDtos.Identifier(database, "outside_" + name);
             assertEquals(400, assertThrows(ApiException.class, () -> tableService.create(PREFIX, database,
@@ -996,7 +1000,7 @@ class PaimonRestCatalogApiTests {
                 new TableDtos.RegisterTableRequest(registered, "file:///tmp/outside-catalog"))).getStatus());
         assertEquals(404, assertThrows(ApiException.class,
                 () -> tableService.get(PREFIX, database, "registered")).getStatus());
-        tableService.register(PREFIX, database, new TableDtos.RegisterTableRequest(registered, objectDir + "/data"));
+        tableService.register(PREFIX, database, new TableDtos.RegisterTableRequest(registered, objectDir + "-data"));
         assertTrue(tableService.get(PREFIX, database, "registered").isExternal());
 
         // 位置给空白等于没给：照旧用目录分配的位置，也照旧是内部表（schema-0 会写进去）
@@ -1011,7 +1015,7 @@ class PaimonRestCatalogApiTests {
         assertEquals(blank.path(), blank.schema().getOptions().get("path"));
 
         // 越界位置一律 400：非 Paimon 表的 path 是三个面里最容易绕过白名单的入口，
-        // 这条断言钉住「TableService.create 真的调了 Paths.requireWithin」这件事本身——
+        // 这条断言钉住「TableService.create 校验了最终位置」这件事本身——
         // 判定规则在 AllowedLocationTests 里，这里验的是接线。
         TypeDtos.Schema outside = tableSchema("object-table", null, List.of());
         outside.getOptions().put("path", "file:///tmp/lakehouse-outside-wh/object-dir");

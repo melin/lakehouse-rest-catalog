@@ -10,6 +10,7 @@ import io.github.melin.lakehouse.rest.event.CatalogEventPublisher;
 import io.github.melin.lakehouse.rest.event.CatalogEventType;
 import io.github.melin.lakehouse.rest.lance.dto.LanceDtos;
 import io.github.melin.lakehouse.rest.lance.support.LanceIds;
+import io.github.melin.lakehouse.rest.service.StorageLocations;
 import io.github.melin.lakehouse.rest.support.LanceErrors;
 import io.github.melin.lakehouse.rest.support.Paging;
 import io.github.melin.lakehouse.rest.support.Paths;
@@ -20,6 +21,7 @@ import java.util.Locale;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -40,6 +42,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class LanceNamespaceService {
+    private final StorageLocations locations;
 
     private final DatabaseRepository databaseRepository;
     private final TableRepository tableRepository;
@@ -54,7 +57,7 @@ public class LanceNamespaceService {
      * @param mode {@code create}（默认，已存在则 409）/ {@code exist_ok}（已存在返回 200）
      *              / {@code overwrite}（重置属性，**不动数据**）
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public LanceDtos.CreateNamespaceResponse create(String id, String delimiter, String mode,
                                                     LanceDtos.CreateNamespaceRequest request) {
         LanceIds.Id parsee = LanceIds.namespace(id, delimiter);
@@ -77,6 +80,7 @@ public class LanceNamespaceService {
                         parsee.join(delimiter), optionsOf(existing));
                 case "overwrite" -> {
                     existing.setOptions(properties);
+                    locations.namespace(catalog, existing);
                     existing.touch(RequestContext.auditPrincipal(), RequestContext.now());
                     databaseRepository.save(existing);
                     yield new LanceDtos.CreateNamespaceResponse(parsee.join(delimiter), optionsOf(existing));
@@ -91,6 +95,7 @@ public class LanceNamespaceService {
         database.setName(schema);
         database.setOptions(properties);
         database.setLocation(Paths.databaseLocation(catalog.getWarehouse(), schema));
+        locations.namespace(catalog, database);
         database.markCreated(RequestContext.auditPrincipal(), RequestContext.now());
         databaseRepository.save(database);
         events.publish(CatalogEventType.NAMESPACE_CREATED, parsee.catalog(),
@@ -157,7 +162,7 @@ public class LanceNamespaceService {
      * @param mode     query 上的 {@code ?mode=}（控制台/脚本用）
      * @param behavior body 里的 {@code behavior}（规范定义的位置，Spark connector 用）
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void drop(String id, String delimiter, String mode, String behavior) {
         LanceIds.Id parsee = LanceIds.namespace(id, delimiter);
         if (parsee.levels().size() == 1) {

@@ -23,9 +23,7 @@ import org.apache.iceberg.TableMetadataParser;
  *   <li><b>uuid 而不是内容摘要</b>：同一份内容重复写两次（客户端超时重试）会得到两个
  *       不同的文件名，于是「先写仓库、后落库」的次序下最多留下一个孤儿文件，
  *       不会覆盖掉别人刚写的那一份。孤儿是无害的，{@code remove_orphan_files} 能清。</li>
- *   <li><b>目录取自上一份文件所在目录</b>（而不是硬拼 {@code <表目录>/metadata}）：
- *       {@code set-location} 改过表位置、或表被 register 自别处的目录时，
- *       元数据文件本来就该跟着上一份待在同一个地方。</li>
+ *   <li>目录取自本次校验后的表或视图位置，避免改址后继续写入旧目录。</li>
  * </ul>
  */
 public final class IcebergMetadataFiles {
@@ -77,19 +75,16 @@ public final class IcebergMetadataFiles {
      * 「这一代之后为什么体积涨了十倍」变成一个没有答案的问题。
      */
     private static String nextLocation(String location, String previousLocation) {
-        String base = location;
         int nextVersion = 1;
         String extension = DEFAULT_EXTENSION;
         if (previousLocation != null && !previousLocation.isBlank()) {
             int slash = previousLocation.lastIndexOf('/');
-            if (slash > 0) {
-                base = previousLocation.substring(0, slash);
-            }
+            // set-location 后仅沿用序号及编码，写入目录必须取校验通过的新位置。
             String fileName = slash < 0 ? previousLocation : previousLocation.substring(slash + 1);
             nextVersion = versionOf(fileName) + 1;
             extension = TableMetadataParser.getFileExtension(TableMetadataParser.Codec.fromFileName(fileName));
         }
-        return directoryOf(base) + "/" + DIRECTORY + "/"
+        return directoryOf(location) + "/" + DIRECTORY + "/"
                 + String.format(Locale.ROOT, "%05d", nextVersion)
                 + "-" + UUID.randomUUID() + extension;
     }

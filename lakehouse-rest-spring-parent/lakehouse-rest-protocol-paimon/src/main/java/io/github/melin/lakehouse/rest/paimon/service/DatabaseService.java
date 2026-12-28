@@ -1,6 +1,5 @@
 package io.github.melin.lakehouse.rest.paimon.service;
 
-import io.github.melin.lakehouse.rest.support.LineageRefs;
 import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
@@ -17,8 +16,10 @@ import io.github.melin.lakehouse.rest.event.CatalogEventPublisher;
 import io.github.melin.lakehouse.rest.event.CatalogEventType;
 import io.github.melin.lakehouse.rest.paimon.dto.DatabaseDtos;
 import io.github.melin.lakehouse.rest.service.CatalogService;
+import io.github.melin.lakehouse.rest.service.StorageLocations;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.CatalogFormat;
+import io.github.melin.lakehouse.rest.support.LineageRefs;
 import io.github.melin.lakehouse.rest.support.Paging;
 import io.github.melin.lakehouse.rest.support.Paths;
 import java.util.ArrayList;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -44,6 +46,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class DatabaseService {
+    private final StorageLocations locations;
 
     private final DatabaseRepository databaseRepository;
     private final TableRepository tableRepository;
@@ -76,7 +79,7 @@ public class DatabaseService {
         return new DatabaseDtos.ListDatabasesResponse(slice.items(), slice.nextPageToken(), null);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void create(String prefix, DatabaseDtos.CreateDatabaseRequest request) {
         if (request == null || request.name() == null || request.name().isBlank()) {
             throw ApiException.badRequest("Database name must not be blank");
@@ -94,6 +97,7 @@ public class DatabaseService {
         database.setName(request.name());
         database.setOptions(request.options() == null ? new LinkedHashMap<>() : new LinkedHashMap<>(request.options()));
         database.setLocation(Paths.databaseLocation(catalog.getWarehouse(), request.name()));
+        locations.namespace(catalog, database);
         database.markCreated(RequestContext.principal(), RequestContext.now());
         databaseRepository.save(database);
         events.publish(CatalogEventType.NAMESPACE_CREATED, prefix, CatalogEvent.TARGET_NAMESPACE,
@@ -111,7 +115,7 @@ public class DatabaseService {
      * <p>规格中的删除接口没有 cascade 参数，这里按级联删除实现：先清理库内的表、视图、
      * 函数、语义视图及其附属对象，再删除 database 本身。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void drop(String prefix, String name) {
         DatabaseEntity database = require(prefix, name);
         cascadeDelete(database);
@@ -155,7 +159,7 @@ public class DatabaseService {
         databaseRepository.delete(database);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public DatabaseDtos.AlterDatabaseResponse alter(String prefix, String name, DatabaseDtos.AlterDatabaseRequest request) {
         DatabaseEntity database = require(prefix, name);
         Map<String, String> options = new LinkedHashMap<>(database.getOptions());
@@ -187,6 +191,7 @@ public class DatabaseService {
         }
 
         database.setOptions(options);
+        locations.namespace(catalogService.resolveForFormat(prefix, CatalogFormat.PAIMON), database);
         database.touch(RequestContext.principal(), RequestContext.now());
         databaseRepository.save(database);
         // removals 全是「本来就不存在」的键时 options 没变，不发事件（§3 规则 3）

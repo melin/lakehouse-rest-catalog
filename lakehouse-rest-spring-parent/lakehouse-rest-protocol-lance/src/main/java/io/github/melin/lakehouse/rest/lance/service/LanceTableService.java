@@ -13,6 +13,7 @@ import io.github.melin.lakehouse.rest.lance.dto.LanceDtos;
 import io.github.melin.lakehouse.rest.lance.support.LanceIds;
 import io.github.melin.lakehouse.rest.lance.support.LanceJsonArrow;
 import io.github.melin.lakehouse.rest.lance.support.LanceManifest;
+import io.github.melin.lakehouse.rest.service.StorageLocations;
 import io.github.melin.lakehouse.rest.support.LanceErrors;
 import io.github.melin.lakehouse.rest.support.Paging;
 import java.util.ArrayList;
@@ -23,6 +24,7 @@ import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -43,6 +45,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Slf4j
 public class LanceTableService {
+    private final StorageLocations locations;
 
     private final DatabaseRepository databaseRepository;
     private final TableRepository tableRepository;
@@ -209,7 +212,7 @@ public class LanceTableService {
      * @param mode {@code create}（默认，已存在 409）/ {@code exist_ok} / {@code overwrite}
      *             （覆盖登记，**不动数据**）
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public LanceDtos.TableRef declare(String id, String delimiter, LanceDtos.DeclareTableRequest request,
                                      String mode, boolean vendCredentials) {
         LanceIds.Id parsee = LanceIds.table(id, delimiter);
@@ -230,7 +233,7 @@ public class LanceTableService {
                     existing.setPropertiesJson(properties);
                     existing.setManagedVersioning(LanceVersionService.managedVersioningOf(properties));
                     if (request != null && request.location() != null && !request.location().isBlank()) {
-                        support.requireAllowedLocation(catalog, request.location());
+                        locations.allocate(catalog, existing.getId(), request.location());
                         existing.setPath(request.location());
                     }
                     existing.touch(RequestContext.auditPrincipal(), RequestContext.now());
@@ -244,7 +247,7 @@ public class LanceTableService {
         String location = request == null || request.location() == null || request.location().isBlank()
                 ? support.defaultLocation(catalog, parsee.schema(), parsee.table())
                 : request.location();
-        support.requireAllowedLocation(catalog, location);
+        locations.allocate(catalog, null, location);
 
         TableEntity table = new TableEntity();
         table.setId(Paging.newId());
@@ -270,7 +273,7 @@ public class LanceTableService {
      * （{@code _versions/} 下有 manifest）。它仍然是弱校验——验不出
      * 「有 manifest 但数据文件不全」，那种表我们打不开，而打开它是客户端的事。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public LanceDtos.TableRef register(String id, String delimiter, LanceDtos.RegisterTableRequest request,
                                        String mode, boolean vendCredentials) {
         LanceIds.Id parsee = LanceIds.table(id, delimiter);
@@ -282,7 +285,7 @@ public class LanceTableService {
         }
         CatalogEntity catalog = support.requireCatalog(parsee.catalog());
         DatabaseEntity database = support.requireDatabase(catalog, parsee, delimiter);
-        support.requireAllowedLocation(catalog, request.location());
+        locations.check(catalog, request.location());
         support.requireDataset(catalog, request.location());
 
         TableEntity existing = tableRepository
@@ -291,6 +294,7 @@ public class LanceTableService {
         if (existing != null && !"overwrite".equals(mode(mode)) && !"exist_ok".equals(mode(mode))) {
             throw LanceErrors.tableAlreadyExists(parsee.join(sep(delimiter)));
         }
+        locations.allocate(catalog, existing == null ? null : existing.getId(), request.location());
         TableEntity table = existing == null ? new TableEntity() : existing;
         if (existing == null) {
             table.setId(Paging.newId());

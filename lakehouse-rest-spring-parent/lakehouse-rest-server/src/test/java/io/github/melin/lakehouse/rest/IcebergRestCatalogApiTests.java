@@ -478,6 +478,15 @@ class IcebergRestCatalogApiTests {
         JsonNode source = json(200, "GET", BASE + "/namespaces/" + NS + "/tables/" + TABLE, null);
         String metadataLocation = source.get("metadata-location").asString();
 
+        json(409, "POST", BASE + "/namespaces/" + NS + "/register",
+                "{\"name\":\"external_table\",\"metadata-location\":\"" + metadataLocation + "\"}");
+        // unregister 只摘目录条目，**绝不碰仓库**，且成功码是 200（不是 204）
+        json(200, "POST", BASE + "/namespaces/" + NS + "/tables/" + TABLE + "/unregister", null);
+        status(404, "GET", BASE + "/namespaces/" + NS + "/tables/" + TABLE);
+        assertTrue(Files.exists(localFile(metadataLocation)),
+                "unregister 的语义就是「本目录不再声明它」，仓库里的文件必须原样留着");
+
+
         // 登记一张「元数据已在仓库里」的表：内容以仓库那一份为准
         JsonNode registered = json(200, "POST", BASE + "/namespaces/" + NS + "/register",
                 "{\"name\":\"external_table\",\"metadata-location\":\"" + metadataLocation + "\"}");
@@ -494,12 +503,6 @@ class IcebergRestCatalogApiTests {
         assertTrue(Files.exists(localFile(metadataLocation)),
                 "register 进来的表 external=true，purge 也不能删它的目录（那是不可逆的越权）");
         status(404, "GET", BASE + "/namespaces/" + NS + "/tables/external_table");
-
-        // unregister 只摘目录条目，**绝不碰仓库**，且成功码是 200（不是 204）
-        json(200, "POST", BASE + "/namespaces/" + NS + "/tables/" + TABLE + "/unregister", null);
-        status(404, "GET", BASE + "/namespaces/" + NS + "/tables/" + TABLE);
-        assertTrue(Files.exists(localFile(metadataLocation)),
-                "unregister 的语义就是「本目录不再声明它」，仓库里的文件必须原样留着");
 
         // drop 的 purge 与部署开关取或：客户端显式要求就清目录
         Path tableDirectory = localFile(metadataLocation).getParent().getParent();
@@ -590,6 +593,20 @@ class IcebergRestCatalogApiTests {
                         .contains("/metadata/00002-"),
                 "视图与表用同一套元数据文件命名: " + committed.get("metadata-location").asString());
 
+        json(409, "POST", BASE + "/namespaces/" + NS + "/register-view",
+                "{\"name\":\"v_registered\",\"metadata-location\":\"" + location + "\"}");
+        // 同路径的 views/rename 也只改标识，成功码 204
+        json(204, "POST", BASE + "/views/rename", renameBody(NS, "v_orders", "v_orders_v2"));
+        json(200, "GET", BASE + "/namespaces/" + NS + "/views/v_orders_v2", null);
+        json(404, "GET", BASE + "/namespaces/" + NS + "/views/v_orders", null);
+
+        // 删视图只摘目录条目，不碰仓库（视图不拥有数据目录）
+        String viewMetadata = json(200, "GET", BASE + "/namespaces/" + NS + "/views/v_orders_v2", null)
+                .get("metadata-location").asString();
+        status(204, "DELETE", BASE + "/namespaces/" + NS + "/views/v_orders_v2");
+        json(404, "GET", BASE + "/namespaces/" + NS + "/views/v_orders_v2", null);
+        assertTrue(Files.exists(localFile(viewMetadata)),
+                "删视图不删元数据文件：视图位置可能与其他对象共用，按目录删会误删别人的文件");
         // register-view：把仓库里已有的一份 ViewMetadata 登记成新的目录条目
         JsonNode registered = json(200, "POST", BASE + "/namespaces/" + NS + "/register-view",
                 "{\"name\":\"v_registered\",\"metadata-location\":\"" + location + "\"}");
@@ -607,18 +624,7 @@ class IcebergRestCatalogApiTests {
         // 缺 metadata-location -> 400
         json(400, "POST", BASE + "/namespaces/" + NS + "/register-view", "{\"name\":\"v_no_location\"}");
 
-        // 同路径的 views/rename 也只改标识，成功码 204
-        json(204, "POST", BASE + "/views/rename", renameBody(NS, "v_orders", "v_orders_v2"));
-        json(200, "GET", BASE + "/namespaces/" + NS + "/views/v_orders_v2", null);
-        json(404, "GET", BASE + "/namespaces/" + NS + "/views/v_orders", null);
 
-        // 删视图只摘目录条目，不碰仓库（视图不拥有数据目录）
-        String viewMetadata = json(200, "GET", BASE + "/namespaces/" + NS + "/views/v_orders_v2", null)
-                .get("metadata-location").asString();
-        status(204, "DELETE", BASE + "/namespaces/" + NS + "/views/v_orders_v2");
-        json(404, "GET", BASE + "/namespaces/" + NS + "/views/v_orders_v2", null);
-        assertTrue(Files.exists(localFile(viewMetadata)),
-                "删视图不删元数据文件：视图位置可能与其他对象共用，按目录删会误删别人的文件");
     }
 
     // ------------------------------------------------------------------ 多表事务
@@ -949,4 +955,30 @@ class IcebergRestCatalogApiTests {
         assertEquals(doc.toString(), json(200, "GET", ns + "/tables/stats?snapshots=all", null).get("metadata").toString());
     }
 
+    @Test
+    @Order(63)
+    void overlappingAllocationsHaveOnlyOneWinner() throws Exception {
+        json(200, "POST", BASE + "/namespaces", "{\"namespace\":[\"race\"]}");
+        String url = BASE + "/namespaces/race/tables";
+        var start = new java.util.concurrent.CyclicBarrier(2);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var results = new ArrayList<java.util.concurrent.Future<Integer>>();
+            for (String suffix : List.of("parent", "child")) {
+                String location = WAREHOUSE + "/race.db/shared" + ("parent".equals(suffix) ? "" : "/nested");
+                String body = createTableBody(suffix).replace("{\"name\":\"" + suffix + "\"",
+                        "{\"name\":\"" + suffix + "\",\"location\":\"" + location + "\"");
+                results.add(pool.submit(() -> {
+                    start.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                    return mockMvc.perform(post(url).contentType(MediaType.APPLICATION_JSON).content(body))
+                            .andReturn().getResponse().getStatus();
+                }));
+            }
+            var codes = new ArrayList<Integer>();
+            for (var result : results) codes.add(result.get(30, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals(List.of(200, 409), codes.stream().sorted().toList());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
 }

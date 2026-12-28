@@ -1,6 +1,5 @@
 package io.github.melin.lakehouse.rest.iceberg.service;
 
-import io.github.melin.lakehouse.rest.support.LineageRefs;
 import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
@@ -15,8 +14,10 @@ import io.github.melin.lakehouse.rest.event.CatalogEventPublisher;
 import io.github.melin.lakehouse.rest.event.CatalogEventType;
 import io.github.melin.lakehouse.rest.iceberg.dto.IcebergDtos;
 import io.github.melin.lakehouse.rest.service.CatalogService;
+import io.github.melin.lakehouse.rest.service.StorageLocations;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.CatalogFormat;
+import io.github.melin.lakehouse.rest.support.LineageRefs;
 import io.github.melin.lakehouse.rest.support.NamespacePaths;
 import io.github.melin.lakehouse.rest.support.Paging;
 import io.github.melin.lakehouse.rest.support.Paths;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -48,6 +50,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class IcebergNamespaceService {
+    private final StorageLocations locations;
 
     private final DatabaseRepository databaseRepository;
     private final TableRepository tableRepository;
@@ -107,7 +110,7 @@ public class IcebergNamespaceService {
 
     // ------------------------------------------------------------------ 创建与读取
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public IcebergDtos.CreateNamespaceResponse create(String prefix, IcebergDtos.CreateNamespaceRequest request) {
         if (request == null || request.namespace() == null || request.namespace().isEmpty()) {
             throw ApiException.badRequest("namespace must not be empty");
@@ -130,6 +133,7 @@ public class IcebergNamespaceService {
                 ? new LinkedHashMap<>() : new LinkedHashMap<>(request.properties()));
         // location 用拼接名，与 Paimon 面的 DatabaseService 同源（同一个 Paths 模板）
         database.setLocation(Paths.databaseLocation(catalog.getWarehouse(), name));
+        locations.namespace(catalog, database);
         database.markCreated(RequestContext.principal(), RequestContext.now());
         databaseRepository.save(database);
         events.publish(CatalogEventType.NAMESPACE_CREATED, prefix, CatalogEvent.TARGET_NAMESPACE,
@@ -156,7 +160,7 @@ public class IcebergNamespaceService {
      * <p>规格把 {@code updates} 与 {@code removals} 定为必填，因此 {@code null} 按空处理
      * 而不是报错——客户端送 {@code []} 与不送在语义上都是「这一侧不改」。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public IcebergDtos.UpdateNamespacePropertiesResponse updateProperties(
             String prefix, List<String> levels, IcebergDtos.UpdateNamespacePropertiesRequest request) {
         DatabaseEntity database = require(prefix, levels);
@@ -186,6 +190,7 @@ public class IcebergNamespaceService {
             }
         }
         database.setOptions(options);
+        locations.namespace(resolve(prefix), database);
         database.touch(RequestContext.principal(), RequestContext.now());
         databaseRepository.save(database);
         if (!updated.isEmpty() || !removed.isEmpty()) {
@@ -205,7 +210,7 @@ public class IcebergNamespaceService {
      * 删它自己知道的那些对象，而通过 Paimon 面或控制台建在这个 namespace 下的
      * 视图 / 函数 / 语义视图同样会让「删掉 namespace」变成一次静默的数据丢失。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void drop(String prefix, List<String> levels) {
         DatabaseEntity database = require(prefix, levels);
         String occupied = firstOccupant(database);

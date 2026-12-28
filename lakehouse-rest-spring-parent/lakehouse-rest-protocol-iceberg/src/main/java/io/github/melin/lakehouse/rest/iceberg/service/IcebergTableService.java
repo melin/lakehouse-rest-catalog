@@ -1,6 +1,5 @@
 package io.github.melin.lakehouse.rest.iceberg.service;
 
-import io.github.melin.lakehouse.rest.support.LineageRefs;
 import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
@@ -18,9 +17,11 @@ import io.github.melin.lakehouse.rest.iceberg.support.IcebergUpdateCodec;
 import io.github.melin.lakehouse.rest.service.AuthorizationService;
 import io.github.melin.lakehouse.rest.service.CatalogService;
 import io.github.melin.lakehouse.rest.service.StorageFileAccess;
+import io.github.melin.lakehouse.rest.service.StorageLocations;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.CatalogFormat;
 import io.github.melin.lakehouse.rest.support.Json;
+import io.github.melin.lakehouse.rest.support.LineageRefs;
 import io.github.melin.lakehouse.rest.support.NamespacePaths;
 import io.github.melin.lakehouse.rest.support.Paging;
 import io.github.melin.lakehouse.rest.support.Paths;
@@ -47,6 +48,7 @@ import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.TableMetadataParser;
 import org.apache.iceberg.UpdateRequirement;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 
@@ -78,6 +80,7 @@ import tools.jackson.databind.JsonNode;
 @RequiredArgsConstructor
 @Slf4j
 public class IcebergTableService {
+    private final StorageLocations locations;
 
     /**
      * {@code lakehouse_table.table_type} 里表示 Iceberg 表的取值。
@@ -201,7 +204,7 @@ public class IcebergTableService {
      *                   规格给建表这条路径也留了这个头（客户端建完表往往会立刻要凭据去写数据），
      *                   因此这里与 {@link #load} 同样处理：**不问不给**。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public IcebergDtos.LoadTableResponse create(String prefix, List<String> levels,
                                                IcebergDtos.CreateTableRequest request,
                                                String delegation) {
@@ -251,7 +254,7 @@ public class IcebergTableService {
         // 落在 allowedLocations 之外直接 400。默认位置不豁免：它由 path-template 与
         // warehouse 推出，模板一旦把 {warehouse} 去掉，默认值同样会跑到白名单外面。
         // 详见 Paths 的类注释（为什么不在这里手写 startsWith）。
-        Paths.requireWithin(location, catalog.getAllowedLocations());
+        locations.iceberg(catalog, null, null, location, tableProperties);
         TableMetadata metadata = TableMetadata.newTableMetadata(schema, spec, sortOrder, location,
                 tableProperties);
 
@@ -314,6 +317,7 @@ public class IcebergTableService {
                     Json.readTree(requireDocument(table)), null, null);
         }
         TableMetadata updated = IcebergUpdateCodec.apply(base, updates);
+        locations.iceberg(catalog, table.getId(), base.location(), updated.location(), updated.properties());
 
         String newLocation = IcebergMetadataFiles.nextTableMetadataLocation(updated.location(),
                 expectedLocation);
@@ -419,8 +423,13 @@ public class IcebergTableService {
                 continue; // no-op：校验仍然做了，只是不产生新一代元数据
             }
             TableMetadata updated = IcebergUpdateCodec.apply(base, updates);
+            locations.iceberg(catalog, table.getId(), base.location(), updated.location(), updated.properties());
             String newLocation = IcebergMetadataFiles.nextTableMetadataLocation(
                     updated.location(), expectedLocation);
+            for (PlannedChange prior : planned) {
+                StorageLocations.disjoint(
+                        prior.updated().location(), updated.location());
+            }
             planned.add(new PlannedChange(table, identifier.namespace(), identifier.name(),
                     expectedLocation, newLocation, TableMetadataParser.toJson(updated),
                     updated, updates.size()));
@@ -580,7 +589,7 @@ public class IcebergTableService {
      *
      * @param delegation {@code X-Iceberg-Access-Delegation} 请求头的原值，可为 {@code null}
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public IcebergDtos.LoadTableResponse register(String prefix, List<String> levels,
                                                  IcebergDtos.RegisterTableRequest request,
                                                  String delegation) {
@@ -597,11 +606,11 @@ public class IcebergTableService {
         //    而不是「这个位置不在配置允许的范围内」；
         // ② metadata 里的 location 决定这张表之后每一次写入与签票的作用域，它才是真正
         //    意义上的「表落在哪」——注册一张 location 在外的表，等于让引擎拿着票去外面读。
-        Paths.requireWithin(metadataLocation, catalog.getAllowedLocations());
+        locations.check(catalog, metadataLocation);
         // 文件读不到时 StorageFileAccess 抛 404——先排除位置写错这一种，语义正是它那个 404
         String document = fileAccess.read(catalog.getId(), metadataLocation);
         TableMetadata metadata = parseMetadata(metadataLocation, document);
-        Paths.requireWithin(metadata.location(), catalog.getAllowedLocations());
+        locations.child(catalog, metadata.location(), metadataLocation);
 
         TableEntity existing = tableRepository
                 .findByCatalogIdAndDatabaseIdAndName(catalog.getId(), database.getId(), tableName)
@@ -609,18 +618,20 @@ public class IcebergTableService {
         if (existing != null && !Boolean.TRUE.equals(request.overwrite())) {
             throw tableAlreadyExists(levels, tableName);
         }
+        locations.iceberg(catalog, existing == null ? null : existing.getId(), null,
+                metadata.location(), metadata.properties());
         TableEntity table = existing == null ? new TableEntity() : existing;
         if (existing == null) {
             table.setId(Paging.newId());
             table.setCatalogId(catalog.getId());
             table.setDatabaseId(database.getId());
             table.setName(tableName);
-            table.setExternal(true);
             table.markCreated(RequestContext.principal(), RequestContext.now());
         } else {
             table.touch(RequestContext.principal(), RequestContext.now());
         }
         table.setTableType(TABLE_TYPE_ICEBERG);
+        table.setExternal(true);
         applyMetadata(table, metadataLocation, document, metadata);
         tableRepository.save(table);
         projections.rebuild(table, metadata);

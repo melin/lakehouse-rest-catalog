@@ -1,6 +1,5 @@
 package io.github.melin.lakehouse.rest.paimon.service;
 
-import io.github.melin.lakehouse.rest.support.LineageRefs;
 import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
@@ -18,19 +17,21 @@ import io.github.melin.lakehouse.rest.domain.repo.TableSnapshotRepository;
 import io.github.melin.lakehouse.rest.domain.repo.TagRepository;
 import io.github.melin.lakehouse.rest.dto.CommonDtos;
 import io.github.melin.lakehouse.rest.dto.TypeDtos;
+import io.github.melin.lakehouse.rest.event.CatalogEvent;
+import io.github.melin.lakehouse.rest.event.CatalogEventPublisher;
+import io.github.melin.lakehouse.rest.event.CatalogEventType;
 import io.github.melin.lakehouse.rest.paimon.dto.PartitionDtos;
 import io.github.melin.lakehouse.rest.paimon.dto.TableDtos;
 import io.github.melin.lakehouse.rest.paimon.support.Codecs;
 import io.github.melin.lakehouse.rest.paimon.support.SchemaSupport;
 import io.github.melin.lakehouse.rest.paimon.support.TableKinds;
-import io.github.melin.lakehouse.rest.event.CatalogEvent;
-import io.github.melin.lakehouse.rest.event.CatalogEventPublisher;
-import io.github.melin.lakehouse.rest.event.CatalogEventType;
 import io.github.melin.lakehouse.rest.service.CatalogService;
 import io.github.melin.lakehouse.rest.service.DataPolicyService;
+import io.github.melin.lakehouse.rest.service.StorageLocations;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.CatalogFormat;
 import io.github.melin.lakehouse.rest.support.Json;
+import io.github.melin.lakehouse.rest.support.LineageRefs;
 import io.github.melin.lakehouse.rest.support.Paging;
 import io.github.melin.lakehouse.rest.support.Paths;
 import io.github.melin.lakehouse.rest.support.Patterns;
@@ -44,6 +45,7 @@ import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 
@@ -65,6 +67,7 @@ import tools.jackson.databind.JsonNode;
 @RequiredArgsConstructor
 @Slf4j
 public class TableService {
+    private final StorageLocations locations;
 
     private static final String OPTION_TABLE_TYPE = "type";
     private static final String DEFAULT_TABLE_TYPE = "PAIMON";
@@ -197,7 +200,7 @@ public class TableService {
      * 那批文件不归本服务端管，因此不往里写 {@code schema-0}、删表时也不删它的目录
      * （见 {@link TableMetadataService}）——与 {@link #register} 同一套取舍。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void create(String prefix, String databaseName, TableDtos.CreateTableRequest request) {
         DatabaseEntity database = tableLookup.requireDatabase(prefix, databaseName);
         String tableName = requireObjectName(request == null ? null : request.identifier(), databaseName);
@@ -226,7 +229,7 @@ public class TableService {
         // 客户端给的那种一眼可见（这就是「越界建表」的入口），而目录分配的那种看似安全，
         // 实则取决于 path-template——模板把 {warehouse} 去掉时默认值也会跑到白名单外面，
         // 那种配置错误在第一次建表时就该暴露，而不是等到有人发现表不在仓库目录里。
-        Paths.requireWithin(tablePath, catalog.getAllowedLocations());
+        locations.allocate(catalog, null, tablePath);
         TableKinds.prepareCreate(schema, tablePath, kind);
         if (!defaults.isEmpty()) {
             // 表属性里多出来的键会跟着 schema 进仓库，记一条便于回答「这个参数哪来的」
@@ -264,7 +267,7 @@ public class TableService {
      * 实体上的 {@code external=true} 也把这一点带进了后续所有写入路径，
      * 因此 alter / rollback-schema 同样不会碰它。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void register(String prefix, String databaseName, TableDtos.RegisterTableRequest request) {
         DatabaseEntity database = tableLookup.requireDatabase(prefix, databaseName);
         String tableName = requireObjectName(request == null ? null : request.identifier(), databaseName);
@@ -276,7 +279,7 @@ public class TableService {
         // 最容易被用来绕过白名单的入口（另一个是 Iceberg 的 registerTable）。
         // 判在重名检查之前：位置不合法时，先纠正它比先告诉他「表已存在」更有用。
         CatalogEntity catalog = catalogService.resolve(prefix);
-        Paths.requireWithin(path, catalog.getAllowedLocations());
+        locations.allocate(catalog, null, path);
         if (tableRepository.existsByDatabaseIdAndName(database.getId(), tableName)) {
             throw ApiException.tableAlreadyExist(tableName);
         }
@@ -343,7 +346,7 @@ public class TableService {
      * <p>每次变更生成新的 schema 版本，历史版本保留以便回滚。
      * 变更列表为空时不做任何改动，也不产生新版本。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void alter(String prefix, String databaseName, String tableName, TableDtos.AlterTableRequest request) {
         TableEntity table = tableLookup.requireForUpdate(prefix, databaseName, tableName);
         List<Map<String, Object>> changes = request == null ? null : request.changes();
