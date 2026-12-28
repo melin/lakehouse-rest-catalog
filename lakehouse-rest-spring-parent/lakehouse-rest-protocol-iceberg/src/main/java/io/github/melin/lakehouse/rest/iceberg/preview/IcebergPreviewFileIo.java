@@ -1,6 +1,7 @@
 package io.github.melin.lakehouse.rest.iceberg.preview;
 
 import io.github.melin.lakehouse.rest.service.StorageFileAccess;
+import io.github.melin.lakehouse.rest.service.StorageLocations;
 import io.github.melin.lakehouse.rest.support.SeekableBytes;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -39,19 +40,23 @@ final class IcebergPreviewFileIo implements FileIO {
 
     private final String catalogId;
 
-    IcebergPreviewFileIo(StorageFileAccess access, String catalogId) {
+    private final String root;
+
+    IcebergPreviewFileIo(StorageFileAccess access, String catalogId, String root) {
+        this.root = root;
         this.access = access;
         this.catalogId = catalogId;
     }
 
     @Override
     public InputFile newInputFile(String path) {
-        return new IcebergInputFile(access, catalogId, path, -1);
+        return newInputFile(path, -1);
     }
 
     @Override
     public InputFile newInputFile(String path, long length) {
         // 长度由调用方给时直接用：DataFile 里就有，省掉一次 getFileStatus
+        StorageLocations.requireChild(root, path);
         return new IcebergInputFile(access, catalogId, path, length);
     }
 

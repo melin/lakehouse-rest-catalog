@@ -111,6 +111,11 @@ public class StorageLocations {
 
     public void child(CatalogEntity catalog, String root, String raw) {
         check(catalog, raw);
+        requireChild(root, raw);
+    }
+
+    /** 读取清单中后续解析出的路径前，重新验证实际物理位置。 */
+    public static void requireChild(String root, String raw) {
         if (!canonical(raw).startsWith(canonical(root) + "/")) {
             throw ApiException.badRequest("Expected a location below the table root");
         }

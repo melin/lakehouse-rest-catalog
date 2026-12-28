@@ -335,6 +335,7 @@ public class IcebergTableService {
         }
         TableMetadata updated = IcebergUpdateCodec.apply(base, updates);
         locations.iceberg(catalog, table.getId(), base.location(), updated.location(), updated.properties());
+        validateReferences(catalog, updated);
 
         String newLocation = IcebergMetadataFiles.nextTableMetadataLocation(updated.location(),
                 expectedLocation);
@@ -454,6 +455,7 @@ public class IcebergTableService {
             }
             TableMetadata updated = IcebergUpdateCodec.apply(base, updates);
             locations.iceberg(catalog, table.getId(), base.location(), updated.location(), updated.properties());
+            validateReferences(catalog, updated);
             String newLocation = IcebergMetadataFiles.nextTableMetadataLocation(
                     updated.location(), expectedLocation);
             for (PlannedChange prior : planned) {
@@ -641,6 +643,7 @@ public class IcebergTableService {
         String document = fileAccess.read(catalog.getId(), metadataLocation);
         TableMetadata metadata = parseMetadata(metadataLocation, document);
         locations.child(catalog, metadata.location(), metadataLocation);
+        validateReferences(catalog, metadata);
 
         TableEntity existing = tableRepository
                 .findByCatalogIdAndDatabaseIdAndName(catalog.getId(), database.getId(), tableName)
@@ -689,6 +692,24 @@ public class IcebergTableService {
         CatalogEntity catalog = resolve(prefix);
         TableEntity table = requireIcebergTable(catalog, levels, tableName);
         return credentialService.credentials(catalog, table, levels);
+    }
+
+    // 校验元数据直接引用的文件。旧版 v1 快照也可能内嵌 manifests 数组。
+    private void validateReferences(CatalogEntity catalog, TableMetadata metadata) {
+        String root = metadata.location();
+        for (var snapshot : metadata.snapshots()) {
+            if (snapshot.manifestListLocation() != null) {
+                locations.child(catalog, root, snapshot.manifestListLocation());
+            } else {
+                var doc = Json.readTree(org.apache.iceberg.SnapshotParser.toJson(snapshot));
+                for (var path : doc.path("manifests")) {
+                    locations.child(catalog, root, path.asString());
+                }
+            }
+        }
+        metadata.statisticsFiles().forEach(file -> locations.child(catalog, root, file.path()));
+        metadata.partitionStatisticsFiles().forEach(file -> locations.child(catalog, root, file.path()));
+        metadata.previousFiles().forEach(file -> locations.child(catalog, root, file.file()));
     }
 
     // ------------------------------------------------------------------ metrics

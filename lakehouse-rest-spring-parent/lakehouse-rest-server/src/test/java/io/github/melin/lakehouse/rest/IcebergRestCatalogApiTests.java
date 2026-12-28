@@ -947,6 +947,10 @@ class IcebergRestCatalogApiTests {
                     .put("file-size-in-bytes", 512);
         }
         json(200, "POST", ns + "/tables/stats/unregister", null);
+        for (String suffix : List.of(".manifest1", ".stats1", ".part1")) {
+            Files.writeString(localFile(file), doc.toString().replace(file + suffix, WAREHOUSE + "/other/file"));
+            json(400, "POST", ns + "/register", "{\"name\":\"stats\",\"metadata-location\":\"" + file + "\"}");
+        }
         Files.writeString(localFile(file), doc.toString());
         json(200, "POST", ns + "/register", "{\"name\":\"stats\",\"metadata-location\":\"" + file + "\"}");
         var refs = json(200, "GET", ns + "/tables/stats?snapshots=refs", null);

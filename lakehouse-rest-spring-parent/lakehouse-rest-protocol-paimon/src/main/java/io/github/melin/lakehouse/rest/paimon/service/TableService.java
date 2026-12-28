@@ -463,6 +463,14 @@ public class TableService {
             throw ApiException.badRequest("tableId does not match the addressed table");
         }
         TableDtos.Snapshot snapshot = request.snapshot();
+        // Paimon 在对应的 manifest 或 statistics 目录下按文件名解析引用。
+        for (String name : new String[]{snapshot.baseManifestList(), snapshot.deltaManifestList(),
+                snapshot.changelogManifestList(), snapshot.indexManifest(), snapshot.statistics()}) {
+            if (name != null && (name.isBlank() || name.equals(".") || name.equals("..")
+                    || name.matches(".*[/\\\\:%?#].*") || name.chars().anyMatch(Character::isISOControl))) {
+                throw ApiException.badRequest("Expected a local snapshot file name");
+            }
+        }
         if (snapshot.id() == null) {
             throw ApiException.badRequest("snapshot.id is required");
         }

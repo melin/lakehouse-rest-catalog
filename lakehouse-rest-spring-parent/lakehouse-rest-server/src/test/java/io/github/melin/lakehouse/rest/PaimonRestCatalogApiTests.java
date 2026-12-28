@@ -218,6 +218,12 @@ class PaimonRestCatalogApiTests {
                 "base.manifest", "delta.manifest", null, "index.manifest",
                 "tester", "1", "APPEND", System.currentTimeMillis(),
                 Map.of("bucket-0", 12L), 100L, 100L, 0L, 5L, null);
+        for (String bad : List.of("../foreign", "s3://bucket/elsewhere", "%2e%2e", "a\\b")) {
+            var invalid = new TableDtos.Snapshot(1, "uuid-1", 1L, 1L, bad, "delta.manifest", null, null,
+                    "tester", "1", "APPEND", System.currentTimeMillis(), Map.of(), 1L, 1L, 0L, null, null);
+            assertEquals(400, assertThrows(ApiException.class, () -> tableService.commit(PREFIX, database,
+                    "orders", new TableDtos.CommitTableRequest(created.id(), null, invalid, null))).getStatus());
+        }
         TableDtos.CommitTableResponse committed = tableService.commit(PREFIX, database, "orders",
                 new TableDtos.CommitTableRequest(created.id(), null, snapshot, null));
         assertTrue(committed.success());

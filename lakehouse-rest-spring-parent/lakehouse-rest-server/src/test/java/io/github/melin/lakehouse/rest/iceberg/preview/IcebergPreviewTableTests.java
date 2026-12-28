@@ -126,7 +126,7 @@ class IcebergPreviewTableTests {
             throws Exception {
         var tables = new org.apache.iceberg.hadoop.HadoopTables(new org.apache.hadoop.conf.Configuration());
         var live = tables.create(SCHEMA, dir.resolve("live").toUri().toString());
-        var output = live.io().newOutputFile(dir.resolve("rows.parquet").toUri().toString());
+        var output = live.io().newOutputFile(dir.resolve("live/rows.parquet").toUri().toString());
         var writer = org.apache.iceberg.parquet.Parquet.write(output).schema(SCHEMA)
                 .createWriterFunc(org.apache.iceberg.data.parquet.GenericParquetWriter::create)
                 .<org.apache.iceberg.data.Record>build();
@@ -190,8 +190,12 @@ class IcebergPreviewTableTests {
         assertEquals(List.of(List.of(1L)), selected.rows());
         // 同一个文件在没有上下界的清单中必须打开，不能把统计缺失理解成无匹配行。
         var plain = tables.create(SCHEMA, dir.resolve("plain").toUri().toString());
+        var copy = java.nio.file.Files.copy(dir.resolve("live/rows.parquet"), dir.resolve("plain/rows.parquet"));
+        var io = new IcebergPreviewFileIo(access, "cat", live.location());
+        assertThrows(ApiException.class, () -> io.newInputFile(copy.toUri().toString()));
+        assertThrows(ApiException.class, () -> io.newInputFile(copy.toUri().toString(), writer.length()));
         plain.newAppend().appendFile(org.apache.iceberg.DataFiles.builder(plain.spec())
-                .withPath(output.location()).withFileSizeInBytes(writer.length()).withRecordCount(2).build()).commit();
+                .withPath(copy.toUri().toString()).withFileSizeInBytes(writer.length()).withRecordCount(2).build()).commit();
         var baseline = new IcebergPreviewTable(access, "cat",
                 ((org.apache.iceberg.BaseTable) plain).operations().current(), "plain", null);
         var bound = new io.github.melin.lakehouse.rest.preview.PreviewFilters.Compiled(0, "ge", 2, Kind.NUMBER);

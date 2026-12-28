@@ -77,9 +77,7 @@ public class IcebergPreviewTable implements PreviewTable {
     /** 每读这么多行看一次截止时间；逐行取 {@code nanoTime} 在热点循环里并不便宜。 */
     private static final int DEADLINE_CHECK_EVERY = 512;
 
-    private final StorageFileAccess fileAccess;
-
-    private final String catalogId;
+    private final IcebergPreviewFileIo io;
 
     private final Table table;
 
@@ -111,10 +109,7 @@ public class IcebergPreviewTable implements PreviewTable {
      */
     IcebergPreviewTable(StorageFileAccess fileAccess, String catalogId, TableMetadata metadata,
                         String name, Long requestedSnapshot) {
-        this.fileAccess = fileAccess;
-        this.catalogId = catalogId;
-
-        IcebergPreviewFileIo io = new IcebergPreviewFileIo(fileAccess, catalogId);
+        this.io = new IcebergPreviewFileIo(fileAccess, catalogId, metadata.location());
         this.table = new BaseTable(new StaticTableOperations(metadata, io), name);
 
         Snapshot current = metadata.currentSnapshot();
@@ -345,7 +340,6 @@ public class IcebergPreviewTable implements PreviewTable {
      * 在拿到 Java 值之后判——那一层与格式无关，两个面共用一套语义。
      */
     private CloseableIterable<Record> records(FileScanTask task, Schema expected) {
-        IcebergPreviewFileIo io = new IcebergPreviewFileIo(fileAccess, catalogId);
         DeleteFilter<Record> deletes = new GenericDeleteFilter(io, task, schema, expected);
         Schema readSchema = deletes.requiredSchema();
         Map<Integer, ?> constants =
