@@ -288,5 +288,17 @@
 				</dependency>
 			</dependencies>
 		</profile>
+		<!-- 独立验收，不与 Paimon 的同名静态插件一起注册。 -->
+		<profile>
+			<id>cloud-refresh</id>
+			<dependencies>
+				<dependency>
+					<groupId>io.github.melin</groupId>
+					<artifactId>lakehouse-rest-engine-storage</artifactId>
+					<version>${project.version}</version>
+					<scope>test</scope>
+				</dependency>
+			</dependencies>
+		</profile>
 	</profiles>
 </project>
