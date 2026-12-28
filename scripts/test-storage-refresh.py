@@ -4,6 +4,7 @@ import base64
 import http.client
 import json
 import logging
+import shutil
 import os
 from pathlib import Path
 import secrets
@@ -149,7 +150,8 @@ def post(path, payload):
 
 def seed():
     for name, fmt in (("pa", "PAIMON"), ("ic", "ICEBERG"), ("la", "LANCE")):
-        storage = dict(storageType="S3", allowedLocations=[f"s3://matrix/{name}"],
+        storage = dict(storageType="S3", storageVendor="AWS", authMethod="ASSUME_ROLE",
+                       credentialSource="ACCESS_KEY", allowedLocations=[f"s3://matrix/{name}"],
                        region="us-east-1", endpoint=endpoint, stsEndpoint=issuer,
                        pathStyleAccess=True, roleArn=f"arn:aws:iam::123456789012:role/fixture-{name}",
                        accessKeyId="fixture", secretAccessKey=secrets.token_hex(16))
@@ -226,9 +228,13 @@ if __name__ == "__main__":
         assert client.put("/matrix", base_url="http://127.0.0.1").status_code == 200
     endpoint, issuer, base = start(store), start(sts), start(catalog)
     with tempfile.TemporaryDirectory() as tmp:
+        jar = shutil.copyfile(JAR, Path(tmp, "fixture-server.jar"))
         env = dict(os.environ, LAKEHOUSE_REST_STORAGE_CREDENTIAL_SECRET_KEY=base64.b64encode(os.urandom(32)).decode())
-        process = subprocess.Popen([os.path.join(env["JAVA_HOME"], "bin/java"), "-Xmx850m", "-jar", str(JAR),
+        process = subprocess.Popen([os.path.join(env["JAVA_HOME"], "bin/java"), "-Xmx850m", "-jar", str(jar),
             "--spring.profiles.active=h2", f"--server.address={HOST}", f"--server.port={port}",
+            "--lakehouse.rest.storage.authentication.allow-custom-endpoint=true",
+            "--lakehouse.rest.storage.authentication.allow-http-endpoint=true",
+            f"--lakehouse.rest.storage.authentication.allowed-endpoints={endpoint},{issuer}",
             "--lakehouse.rest.auth.enabled=true", "--lakehouse.rest.auth.tokens[0]=root",
             "--lakehouse.rest.auth.tokens[1]=reader", "--lakehouse.rest.credential.cache-expire-ratio=0.02",
             "--lakehouse.rest.authorization.enabled=true", "--lakehouse.rest.authorization.service-admins[0]=root",
@@ -248,12 +254,23 @@ if __name__ == "__main__":
                 raise TimeoutError("server did not become ready")
             seed()
             check_denials()
-            subprocess.run(["mvn", "-o", "-fae", "-pl", ":lakehouse-rest-spark-3.5,:lakehouse-rest-spark-4.1",
-                            "-am", "test", "-Dtest=StorageRefreshTests", "-Dsurefire.failIfNoSpecifiedTests=false",
-                            "-Dlakehouse.refresh.port=" + base.rsplit(":", 1)[1], "-Dlakehouse.refresh.store=" + endpoint],
-                           check=True, timeout=480, env=dict(os.environ, SPARK_LOCAL_IP=HOST))
-            if completed != {"3.5": 3, "4.1": 3}:
-                raise RuntimeError("expected three protocols on each Spark version")
+            engines = os.getenv("REFRESH_ENGINES", "spark,flink").split(",")
+            if not set(engines) <= {"spark", "flink"}:
+                raise ValueError("REFRESH_ENGINES must contain spark or flink")
+            if "spark" in engines:
+                subprocess.run(["mvn", "-o", "-fae", "-pl", ":lakehouse-rest-spark-3.5,:lakehouse-rest-spark-4.1",
+                                "-am", "test", "-Dtest=StorageRefreshTests", "-Dsurefire.failIfNoSpecifiedTests=false",
+                                "-Dlakehouse.refresh.port=" + base.rsplit(":", 1)[1], "-Dlakehouse.refresh.store=" + endpoint],
+                               check=True, timeout=480, env=dict(os.environ, SPARK_LOCAL_IP=HOST))
+                if completed != {"3.5": 3, "4.1": 3}:
+                    raise RuntimeError("expected three protocols on each Spark version")
+            if "flink" in engines:
+                for version in ("1.20", "2.3"):
+                    subprocess.run(["mvn", "-o", "-pl", ":lakehouse-rest-flink-" + version,
+                                    "test", "-Dtest=FlinkStorageRefreshTests", "-Dlakehouse.refresh.flink=" + version,
+                                    "-Dlakehouse.refresh.port=" + base.rsplit(":", 1)[1]], check=True, timeout=300)
+                    if completed.get("flink." + version) != 1:
+                        raise RuntimeError("Flink refresh test did not complete: " + version)
         finally:
             process.terminate()
             try:

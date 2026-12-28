@@ -69,6 +69,13 @@
 			<artifactId>flink-runtime</artifactId>
 		</dependency>
 
+		<!-- 临期读取测试需要真实 S3 插件，不进入生产连接器。 -->
+		<dependency>
+			<groupId>org.apache.paimon</groupId>
+			<artifactId>paimon-s3</artifactId>
+			<version>${paimon.version}</version>
+			<scope>test</scope>
+		</dependency>
 		<dependency>
 			<groupId>org.apache.paimon</groupId>
 			<artifactId>${paimon.flink.artifact}</artifactId>
