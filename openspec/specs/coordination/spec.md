@@ -67,3 +67,8 @@
 - [SchedulerLease.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SchedulerLease.java)
 - [SideEffectOutboxTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SideEffectOutboxTests.java)
 - [SideEffectOutbox.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SideEffectOutbox.java)
+
+#### Scenario: 清理中断与跨修订积压
+
+- **WHEN** 部分文件删除失败、进程在删除后确认前退出，或旧修订占满首批任务
+- **THEN** 当次调度先回收超时领取，再按有效域修订筛选候选行后分页。重复删除已不存在的目录可以确认，旧领取不得覆盖新结果。达到重试上限仍保留失败记录和路径占用。

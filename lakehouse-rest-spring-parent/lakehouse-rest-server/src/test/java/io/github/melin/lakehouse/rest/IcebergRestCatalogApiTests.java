@@ -1000,6 +1000,55 @@ class IcebergRestCatalogApiTests {
         assertEquals(doc.toString(), json(200, "GET", ns + "/tables/stats?snapshots=all", null).get("metadata").toString());
     }
 
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    private io.github.melin.lakehouse.rest.service.StorageFileAccess purgeFiles;
+
+    @Test
+    @Order(65)
+    void partialPurgeAndLostConfirmationRecoverWithoutDeletingReplacement(
+            @Autowired io.github.melin.lakehouse.rest.domain.repo.SideEffectOutboxRepository rows) throws Exception {
+        json(200, "POST", BASE + "/namespaces", "{\"namespace\":[\"purge_retry\"]}");
+        String tables = BASE + "/namespaces/purge_retry/tables";
+        var created = json(200, "POST", tables, createTableBody("old"));
+        String root = created.get("metadata").get("location").asString();
+        Path file = localFile(created.get("metadata-location").asString());
+        Path leftover = Files.writeString(file.resolveSibling("partial.avro"), "leftover");
+        status(204, "DELETE", tables + "/old?purgeRequested=true");
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        org.mockito.Mockito.doAnswer(invocation -> {
+            if (attempts.incrementAndGet() == 1) {
+                Files.delete(file);
+                throw new IllegalStateException("partial deletion?signature=hidden");
+            }
+            return invocation.callRealMethod();
+        }).when(purgeFiles).deleteDirectory(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.eq(root));
+        dispatcher.tick();
+        var row = rows.findAll().stream().filter(r -> "TABLE_PURGE".equals(r.getType())
+                && r.getPayload().contains("purge_retry")).findFirst().orElseThrow();
+        assertEquals("NEW", row.getStatus());
+        assertEquals(1, row.getAttempt());
+        assertFalse(row.getLastError().contains("hidden"));
+        assertTrue(Files.exists(leftover));
+        json(409, "POST", tables, createTableBody("old"));
+        row.setNextRetryAt(0L);
+        rows.save(row);
+        // 模拟第二次领取后文件已删，确认前进程退出。旧尝试不能再确认第三次领取。
+        assertEquals(1, rows.claim(row.getId(), 1, 1L));
+        assertTrue(purgeFiles.deleteDirectory(
+                io.github.melin.lakehouse.rest.support.Json.read(row.getPayload(),
+                        io.github.melin.lakehouse.rest.service.PurgeQueue.Task.class).catalogId(), root));
+        assertTrue(Files.notExists(leftover));
+        dispatcher.tick();
+        var done = rows.findById(row.getId()).orElseThrow();
+        assertEquals("CONFIRMED", done.getStatus());
+        assertEquals(3, done.getAttempt());
+        assertEquals(0, rows.reschedule(row.getId(), 2, 0, "late", 1));
+        var replacement = json(200, "POST", tables, createTableBody("old"));
+        dispatcher.tick();
+        assertTrue(Files.exists(localFile(replacement.get("metadata-location").asString())));
+    }
+
     @Test
     @Order(62)
     void guardedCommitAndDeferredPurge(

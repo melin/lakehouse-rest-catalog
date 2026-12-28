@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import io.github.melin.lakehouse.rest.support.Json;
 import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.config.RealmTasks;
+import io.github.melin.lakehouse.rest.domain.repo.SideEffectOutboxRepository;
 import io.github.melin.lakehouse.rest.service.SchedulerLease;
 import io.github.melin.lakehouse.rest.service.OptimizationJobService;
 import io.github.melin.lakehouse.rest.support.OptimizationOptions.Action;
@@ -394,6 +395,29 @@ class RealmDirectoryLiveTests {
         ops.call(409, "POST", list, operator, body);
     }
 
+    private void verifyOutboxPage(Node member, String oldScope, String current) {
+        var rows = member.app.getBean(SideEffectOutboxRepository.class);
+        var sql = member.store.sql;
+        String prefix = "fixture-" + suffix + "-";
+        // 人工构造的行只用来验证分页，在未来到期，后台线程不能领取。
+        long future = System.currentTimeMillis() + 86_400_000L;
+        try {
+            for (int i = 0; i <= 50; i++) {
+                String id = prefix + i;
+                sql.update("insert into lakehouse_realm_work(kind,task_id,realm_scope) values ('OUTBOX',?,?)",
+                        id, i == 50 ? current : oldScope);
+                sql.update("insert into lakehouse_side_effect_outbox(id,idempotency_key,type,status,attempt,next_retry_at)"
+                        + " values (?,?,'TABLE_PURGE','NEW',0,?)", id, id, future + i);
+            }
+            var page = rows.dueInRealm(current, future + 51, 0);
+            assertTrue(page.stream().anyMatch(row -> row.getId().equals(prefix + 50)));
+            assertFalse(page.stream().anyMatch(row -> row.getId().equals(prefix + 1)));
+        } finally {
+            sql.update("delete from lakehouse_side_effect_outbox where id like ?", prefix + "%");
+            sql.update("delete from lakehouse_realm_work where kind='OUTBOX' and task_id like ?", prefix + "%");
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"mysql", "postgresql"})
     void directoryAndMembers(String vendor) throws Exception {
@@ -531,9 +555,11 @@ class RealmDirectoryLiveTests {
                     ops.transition(a, "PAUSED", 1, 412);
                     var scheduler = first.app.getBean(SchedulerLease.class);
                     Runnable queued;
+                    String oldScope;
                     try (var before = scheduler.acquire(SchedulerLease.CHANNEL_DISPATCH)) {
                         assertTrue(before.held());
                         queued = first.app.getBean(RealmTasks.class).capture(() -> fail("旧队列不能恢复执行"));
+                        oldScope = RequestContext.realm().namespace();
                         ops.transition(a, "PAUSED", 2, 200);
                         assertTrue(before.lost());
                     }
@@ -544,6 +570,10 @@ class RealmDirectoryLiveTests {
                     replica.call(403, "POST", OAUTH, null, exchange);
                     other.call(200, "GET", INFO, bob, null);
                     ops.transition(a, "ACTIVE", 3, 200);
+                    try (var resumed = scheduler.acquire(SchedulerLease.CHANNEL_DISPATCH)) {
+                        assertTrue(resumed.held());
+                        verifyOutboxPage(first, oldScope, RequestContext.realm().namespace());
+                    }
                     queued.run();
                     assertTrue(RequestContext.boundRealm().isEmpty());
                     expect(403, replica.quality(first.login(), run, callback, null));

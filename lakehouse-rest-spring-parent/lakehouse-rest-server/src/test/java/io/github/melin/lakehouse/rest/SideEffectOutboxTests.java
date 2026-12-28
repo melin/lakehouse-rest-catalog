@@ -142,7 +142,7 @@ class SideEffectOutboxTests {
         long due = row.getNextRetryAt();
         assertEquals(0, repository.claim(row.getId(), 0, due - 1));
         assertEquals(1, repository.claim(row.getId(), 0, due));
-        assertEquals(1, repository.releaseStuck(due + 10, due + 5));
+        assertEquals(1, repository.releaseStuck(due + 10, due + 5, SideEffectOutboxDispatcher.MAX_ATTEMPTS));
         assertEquals(0, repository.claim(row.getId(), 0, due + 11));
         assertEquals(1, repository.claim(row.getId(), 1, due + 11));
         long before = auditEventRepository.count();
@@ -170,6 +170,26 @@ class SideEffectOutboxTests {
         assertEquals(before + 1, auditEventRepository.count(),
                 "事件要真的投给监听器（审计监听器写一行）");
         assertNotNull(row.getUpdatedAt());
+    }
+
+    @Test
+    void repeatedPurgeCrashesExhaustTheSameRetryBudget() {
+        var row = new SideEffectOutboxEntity();
+        row.setId(UUID.randomUUID().toString());
+        row.setIdempotencyKey("purge:" + row.getId());
+        row.setType("TABLE_PURGE");
+        row.setPayload("{}");
+        row.setStatus(SideEffectOutboxEntity.SENDING);
+        row.setAttempt(SideEffectOutboxDispatcher.MAX_ATTEMPTS);
+        row.setNextRetryAt(0L);
+        row.setUpdatedAt(1L);
+        repository.save(row);
+        dispatcher.tick();
+        dispatcher.tick();
+        var failed = repository.findById(row.getId()).orElseThrow();
+        assertEquals(SideEffectOutboxEntity.FAILED, failed.getStatus());
+        assertEquals(SideEffectOutboxDispatcher.MAX_ATTEMPTS, failed.getAttempt());
+        assertEquals("Purge confirmation timed out", failed.getLastError());
     }
 
     /** 投递失败的副作用退避重排，重试封顶之后转 {@code FAILED}，不会无限刷。 */

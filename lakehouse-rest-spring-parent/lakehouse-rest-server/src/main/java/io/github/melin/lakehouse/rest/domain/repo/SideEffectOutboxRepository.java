@@ -36,6 +36,17 @@ public interface SideEffectOutboxRepository extends JpaRepository<SideEffectOutb
     List<SideEffectOutboxEntity> findTop50ByStatusAndNextRetryAtLessThanEqualOrderByNextRetryAtAsc(
             String status, long now);
 
+    /** MEMBER 必须先按当前修订筛选再分页，避免旧域积压堵住当前队列。 */
+    @Query(value = """
+            select o.* from lakehouse_side_effect_outbox o
+            join lakehouse_realm_work w on w.task_id=o.id and w.kind='OUTBOX'
+            where w.realm_scope=:scope and o.status='NEW' and o.next_retry_at<=:now
+              and (:allTypes=1 or o.type='TABLE_PURGE')
+            order by o.next_retry_at, o.id limit 50
+            """, nativeQuery = true)
+    List<SideEffectOutboxEntity> dueInRealm(@Param("scope") String scope, @Param("now") long now,
+                                            @Param("allTypes") int allTypes);
+
     /** 幂等键是否已登记：写入方先查再写，避免唯一键冲突把业务事务标成 rollback-only。 */
     boolean existsByIdempotencyKey(String idempotencyKey);
 
@@ -93,9 +104,15 @@ public interface SideEffectOutboxRepository extends JpaRepository<SideEffectOutb
      */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Transactional
-    @Query("update SideEffectOutboxEntity o set o.status = 'NEW', o.nextRetryAt = :now, o.updatedAt = :now"
-            + " where o.status = 'SENDING' and o.updatedAt < :staleBefore")
-    int releaseStuck(@Param("now") long now, @Param("staleBefore") long staleBefore);
+    @Query("""
+            update SideEffectOutboxEntity o set
+              o.status = case when o.type = 'TABLE_PURGE' and o.attempt >= :limitAttempts then 'FAILED' else 'NEW' end,
+              o.lastError = case when o.type = 'TABLE_PURGE' then 'Purge confirmation timed out' else o.lastError end,
+              o.nextRetryAt = :now, o.updatedAt = :now
+            where o.status = 'SENDING' and o.updatedAt < :staleBefore
+            """)
+    int releaseStuck(@Param("now") long now, @Param("staleBefore") long staleBefore,
+                     @Param("limitAttempts") int limitAttempts);
 
     /** 清理已确认的旧行（由调度节拍按保留期调用，避免表无限增长）。 */
     @Modifying(clearAutomatically = true, flushAutomatically = true)

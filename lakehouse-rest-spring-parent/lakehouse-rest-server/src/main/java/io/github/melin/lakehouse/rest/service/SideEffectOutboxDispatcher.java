@@ -1,6 +1,7 @@
 package io.github.melin.lakehouse.rest.service;
 
 import io.github.melin.lakehouse.rest.config.RealmTasks;
+import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.domain.entity.SideEffectOutboxEntity;
 import io.github.melin.lakehouse.rest.domain.repo.SideEffectOutboxRepository;
@@ -76,16 +77,20 @@ public class SideEffectOutboxDispatcher {
                         SchedulerLease.CHANNEL_OUTBOX);
                 return;
             }
-            deliverDue(scope, now);
             releaseStuck(now);
-            purgeConfirmed(now);
+            if (scope.lost()) return;
+            deliverDue(scope, now);
+            if (!scope.lost()) purgeConfirmed(now);
         }
     }
 
     private void deliverDue(SchedulerLease.Lease scope, long now) {
-        var due = properties.getEvent().isOutboxEnabled() ? outbox.due(now)
-                : repository.findTop50ByTypeAndStatusAndNextRetryAtLessThanEqualOrderByNextRetryAtAsc(
-                        "TABLE_PURGE", SideEffectOutboxEntity.NEW, now);
+        boolean events = properties.getEvent().isOutboxEnabled();
+        var due = RequestContext.managedRealm()
+                .map(realm -> repository.dueInRealm(realm.namespace(), now, events ? 1 : 0))
+                .orElseGet(() -> events ? outbox.due(now)
+                        : repository.findTop50ByTypeAndStatusAndNextRetryAtLessThanEqualOrderByNextRetryAtAsc(
+                                "TABLE_PURGE", SideEffectOutboxEntity.NEW, now));
         for (SideEffectOutboxEntity row : due) {
             if (scope.lost()) {
                 log.warn("stop outbox delivery: lease {} was taken over", scope.channel());
@@ -114,7 +119,9 @@ public class SideEffectOutboxDispatcher {
      */
     private void reschedule(SideEffectOutboxEntity row, long now, RuntimeException cause) {
         int attempt = row.getAttempt() + 1;
-        String error = truncate(cause.getMessage(), 1000);
+        // FileIO 异常可能包含临时签名 URL。清理任务只记录异常类别，不落盘原始地址。
+        String error = "TABLE_PURGE".equals(row.getType())
+                ? "Purge failed: " + cause.getClass().getSimpleName() : truncate(cause.getMessage(), 1000);
         if (attempt >= MAX_ATTEMPTS) {
             repository.markFailed(row.getId(), attempt, error, now);
             log.error("side effect {} failed after {} attempts, giving up: {}",
@@ -128,7 +135,7 @@ public class SideEffectOutboxDispatcher {
     }
 
     private void releaseStuck(long now) {
-        int released = repository.releaseStuck(now, now - STUCK_WINDOW_MILLIS);
+        int released = repository.releaseStuck(now, now - STUCK_WINDOW_MILLIS, MAX_ATTEMPTS);
         if (released > 0) {
             // 这些行可能已经被投递过（消费者在 markDelivered 前被 kill）：
             // 重投靠下游幂等，这也是 outbox 与业务幂等必须同时存在的原因
