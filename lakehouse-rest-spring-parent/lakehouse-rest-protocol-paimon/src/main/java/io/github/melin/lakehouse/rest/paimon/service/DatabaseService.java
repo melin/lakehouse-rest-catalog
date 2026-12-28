@@ -190,6 +190,7 @@ public class DatabaseService {
             }
         }
 
+        StorageLocations.requireStableRoot(database, options);
         database.setOptions(options);
         locations.namespace(catalogService.resolveForFormat(prefix, CatalogFormat.PAIMON), database);
         database.touch(RequestContext.principal(), RequestContext.now());
@@ -215,7 +216,7 @@ public class DatabaseService {
         return new DatabaseDtos.GetDatabaseResponse(
                 database.getId(),
                 database.getName(),
-                database.getLocation(),
+                StorageLocations.effectiveRoot(database),
                 new LinkedHashMap<>(database.getOptions()),
                 database.getOwner(),
                 database.getCreatedAt(),

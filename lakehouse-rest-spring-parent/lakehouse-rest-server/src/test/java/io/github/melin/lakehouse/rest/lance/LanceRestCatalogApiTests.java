@@ -170,6 +170,17 @@ class LanceRestCatalogApiTests {
                 .get("namespaces").size());
     }
 
+    @Test
+    @Order(7)
+    void customLocationIsInheritedAndCannotBeClearedByOverwrite() throws Exception {
+        String root = WAREHOUSE + "/lance_custom";
+        String path = "/lance/v1/namespace/" + CATALOG + "%24custom/create";
+        json(200, "POST", path, "{\"properties\":{\"location\":\"" + root + "\"}}");
+        var result = json(200, "POST", "/lance/v1/table/" + CATALOG + "%24custom%24t/declare", "{}");
+        assertEquals(root + "/t.lance", result.get("location").asString());
+        json(400, "POST", path + "?mode=overwrite", "{\"properties\":{}}");
+    }
+
     /**
      * body 里的 {@code id} 两种形状都收：层级数组（规范/真客户端）与拼接串（控制台）。
      *

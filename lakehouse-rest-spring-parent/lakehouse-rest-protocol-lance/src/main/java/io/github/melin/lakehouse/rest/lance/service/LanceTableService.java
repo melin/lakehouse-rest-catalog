@@ -245,7 +245,7 @@ public class LanceTableService {
         }
 
         String location = request == null || request.location() == null || request.location().isBlank()
-                ? support.defaultLocation(catalog, parsee.schema(), parsee.table())
+                ? support.defaultLocation(catalog, database, parsee.table())
                 : request.location();
         locations.allocate(catalog, null, location);
 

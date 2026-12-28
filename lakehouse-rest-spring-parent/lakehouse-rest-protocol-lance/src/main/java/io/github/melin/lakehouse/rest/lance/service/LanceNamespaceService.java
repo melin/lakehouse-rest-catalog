@@ -79,6 +79,7 @@ public class LanceNamespaceService {
                 case "exist_ok" -> new LanceDtos.CreateNamespaceResponse(
                         parsee.join(delimiter), optionsOf(existing));
                 case "overwrite" -> {
+                    StorageLocations.requireStableRoot(existing, properties);
                     existing.setOptions(properties);
                     locations.namespace(catalog, existing);
                     existing.touch(RequestContext.auditPrincipal(), RequestContext.now());

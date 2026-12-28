@@ -189,6 +189,7 @@ public class IcebergNamespaceService {
                 }
             }
         }
+        StorageLocations.requireStableRoot(database, options);
         database.setOptions(options);
         locations.namespace(resolve(prefix), database);
         database.touch(RequestContext.principal(), RequestContext.now());
@@ -298,6 +299,11 @@ public class IcebergNamespaceService {
             throw ApiException.badRequest("namespace must not be empty");
         }
         return result;
+    }
+
+    String defaultLocation(CatalogEntity catalog, DatabaseEntity database, String name) {
+        return StorageLocations.defaultLocation(database, name,
+                Paths.tableLocation(properties.getPathTemplate(), catalog.getWarehouse(), database.getName(), name));
     }
 
     private Map<String, String> optionsOf(DatabaseEntity database) {

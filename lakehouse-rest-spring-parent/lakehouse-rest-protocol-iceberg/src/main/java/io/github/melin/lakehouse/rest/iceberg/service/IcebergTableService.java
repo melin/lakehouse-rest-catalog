@@ -26,7 +26,6 @@ import io.github.melin.lakehouse.rest.support.Json;
 import io.github.melin.lakehouse.rest.support.LineageRefs;
 import io.github.melin.lakehouse.rest.support.NamespacePaths;
 import io.github.melin.lakehouse.rest.support.Paging;
-import io.github.melin.lakehouse.rest.support.Paths;
 import io.github.melin.lakehouse.rest.support.ResourceType;
 import io.github.melin.lakehouse.rest.support.TableDefaults;
 import java.time.OffsetDateTime;
@@ -252,8 +251,7 @@ public class IcebergTableService {
         tableProperties.putIfAbsent(PROPERTY_CREATED_AT, OffsetDateTime.now(ZoneOffset.UTC).toString());
 
         String location = request.location() == null || request.location().isBlank()
-                ? Paths.tableLocation(properties.getPathTemplate(), catalog.getWarehouse(),
-                        database.getName(), tableName)
+                ? namespaceService.defaultLocation(catalog, database, tableName)
                 : request.location();
         // 落在 allowedLocations 之外直接 400。默认位置不豁免：它由 path-template 与
         // warehouse 推出，模板一旦把 {warehouse} 去掉，默认值同样会跑到白名单外面。

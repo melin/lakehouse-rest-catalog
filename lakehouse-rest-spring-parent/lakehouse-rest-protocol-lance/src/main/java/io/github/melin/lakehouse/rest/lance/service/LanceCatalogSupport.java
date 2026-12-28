@@ -10,6 +10,7 @@ import io.github.melin.lakehouse.rest.lance.support.LanceManifest;
 import io.github.melin.lakehouse.rest.lance.support.LanceTagFiles;
 import io.github.melin.lakehouse.rest.lance.support.LanceVersionNaming;
 import io.github.melin.lakehouse.rest.service.CatalogService;
+import io.github.melin.lakehouse.rest.service.StorageLocations;
 import io.github.melin.lakehouse.rest.service.StorageRuntimePolicy;
 import io.github.melin.lakehouse.rest.service.StorageFileAccess;
 import io.github.melin.lakehouse.rest.config.RequestContext;
@@ -134,14 +135,15 @@ public class LanceCatalogSupport {
      *
      * @throws LanceErrors.LanceException catalog 没有配置 warehouse 时（400）
      */
-    public String defaultLocation(CatalogEntity catalog, String schema, String table) {
+    public String defaultLocation(CatalogEntity catalog, DatabaseEntity database, String table) {
         String warehouse = catalog.getWarehouse();
         if (warehouse == null || warehouse.isBlank()) {
             throw LanceErrors.invalidInput("catalog \"" + catalog.getPrefix()
                     + "\" has no warehouse configured; location must be given explicitly");
         }
         String template = properties.getPathTemplate();
-        String base = Paths.tableLocation(template, warehouse, schema, table);
+        String base = StorageLocations.defaultLocation(database, table,
+                Paths.tableLocation(template, warehouse, database.getName(), table));
         return base.endsWith(DATASET_SUFFIX) ? base : base + DATASET_SUFFIX;
     }
 

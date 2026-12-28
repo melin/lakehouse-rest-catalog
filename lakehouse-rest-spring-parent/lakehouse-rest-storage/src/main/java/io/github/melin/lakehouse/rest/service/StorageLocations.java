@@ -130,9 +130,29 @@ public class StorageLocations {
         if (!root.equals(previous)) allocate(catalog, id, root);
     }
 
+    public static String effectiveRoot(DatabaseEntity db) {
+        return db.getOptions() == null ? db.getLocation() : db.getOptions().getOrDefault("location", db.getLocation());
+    }
+
+    /** 属性更新不能迁移命名空间，包括删除自定义位置回退到默认目录。 */
+    public static void requireStableRoot(DatabaseEntity db, Map<String, String> options) {
+        String next = options.getOrDefault("location", db.getLocation());
+        if (next == null || !next.equals(effectiveRoot(db))) {
+            throw ApiException.badRequest("Namespace location cannot be changed");
+        }
+    }
+
+    public static String defaultLocation(DatabaseEntity db, String name, String fallback) {
+        if (db.getOptions() == null || !db.getOptions().containsKey("location")) return fallback;
+        String root = effectiveRoot(db);
+        canonical(root);
+        String path = Paths.trimTrailingSlash(root) + "/" + name;
+        requireChild(root, path);
+        return path;
+    }
+
     public void namespace(CatalogEntity catalog, DatabaseEntity db) {
-        String custom = db.getOptions() == null ? null : db.getOptions().get("location");
-        String path = custom == null ? db.getLocation() : custom;
+        String path = effectiveRoot(db);
         check(catalog, path);
         check(catalog, db.getLocation());
         String target = canonical(path);

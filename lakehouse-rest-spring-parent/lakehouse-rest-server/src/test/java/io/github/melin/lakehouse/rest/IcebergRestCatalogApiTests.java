@@ -924,6 +924,43 @@ class IcebergRestCatalogApiTests {
     private io.github.melin.lakehouse.rest.service.SideEffectOutboxDispatcher dispatcher;
 
     @Test
+    @Order(60)
+    void customNamespaceOwnsNewObjectsAndCannotMoveByEditingProperties() throws Exception {
+        String root = WAREHOUSE + "/custom_ns_root";
+        String ns = BASE + "/namespaces/custom_ns";
+        json(200, "POST", BASE + "/namespaces", """
+                {"namespace":["custom_ns"],"properties":{"location":"%s"}}
+                """.formatted(root));
+        var table = json(200, "POST", ns + "/tables", createTableBody("orders"));
+        assertEquals(root + "/orders", table.get("metadata").get("location").asString());
+        var view = json(200, "POST", ns + "/views", """
+                {"name":"v","schema":%s,"view-version":{"version-id":1,"timestamp-ms":1700000000000,
+                 "schema-id":0,"summary":{},"default-namespace":["custom_ns"],
+                 "representations":[{"type":"sql","sql":"SELECT 1","dialect":"spark"}]}}
+                """.formatted(SCHEMA));
+        assertTrue(view.get("metadata-location").asString().startsWith(root + "/v/metadata/"));
+        json(400, "POST", ns + "/properties", "{\"removals\":[\"location\"]}");
+        json(400, "POST", ns + "/properties", "{\"updates\":{\"location\":\"" + root + "_new\"}}");
+        json(200, "POST", ns + "/properties", "{\"updates\":{\"owner\":\"qa\"}}");
+        assertEquals(root, json(200, "GET", ns, null).get("properties").get("location").asString());
+
+        String update = """
+                {"action":"add-snapshot","snapshot":{"snapshot-id":55,"sequence-number":1,
+                 "timestamp-ms":1730000000000,"schema-id":0,"manifest-list":"%s/v/metadata/a.avro",
+                 "summary":{"operation":"append"}}}
+                """.formatted(root);
+        json(400, "POST", ns + "/tables/orders", "{\"updates\":[" + update + "]}");
+        var before = json(200, "POST", ns + "/tables", createTableBody("other"));
+        json(400, "POST", BASE + "/transactions/commit", """
+                {"table-changes":[{"identifier":{"namespace":["custom_ns"],"name":"other"},
+                  "requirements":[],"updates":[{"action":"set-properties","updates":{"x":"y"}}]},
+                  {"identifier":{"namespace":["custom_ns"],"name":"orders"},"requirements":[],"updates":[%s]}]}
+                """.formatted(update));
+        assertEquals(before.get("metadata-location"), json(200, "GET", ns + "/tables/other", null).get("metadata-location"));
+        assertEquals(table.get("metadata-location"), json(200, "GET", ns + "/tables/orders", null).get("metadata-location"));
+    }
+
+    @Test
     @Order(61)
     void refsFiltersBothKindsOfHistoricalStatisticsWithoutChangingStoredDocument() throws Exception {
         String ns = BASE + "/namespaces/refs_stats";

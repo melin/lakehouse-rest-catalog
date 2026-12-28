@@ -114,6 +114,18 @@ class PaimonRestCatalogApiTests {
     }
 
     @Test
+    void customDatabaseLocationIsInheritedAndStable() {
+        String name = "custom_storage";
+        String root = catalogService.resolveForConfig("paimon").getWarehouse() + "/paimon_custom";
+        databaseService.create(PREFIX, new DatabaseDtos.CreateDatabaseRequest(name, Map.of("location", root)));
+        tableService.create(PREFIX, name, new TableDtos.CreateTableRequest(
+                new CommonDtos.Identifier(name, "orders"), ordersSchema()));
+        assertEquals(root + "/orders", tableService.get(PREFIX, name, "orders").path());
+        assertEquals(400, assertThrows(ApiException.class, () -> databaseService.alter(PREFIX, name,
+                new DatabaseDtos.AlterDatabaseRequest(List.of("location"), Map.of()))).getStatus());
+    }
+
+    @Test
     void tableLifecycleCoversSchemaChangesSnapshotsAndTags() {
         String database = "it_lifecycle";
         createDatabase(database);

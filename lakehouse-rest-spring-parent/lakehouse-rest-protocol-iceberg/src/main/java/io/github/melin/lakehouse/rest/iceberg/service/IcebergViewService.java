@@ -21,7 +21,6 @@ import io.github.melin.lakehouse.rest.support.CatalogFormat;
 import io.github.melin.lakehouse.rest.support.Json;
 import io.github.melin.lakehouse.rest.support.NamespacePaths;
 import io.github.melin.lakehouse.rest.support.Paging;
-import io.github.melin.lakehouse.rest.support.Paths;
 import io.github.melin.lakehouse.rest.support.ResourceType;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -178,8 +177,7 @@ public class IcebergViewService {
         Map<String, String> viewProperties = request.properties() == null
                 ? new LinkedHashMap<>() : new LinkedHashMap<>(request.properties());
         String location = request.location() == null || request.location().isBlank()
-                ? Paths.tableLocation(properties.getPathTemplate(), catalog.getWarehouse(),
-                        database.getName(), viewName)
+                ? namespaceService.defaultLocation(catalog, database, viewName)
                 : request.location();
         // 视图与表走同一条白名单：视图不写数据，但它会在自己的 location 下写 metadata，
         // 而引擎取票时同样按这个位置收窄。漏掉视图这一处，等于给「越界写」留了个后门。

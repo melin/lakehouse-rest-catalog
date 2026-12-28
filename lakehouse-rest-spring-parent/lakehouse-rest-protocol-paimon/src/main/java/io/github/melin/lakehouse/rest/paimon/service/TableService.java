@@ -217,8 +217,8 @@ public class TableService {
         SchemaSupport.normalize(schema);
 
         CatalogEntity catalog = catalogService.resolveForFormat(prefix, CatalogFormat.PAIMON);
-        String assignedPath = Paths.tableLocation(properties.getPathTemplate(),
-                catalog.getWarehouse(), databaseName, tableName);
+        String assignedPath = StorageLocations.defaultLocation(database, tableName,
+                Paths.tableLocation(properties.getPathTemplate(), catalog.getWarehouse(), databaseName, tableName));
         // 表格式先定下来：catalog 级的默认表属性只合并到 Paimon 表（见 TableDefaults），
         // 下面的归一化也按它分派（见 TableKinds）。schemaDoc 与仓库里的 schema-0
         // 都取自这一份 schema，因此两步都必须在写库之前完成。
