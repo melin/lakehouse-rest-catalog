@@ -58,8 +58,7 @@ export const CREDENTIAL_SOURCES = {
     label: '配置有误',
     tag: 'danger',
     renewable: false,
-    hint: '这份配置取票时会失败或静默退回别的档：常见的是填了 roleArn 却没给签名密钥、'
-      + '启用了签发但 catalog 上没配身份。详情见右侧说明。',
+    hint: '请核对认证方式和已配置的凭据。使用角色扮演时，请检查源身份、目标角色 ARN 和信任策略。',
   },
 }
 

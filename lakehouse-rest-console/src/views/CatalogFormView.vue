@@ -566,7 +566,7 @@ const missingHint = computed(() => {
   // 「具名存储」那个字段已经随具名存储配置组一起删了，因此这里只看真正的两种路：
   // 签发的 roleArn（或 Azure / GCS 的身份字段）与转发的静态密钥
   if (payload.storageType === 'FILE' || ['MANAGED_IDENTITY', 'WORKLOAD_IDENTITY'].includes(payload.authMethod)) return ''
-  if (payload.authMethod === 'CAM_ROLE') return payload.roleArn ? '' : 'CAM 角色 ARN'
+  if (payload.authMethod === 'CAM_ROLE') return payload.roleArn ? '' : '目标角色 ARN'
   if (payload.authMethod === 'OBS_AGENCY') return payload.domainId && payload.agencyName ? '' : '委托方账号 ID 和委托名称'
   if (payload.roleArn || payload.accessKeyId || payload.clientId || payload.serviceAccountJson) {
     return ''
@@ -574,7 +574,7 @@ const missingHint = computed(() => {
   if (verdictMode.value === 'DISABLED' || (preview.value && vendored.value)) {
     return ''
   }
-  return ({ ASSUME_ROLE: '角色 ARN 与签名身份', SERVICE_ACCOUNT: '服务账号 JSON',
+  return ({ ASSUME_ROLE: '源身份认证方式与目标角色 ARN', SERVICE_ACCOUNT: '服务账号 JSON',
     SERVICE_PRINCIPAL: '租户与客户端凭据', ACCESS_KEY: '访问密钥' })[payload.authMethod] || '认证方式'
 })
 
