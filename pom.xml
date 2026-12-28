@@ -52,6 +52,7 @@
 	<modules>
 		<module>lakehouse-rest-spring-parent</module>
 		<module>lakehouse-rest-engine-auth</module>
+		<module>lakehouse-rest-engine-storage</module>
 		<module>lakehouse-rest-spark</module>
 		<module>lakehouse-rest-flink</module>
 		<module>lakehouse-rest-optimizer</module>
@@ -366,4 +367,33 @@
 		</plugins>
 	</build>
 
+	<!-- 四个版本模块都声明了 build-helper，仅这些模块需要加载共享的验收用例。 -->
+	<profiles>
+		<profile>
+			<id>cloud-refresh</id>
+			<build>
+				<pluginManagement>
+					<plugins>
+						<plugin>
+							<groupId>org.codehaus.mojo</groupId>
+							<artifactId>build-helper-maven-plugin</artifactId>
+							<executions>
+								<execution>
+									<id>cloud-refresh-tests</id>
+									<phase>generate-test-sources</phase>
+									<goals><goal>add-test-source</goal></goals>
+									<configuration>
+										<sources>
+											<source>${project.basedir}/../../lakehouse-rest-engine-storage/src/it/java</source>
+											<source>${project.basedir}/../shared/src/it/java</source>
+										</sources>
+									</configuration>
+								</execution>
+							</executions>
+						</plugin>
+					</plugins>
+				</pluginManagement>
+			</build>
+		</profile>
+	</profiles>
 </project>
