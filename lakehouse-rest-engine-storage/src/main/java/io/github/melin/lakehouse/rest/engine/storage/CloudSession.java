@@ -53,13 +53,37 @@ final class CloudSession implements AutoCloseable {
             acquire();
             try {
                 return new FSDataOutputStream(fs.create(path, mode, overwrite, size, replicas, block, progress), null) {
+                    // Paimon 的异步写池会跨 Flink 作业复用。线程可能仍绑定已关闭的上一个
+                    // 作业加载器，COSN 初始化分片请求时会通过上下文加载器查找 SDK 资源。
+                    private final ClassLoader loader = Thread.currentThread().getContextClassLoader();
+
+                    @Override
+                    public synchronized void write(byte[] buf, int off, int len) throws IOException {
+                        Thread worker = Thread.currentThread();
+                        ClassLoader previous = worker.getContextClassLoader();
+                        try {
+                            worker.setContextClassLoader(loader);
+                            super.write(buf, off, len);
+                        } finally {
+                            worker.setContextClassLoader(previous);
+                        }
+                    }
+
                     private boolean closed;
 
                     @Override
                     public synchronized void close() throws IOException {
                         if (closed) return;
                         closed = true;
-                        try { super.close(); } finally { release(); }
+                        Thread worker = Thread.currentThread();
+                        ClassLoader previous = worker.getContextClassLoader();
+                        try {
+                            worker.setContextClassLoader(loader);
+                            super.close();
+                        } finally {
+                            worker.setContextClassLoader(previous);
+                            release();
+                        }
                     }
                 };
             } catch (IOException | RuntimeException failure) {
@@ -108,6 +132,8 @@ final class CloudSession implements AutoCloseable {
     }
 
     static final ThreadLocal<Factory> FACTORY = new ThreadLocal<>();
+    // SQL 的规划、执行和提交使用不同的线程。仅由隔离测试进程安装回环传输。
+    static volatile Factory sqlTestFactory;
 
     static String required(Map<String, String> keys, String key) {
         String value = keys.get(key);
@@ -159,6 +185,7 @@ final class CloudSession implements AutoCloseable {
     static CloudSession open(URI path, Configuration conf, long expires, RenewingKeys.Source source) throws IOException {
         if (expires <= System.currentTimeMillis()) throw new IOException("Expired storage session");
         Factory factory = FACTORY.get();
+        if (factory == null) factory = sqlTestFactory;
         FileSystem fs = RenewingKeys.connect(path, new Configuration(conf), expires, source,
                 factory == null ? FileSystem::newInstance : factory);
         long remaining = expires - System.currentTimeMillis();

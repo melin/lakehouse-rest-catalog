@@ -1,13 +1,19 @@
 package io.github.melin.lakehouse.rest.engine.storage;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.file.Files;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.fs.RawLocalFileSystem;
+import org.apache.iceberg.io.StorageCredential;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -58,6 +64,28 @@ class CloudSessionTests {
             CloudSession.FACTORY.remove();
         }
         assertEquals(1, closes.get());
+    }
+
+    @Test
+    void serializedClosedPlannerKeepsScopeButDropsTicket() throws Exception {
+        var io = new IcebergSessionIO();
+        io.initialize(Map.of("client.refresh-credentials-endpoint", "/wrong"));
+        io.setCredentials(List.of(StorageCredential.create("obs://warehouse/orders", options(REGION))));
+        io.close();
+        String path = "obs://warehouse/orders/file.parquet";
+        assertThrows(IllegalStateException.class, () -> io.newInputFile(path).newStream());
+        var buffer = new ByteArrayOutputStream();
+        try (var out = new ObjectOutputStream(buffer)) {
+            out.writeObject(io);
+        }
+        try (var in = new ObjectInputStream(new ByteArrayInputStream(buffer.toByteArray()));
+             var task = (IcebergSessionIO) in.readObject()) {
+            assertTrue(task.credentials().isEmpty());
+            assertThrows(IllegalArgumentException.class,
+                    () -> task.newInputFile("obs://warehouse/orders-other/file.parquet").newStream());
+            var failure = assertThrows(UncheckedIOException.class, () -> task.newInputFile(path).newStream());
+            assertEquals("Invalid table refresh route", failure.getCause().getMessage());
+        }
     }
 
     @Test

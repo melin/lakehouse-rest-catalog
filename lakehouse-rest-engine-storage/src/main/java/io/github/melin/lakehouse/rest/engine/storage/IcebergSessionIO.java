@@ -26,6 +26,7 @@ import org.apache.iceberg.rest.responses.LoadCredentialsResponse;
 public final class IcebergSessionIO implements FileIO, SupportsStorageCredentials {
     private Map<String, String> properties = Map.of();
     private List<StorageCredential> credentials = List.of();
+    private String delegatedPrefix;
     private long refreshAt;
     private transient CloudSession current;
     private transient boolean closed;
@@ -44,6 +45,7 @@ public final class IcebergSessionIO implements FileIO, SupportsStorageCredential
     public synchronized void setCredentials(List<StorageCredential> supplied) {
         if (supplied.size() > 1) throw new IllegalArgumentException("Expected one table prefix");
         credentials = List.copyOf(supplied);
+        delegatedPrefix = credentials.isEmpty() ? null : credentials.get(0).prefix();
         current = null;
         if (!credentials.isEmpty()) refreshAt = refreshTime(CloudSession.expiry(credentials.get(0).config()));
     }
@@ -78,9 +80,9 @@ public final class IcebergSessionIO implements FileIO, SupportsStorageCredential
     }
 
     private synchronized FileSystem storage(String location) {
-        if (closed || credentials.isEmpty()) throw new IllegalStateException("No active delegated storage session");
-        var entry = credentials.get(0);
-        String prefix = entry.prefix();
+        if (closed || delegatedPrefix == null) throw new IllegalStateException("No active delegated storage session");
+        // Flink 规划器可能先关闭 Catalog 再序列化 FileIO。任务副本只能按原前缀重新授权。
+        String prefix = delegatedPrefix;
         URI uri = URI.create(location);
         if (!location.startsWith(prefix.endsWith("/") ? prefix : prefix + "/")
                 || !uri.normalize().equals(uri) || uri.getRawQuery() != null || uri.getRawFragment() != null
@@ -88,11 +90,14 @@ public final class IcebergSessionIO implements FileIO, SupportsStorageCredential
             throw new IllegalArgumentException("Location outside delegated storage prefix");
         }
         try {
-            boolean refresh = System.currentTimeMillis() >= refreshAt;
+            boolean refresh = credentials.isEmpty() || System.currentTimeMillis() >= refreshAt;
+            StorageCredential entry;
             if (refresh) {
                 entry = renew(prefix);
             } else if (current != null) {
                 return current.client();
+            } else {
+                entry = credentials.get(0);
             }
             var conf = CloudSession.configuration(uri.getScheme(), entry.config());
             long expiry = CloudSession.expiry(entry.config());
@@ -115,7 +120,18 @@ public final class IcebergSessionIO implements FileIO, SupportsStorageCredential
         return new InputFile() {
             private InputFile delegate() { return HadoopInputFile.fromLocation(path, storage(path)); }
             public long getLength() { return delegate().getLength(); }
-            public SeekableInputStream newStream() { return delegate().newStream(); }
+            public SeekableInputStream newStream() {
+                // Parquet 会解包 DelegatingInputStream。保留 Iceberg 包装器到显式关闭，
+                // 避免 GC 在跨期请求等待期间提前回收仍在使用的 Hadoop 流。
+                var in = delegate().newStream();
+                return new SeekableInputStream() {
+                    public long getPos() throws IOException { return in.getPos(); }
+                    public void seek(long pos) throws IOException { in.seek(pos); }
+                    public int read() throws IOException { return in.read(); }
+                    public int read(byte[] buf, int off, int len) throws IOException { return in.read(buf, off, len); }
+                    public void close() throws IOException { in.close(); }
+                };
+            }
             public String location() { return path; }
             public boolean exists() { return delegate().exists(); }
         };
@@ -125,8 +141,18 @@ public final class IcebergSessionIO implements FileIO, SupportsStorageCredential
     public OutputFile newOutputFile(String path) {
         return new OutputFile() {
             private OutputFile delegate() { return HadoopOutputFile.fromLocation(path, storage(path)); }
-            public PositionOutputStream create() { return delegate().create(); }
-            public PositionOutputStream createOrOverwrite() { return delegate().createOrOverwrite(); }
+            public PositionOutputStream create() { return retain(delegate().create()); }
+            public PositionOutputStream createOrOverwrite() { return retain(delegate().createOrOverwrite()); }
+
+            private PositionOutputStream retain(PositionOutputStream out) {
+                return new PositionOutputStream() {
+                    public long getPos() throws IOException { return out.getPos(); }
+                    public void write(int b) throws IOException { out.write(b); }
+                    public void write(byte[] buf, int off, int len) throws IOException { out.write(buf, off, len); }
+                    public void flush() throws IOException { out.flush(); }
+                    public void close() throws IOException { out.close(); }
+                };
+            }
             public String location() { return path; }
             public InputFile toInputFile() { return newInputFile(path); }
         };
