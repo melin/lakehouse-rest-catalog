@@ -14,7 +14,7 @@
     >
       <el-form-item required>
         <template #label>
-          <FieldLabel label="存储类型（storageType）">
+          <FieldLabel label="存储类型">
             仅可选择本部署已接入的存储实现（{{ supportedTypes.join(' / ') || '未知' }}），
             由服务端 <code>lakehouse.rest.file-io.type</code> 决定。
             <template v-if="unknownType">
@@ -39,35 +39,45 @@
             v-for="type in orderedTypes"
             :key="type"
             class="pc-seg-item"
-            :class="{ 'is-on': form.storageType === type, 'is-disabled': isUnsupported(type) }"
+            :class="{ 'is-on': selectedType === type, 'is-disabled': isUnsupported(type) }"
             @click="selectType(type)"
-          >{{ storageTypeLabel(type) }}</span>
+          >{{ type === 'COMPAT' ? 'S3 兼容存储' : storageTypeLabel(type) }}</span>
         </div>
       </el-form-item>
 
 
-      <el-form-item required>
-        <template #label>
-          <FieldLabel
-            label="允许位置（allowedLocations）"
-            tip="首项同时作为仓库根（warehouse）；白名单之外的位置服务端会拒绝写入。"
-          />
-        </template>
+      <el-form-item v-if="compatible" label="存储厂商" required>
+        <el-select :model-value="vendor" @change="changeVendor">
+          <el-option v-for="(name,id) in vendors" :key="id" :label="name" :value="id" />
+        </el-select>
+      </el-form-item>
+      <template v-if="regions[form.storageType]">
+        <el-form-item label="区域" required>
+          <el-select v-model="region" filterable allow-create default-first-option placeholder="搜索或输入区域" @change="updateEndpoint">
+            <el-option v-for="id in regions[form.storageType]" :key="id" :value="id" :label="id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="服务端点" required>
+          <el-input v-model="form.extras.endpoint" :readonly="!custom" placeholder="https://storage.example.com" />
+          <span v-if="compatible && capabilities && !capabilities.customEndpoints" class="pc-field-note pc-field-note-warn">当前部署未开放自定义端点，请联系管理员授权后使用。</span>
+          <el-checkbox v-if="!compatible && !platformIdentity" v-model="custom" :disabled="!custom && !capabilities?.customEndpoints" @change="updateEndpoint">自定义端点</el-checkbox>
+          <el-checkbox v-if="form.storageType === 'OSS' && !custom" v-model="internal" @change="updateEndpoint">使用内网</el-checkbox>
+        </el-form-item>
+      </template>
+      <el-form-item label="允许访问位置" required>
         <div class="pc-repeat">
-          <div v-for="(_, index) in form.allowedLocations" :key="index" class="pc-repeat-row">
-            <el-input
-              v-model="form.allowedLocations[index]"
-              size="small"
-              :placeholder="locationPlaceholder"
-            />
-            <el-button size="small" text type="danger" @click="removeLocation(index)">
-              <el-icon><Delete /></el-icon>
-            </el-button>
+          <div v-for="(uri, index) in form.allowedLocations" :key="index" class="pc-repeat-row">
+            <el-input v-if="form.storageType === 'FILE' || !scheme" v-model="form.allowedLocations[index]" :placeholder="locationPlaceholder" />
+            <template v-else>
+              <el-input :model-value="parts(uri).bucket" :placeholder="form.storageType === 'AZURE' ? '容器@账户.dfs.core.windows.net 或完整 URI' : '桶名或完整 URI'" @input="locationInput(index, $event, false)">
+                <template #prepend>{{ parts(uri).prefix }}</template>
+              </el-input>
+              <el-input :model-value="parts(uri).path" :placeholder="platformIdentity ? '已授权的目录前缀' : '目录前缀（可选）'" @input="locationInput(index, $event, true)" />
+            </template>
+            <el-button size="small" text type="danger" aria-label="删除位置" @click="removeLocation(index)"><el-icon><Delete /></el-icon></el-button>
           </div>
-          <el-button size="small" text type="primary" @click="form.allowedLocations.push('')">
-            <el-icon><Plus /></el-icon>
-            <span class="pc-repeat-add">添加位置</span>
-          </el-button>
+          <el-button v-if="!['CAM_ROLE', 'OBS_AGENCY', 'MANAGED_IDENTITY'].includes(method) || !form.allowedLocations.length" size="small" text type="primary" @click="form.allowedLocations.push('')"><el-icon><Plus /></el-icon>添加位置</el-button>
+          <span class="pc-field-note">首项用作仓库根目录</span>
         </div>
       </el-form-item>
 
@@ -94,7 +104,7 @@
            Paimon 用 COSN 原生（凭据能下发、长作业能续）；
            Iceberg 的 HadoopFileIO 不消费 storage-credentials 里的 config，收不到下发凭据；
            Lance 是 Rust connector，根本没有 COSN 实现，只能另建 S3 类型 catalog。 -->
-      <TipAlert v-if="form.storageType === 'COS'" type="info" class="pc-storage-carry">
+      <TipAlert v-if="form.storageType === 'COS' && method === 'ACCESS_KEY'" type="info" class="pc-storage-carry">
         <template #title>COS 走 COSN 原生，但只有 Paimon 面能收到下发的凭据</template>
         <div class="pc-field-note">
           <b>Paimon</b>：<code>cosn://</code> + <code>fs.cosn.*</code>，服务端下发的密钥生效，
@@ -107,91 +117,50 @@
         </div>
       </TipAlert>
 
-      <template v-for="field in basicFields" :key="field.key">
-        <el-form-item>
-          <template #label>
-            <FieldLabel :label="field.label" :tip="field.hint" />
-          </template>
-          <el-switch v-if="field.type === 'bool'" v-model="form.extras[field.key]" />
-          <div v-else-if="field.type === 'list'" class="pc-repeat">
-            <div v-for="(_, index) in form.extras[field.key]" :key="index" class="pc-repeat-row">
-              <el-input v-model="form.extras[field.key][index]" size="small" :placeholder="field.placeholder || ''" />
-              <el-button size="small" text type="danger" @click="form.extras[field.key].splice(index, 1)">
-                <el-icon><Delete /></el-icon>
-              </el-button>
-            </div>
-            <el-button size="small" text type="primary" @click="form.extras[field.key].push('')">
-              <el-icon><Plus /></el-icon>
-              <span class="pc-repeat-add">添加一项</span>
-            </el-button>
-          </div>
-          <el-input v-else v-model="form.extras[field.key]" :placeholder="field.placeholder || ''" />
+      <template v-if="form.storageType !== 'FILE'">
+        <SectionTitle title="认证配置" />
+        <p v-if="legacy" class="pc-field-note pc-field-note-warn">历史配置保持原样。更新存储配置需重新确认身份和凭据。
+          <el-button v-if="method" text type="primary" @click="changeMethod(method)">重新配置</el-button></p>
+        <el-form-item label="认证方式" required>
+          <el-select :model-value="method" placeholder="请选择认证方式" @change="changeMethod">
+            <el-option v-for="m in methods" :key="m.authMethod" :value="m.authMethod" :disabled="!m.enabled"
+              :label="methodNames[m.authMethod] + (m.enabled ? '' : ' · ' + m.reason)" />
+          </el-select>
+          <span v-if="!capabilities" class="pc-field-note">尚未获取服务端认证能力，请检查连接。</span>
+          <span v-if="!staticCredentialsEnabled && !platformIdentity" class="pc-field-note">密钥保存未启用。管理员可用 openssl rand -base64 32 生成主密钥，配置 lakehouse.rest.storage.credential-secret-key。</span>
         </el-form-item>
-      </template>
-
-      <template v-if="supportsStaticCredentials">
-        <SectionTitle title="静态凭据（可选）" />
-
-        <el-form-item>
-          <template #label>
-            <FieldLabel
-              label="accessKeyId"
-              tip="该 catalog 访问对象存储用的长期密钥 ID。已保存时服务端只返回 ******，留空即沿用那把钥匙。"
-            />
-          </template>
-          <el-input
-            v-model="form.accessKeyId"
-            :disabled="!staticCredentialsEnabled"
-            :placeholder="accessKeyPlaceholder"
-          />
+        <el-form-item v-if="isRole" label="签名身份来源" required>
+          <el-select :model-value="source" placeholder="请选择签名身份" @change="changeSource">
+            <el-option v-for="id in selected?.credentialSources || []" :key="id" :value="id"
+              :label="id === 'ACCESS_KEY' ? '访问密钥（AK/SK）' : '平台工作负载身份 · ' + (form.storageType === 'OSS' ? capabilities.ossWorkloadProvider : capabilities.workloadProvider)" />
+          </el-select>
         </el-form-item>
-
-        <el-form-item>
-          <template #label>
-            <FieldLabel
-              label="secretAccessKey"
-              tip="只写不读：服务端从不回显该值（库内加密保存）。留空表示保持已保存的密钥不变。"
-            />
-          </template>
-          <el-input
-            v-model="form.secretAccessKey"
-            type="password"
-            show-password
-            :disabled="!staticCredentialsEnabled"
-            :placeholder="secretPlaceholder"
-          />
+        <p v-if="isRole" class="pc-field-note">签名身份仅用于扮演目标角色。引擎获得临时凭据。</p>
+        <p v-else-if="method === 'CAM_ROLE'" class="pc-field-note">填写已授权的 CAM 角色 ARN。桶名需带 APPID，目录不能为空。平台负责换票。Spark、Flink 长作业需安装腾讯云 COSN 连接器和平台续期插件。</p>
+        <p v-else-if="method === 'OBS_AGENCY'" class="pc-field-note">填写创建委托的华为云账号 ID 和委托名称。平台仅签发指定目录的临时凭据。Spark、Flink 长作业需安装 OBS 连接器和平台续期插件。</p>
+        <p v-else-if="method === 'MANAGED_IDENTITY'" class="pc-field-note">使用服务端所在虚拟机的系统分配托管身份。填写一个已授权的 abfss:// 目录，引擎只获得目录 SAS。</p>
+        <p v-else-if="method === 'WORKLOAD_IDENTITY'" class="pc-field-note">通过 GKE 元数据服务获取身份。填写已授权的 gs:// 桶和目录，引擎只获得限权令牌。</p>
+        <p v-else-if="method === 'ACCESS_KEY'" class="pc-field-note">引擎将使用保存在 Catalog 中的长期访问密钥。</p>
+        <p v-else-if="method === 'SERVICE_PRINCIPAL'" class="pc-field-note">服务主体用于申请目录级 SAS，客户端密钥不会发给引擎。</p>
+        <p v-else-if="method === 'SERVICE_ACCOUNT'" class="pc-field-note">粘贴服务账号密钥 JSON。引擎获得限定访问范围的短期令牌。</p>
+        <el-form-item v-if="saved && !rotating" label="凭据">
+          已配置（******）<el-button text type="primary" @click="rotating = true">更换密钥</el-button>
         </el-form-item>
-
-        <!-- roleArn 与静态凭据是两条并存的取密钥路径。服务端两者都接受
-             （v3 起只多了一条「填了 roleArn 就必须同时给签名 AK/SK」），所以这里
-             只提示、不拦截：前端比服务端更严，会让一份服务端认可的配置在控制台里存不回去。
-             之所以仍要说一句，是因为 roleArn 收进折叠区后，用户更难自己发现。 -->
-        <p v-if="credentialConflict" class="pc-field-note pc-field-note-warn">
-          已同时配置 <code>accessKeyId</code>（含已保存的静态凭据）与「存储高级参数」里的 <code>roleArn</code>。
-          两者是两条并存的取密钥路径（直接用它 / 由服务端 assume 角色），建议只保留一种。
-        </p>
-        <!-- 能力关着时给出可操作的出路：字段被禁用只是一半，
-             不告诉用户「去开哪个配置项、密钥怎么生成」就会停在死路上 -->
-        <p v-if="!staticCredentialsEnabled" class="pc-static-disabled-hint">
-          本部署未开启静态凭据：服务端需要配置
-          <code>lakehouse.rest.storage.credential-secret-key</code>（用于加密落库），
-          生成命令：<code>openssl rand -base64 32</code>。
-        </p>
-
-        <el-form-item v-if="storedAccessKeyId && !form.removeCredentials">
-          <el-button size="small" text type="danger" @click="form.removeCredentials = true">
-            <el-icon><Delete /></el-icon>
-            <span class="pc-repeat-add">移除已保存的静态凭据</span>
-          </el-button>
-        </el-form-item>
-
-        <el-alert v-if="form.removeCredentials" type="info" :closable="false" show-icon class="pc-storage-carry">
-          <template #title>保存后将移除这个 catalog 的静态凭据</template>
-          <div>
-            之后该 catalog 会回到「服务端配置的密钥」这条路径（默认凭据 → 环境凭据链）。
-            <el-button size="small" text type="primary" @click="form.removeCredentials = false">取消移除</el-button>
-          </div>
-        </el-alert>
+        <template v-for="field in authFields" :key="field.key">
+          <el-form-item v-if="!saved || rotating || !['clientId','clientSecret','serviceAccountJson'].includes(field.key)"
+            :label="labels[field.key]" :required="field.key !== 'externalId' && !(saved && field.key === 'clientId')">
+            <el-input v-model="form.extras[field.key]" :type="field.secret ? 'password' : 'text'" autocomplete="off"
+              :placeholder="saved && field.key === 'clientId' ? '留空沿用原 ID' : field.placeholder || labels[field.key]" />
+          </el-form-item>
+        </template>
+        <template v-if="supportsStaticCredentials && (!saved || rotating)">
+          <el-form-item :label="keyLabels[0]" :required="!saved">
+            <el-input v-model="form.accessKeyId" :placeholder="saved ? '留空沿用原 ID' : keyLabels[0]" autocomplete="off" />
+          </el-form-item>
+          <el-form-item :label="keyLabels[1]" required>
+            <el-input v-model="form.secretAccessKey" type="password" autocomplete="new-password" placeholder="密钥仅写入，不回显" />
+          </el-form-item>
+        </template>
       </template>
 
       <!-- 存储高级参数：默认收起。
@@ -221,12 +190,6 @@
         </button>
 
         <div v-show="advancedOpen" class="pc-collapse-body">
-          <p class="pc-collapse-note">
-            本区字段随存储类型变化，当前 <code>{{ form.storageType }}</code> 有
-            {{ advancedFields.length }} 项。它们会原样写入 catalog 元数据（服务端接受并回显）；
-            是否影响引擎行为，取决于服务端的凭据实现。
-          </p>
-
           <template v-for="(group, index) in advancedGroups" :key="group.name || index">
             <div v-if="group.name" class="pc-grp">
               <span class="pc-grp-title">{{ group.name }}</span>
@@ -234,9 +197,12 @@
             </div>
             <el-form-item v-for="field in group.fields" :key="field.key">
               <template #label>
-                <FieldLabel :label="field.label" :tip="field.hint" />
+                <FieldLabel :label="labels[field.key] || field.label" :tip="field.hint" />
               </template>
-              <el-switch v-if="field.type === 'bool'" v-model="form.extras[field.key]" />
+              <el-radio-group v-if="field.key === 'pathStyleAccess'" v-model="form.extras.pathStyleAccess">
+                <el-radio :value="true">路径式访问</el-radio><el-radio :value="false">虚拟主机式访问</el-radio>
+              </el-radio-group>
+              <el-switch v-else-if="field.type === 'bool'" v-model="form.extras[field.key]" :disabled="field.key === 'noInlinePolicy' && (capabilities?.requireSessionPolicy || source === 'WORKLOAD_IDENTITY')" />
               <div v-else-if="field.type === 'list'" class="pc-repeat">
                 <div v-for="(_, itemIndex) in form.extras[field.key]" :key="itemIndex" class="pc-repeat-row">
                   <el-input v-model="form.extras[field.key][itemIndex]" size="small" :placeholder="field.placeholder || ''" />
@@ -270,7 +236,7 @@
            那句话本身在前面的「凭据来源」里也有一份（服务端判定），两处都留是因为
            它们回答的问题不同：这里答「我打开了什么」，那里答「这张票长什么样」。 -->
       <p
-        v-if="form.storageType === 'S3' && form.extras.noInlinePolicy"
+        v-if="form.storageType === 'S3' && isRole && form.extras.noInlinePolicy"
         class="pc-field-note pc-field-note-warn"
       >
         <code>noInlinePolicy</code> 已打开：服务端 AssumeRole 时不带 inline policy，
@@ -298,7 +264,9 @@ import FieldLabel from '@/components/FieldLabel.vue'
 import SectionTitle from '@/components/SectionTitle.vue'
 import { useCredentialPreview } from '@/composables/credentialPreview.js'
 import { credentialSourceInfo } from '@/utils/credentialSource.js'
-import { inferMethod } from '@/utils/storageAuthMethods.js'
+import { ElMessageBox } from 'element-plus'
+import { camRoleIssue } from '@/utils/storageAuthValidation.js'
+import { obsAgencyIssue, inferMethod, methodNames, vendors, regions, endpointFor, availableMethods, soleMethod, locationParts } from '@/utils/storageAuthMethods.js'
 import { isUnsupportedStorageType, storageTypeLabel, sortStorageTypes } from '@/utils/storageType.js'
 
 /**
@@ -332,7 +300,7 @@ import { isUnsupportedStorageType, storageTypeLabel, sortStorageTypes } from '@/
  * 表单不再给它控件，`build()` 也会把它删掉——留着一个没有含义的输入框，
  * 用户会以为「填了它就能不填密钥」。
  */
-const COMMON_KEYS = ['storageType', 'allowedLocations']
+const COMMON_KEYS = ['storageType', 'allowedLocations', 'authMethod', 'storageVendor', 'credentialSource']
 
 /**
  * 静态凭据的字段名，以及哪些存储类型有这对字段。
@@ -499,6 +467,8 @@ const ADVANCED_FIELDS = {
     { key: 'hierarchical', label: 'hierarchical', type: 'bool' },
   ],
   OBS: [
+    { key: 'domainId', label: 'domainId', method: 'agency', placeholder: '委托方账号 ID（32 位十六进制）' },
+    { key: 'agencyName', label: 'agencyName', method: 'agency', placeholder: '例如 lakehouse-reader' },
     { key: 'stsUnavailable', label: 'stsUnavailable', type: 'bool' },
   ],
   OSS: [
@@ -519,6 +489,7 @@ const ADVANCED_FIELDS = {
     { key: 'stsUnavailable', label: 'stsUnavailable', type: 'bool' },
   ],
   COS: [
+    { key: 'roleArn', label: 'roleArn', method: 'cam', placeholder: 'qcs::cam::uin/12345678:roleName/lakehouse-reader' },
     {
       key: 'appId',
       label: 'appId',
@@ -581,14 +552,8 @@ const props = defineProps({
    * 乐观地放开输入，只会让用户填完再吃一个服务端 400。
    */
   staticCredentialsEnabled: { type: Boolean, default: false },
-  /**
-   * 当前选中的认证方式（`utils/storageAuthMethods.js` 里的 id）。
-   *
-   * <p>方式决定「哪些字段该出现」：S3 选静态密钥时 `roleArn` 不该占位置，
-   * 选 IAM 角色时 `roleArn` 就是必填。留空表示「自己按字段反推」——
-   * 编辑态下父组件还没算出方式时用得上。
-   */
-  method: { type: String, default: '' },
+  capabilities: Object,
+  editing: Boolean,
 })
 
 const emit = defineEmits(['update:modelValue'])
@@ -620,30 +585,89 @@ const form = reactive({
   removeCredentials: false,
 })
 
-/** 会用到那一对 AK/SK 的方式：静态密钥本身、S3 的 IAM 角色、OSS 的 RAM 角色。 */
-const CREDENTIAL_PAIR_METHODS = ['static', 'role', 'ramRole']
-
-/**
- * 当前方式。父组件给了就用它（用户刚点了卡片），没给就按已有字段反推。
- *
- * <p>反推只在编辑态用得上，且顺序不能与 `StorageConfigs.validate` 相反：
- * `roleArn` 优先于静态密钥——配了角色时那对钥匙是签名身份，不是数据面凭据。
- */
-const activeMethod = computed(() => {
-  if (props.method) {
-    return props.method
-  }
-  return inferMethod(form.storageType, {
-    roleArn: form.extras.roleArn,
-    accessKeyId: form.accessKeyId || storedAccessKeyId.value,
-    clientId: form.extras.clientId || storedMaskedValues.value.clientId,
-    serviceAccountJson: storedSecrets.value.serviceAccountJson ? 'stored' : '',
-  })
-})
-
-/** 当前方式要不要那一对 AK/SK（决定模板里那块凭据输入区出不出）。 */
+const vendor = ref('')
+const method = ref('')
+const source = ref('')
+const region = ref('')
+const internal = ref(false)
+const custom = ref(false)
+const rotating = ref(false)
+const legacy = ref(false)
+let initial = ''
+const compatible = computed(() => form.storageType === 'S3' && vendor.value !== 'AWS')
+const selectedType = computed(() => compatible.value ? 'COMPAT' : form.storageType)
+const methods = computed(() => availableMethods(props.capabilities, form.storageType, compatible.value))
+const selected = computed(() => methods.value.find(m => m.authMethod === method.value))
+const isRole = computed(() => method.value === 'ASSUME_ROLE')
+const platformIdentity = computed(() => source.value === 'WORKLOAD_IDENTITY'
+  || ['CAM_ROLE', 'OBS_AGENCY', 'MANAGED_IDENTITY', 'WORKLOAD_IDENTITY'].includes(method.value))
+const saved = computed(() => Boolean(storedAccessKeyId.value || storedMaskedValues.value.clientId || storedSecrets.value.serviceAccountJson))
+const scheme = computed(() => LOCATION_SCHEMES[form.storageType]?.[0])
+const labels = { domainId: '委托方账号 ID', agencyName: '委托名称', roleArn: '角色 ARN', externalId: '外部 ID', tenantId: '租户 ID', clientId: '客户端 ID',
+  clientSecret: '客户端密钥', serviceAccountJson: '服务账号 JSON', pathStyleAccess: '访问方式',
+  appId: '应用 ID', useHttps: '使用 HTTPS', noInlinePolicy: '禁用会话策略', stsEndpoint: 'STS 服务端点' }
+const activeMethod = computed(() => ({
+  CAM_ROLE: 'cam', OBS_AGENCY: 'agency', ACCESS_KEY: 'static', ASSUME_ROLE: form.storageType === 'OSS' ? 'ramRole' : 'role',
+  SERVICE_PRINCIPAL: 'principal', SERVICE_ACCOUNT: 'serviceAccount', NONE: 'none',
+}[method.value]))
 const supportsStaticCredentials = computed(() => STATIC_CREDENTIAL_TYPES.includes(form.storageType)
-  && CREDENTIAL_PAIR_METHODS.includes(activeMethod.value))
+  && (method.value === 'ACCESS_KEY' || (isRole.value && source.value === 'ACCESS_KEY')))
+const keyLabels = computed(() => {
+  const pair = { COS: ['SecretId','SecretKey'], OBS: ['访问密钥（AK）','秘密密钥（SK）'],
+    OSS: ['AccessKey ID','AccessKey Secret'] }[form.storageType] || ['访问密钥 ID','访问密钥']
+  return pair.map(key => (isRole.value ? '签名' : '') + key)
+})
+function parts(uri) {
+  return locationParts(uri, scheme.value || '')
+}
+function locationInput(index, value, path) {
+  const old = parts(form.allowedLocations[index])
+  if (value.includes('://')) form.allowedLocations[index] = value.trim()
+  else form.allowedLocations[index] = old.prefix + (path ? old.bucket : value) + '/' + (path ? value : old.path)
+}
+function updateEndpoint() {
+  if (!custom.value) form.extras.endpoint = endpointFor(form.storageType, region.value, internal.value)
+}
+function defaultSource() {
+  const choices = selected.value?.credentialSources || []
+  return isRole.value && choices.length === 1 ? choices[0] : ''
+}
+async function confirmChange() {
+  if (!props.editing) return true
+  try {
+    await ElMessageBox.confirm('切换后需重新填写凭据。保存后才会替换现有配置。', '确认切换', { type: 'warning' })
+    return true
+  } catch { return false }
+}
+function clearCredentials() {
+  form.accessKeyId = form.secretAccessKey = storedAccessKeyId.value = ''
+  storedSecrets.value = {}
+  storedMaskedValues.value = {}
+  for (const key of [...authKeys, 'stsEndpoint']) form.extras[key] = ''
+  form.extras.noInlinePolicy = false
+  rotating.value = legacy.value = advancedOpen.value = false
+}
+async function changeMethod(id) {
+  if (!await confirmChange()) return
+  clearCredentials()
+  method.value = id
+  source.value = defaultSource()
+  if (source.value === 'WORKLOAD_IDENTITY' || ['CAM_ROLE', 'OBS_AGENCY'].includes(id)) {
+    custom.value = false
+    updateEndpoint()
+  }
+}
+async function changeSource(id) {
+  if (!await confirmChange()) return
+  const { roleArn, externalId } = form.extras
+  clearCredentials()
+  Object.assign(form.extras, { roleArn, externalId })
+  source.value = id
+  if (id === 'WORKLOAD_IDENTITY') {
+    custom.value = false
+    updateEndpoint()
+  }
+}
 
 /**
  * 「按现在这样填，保存后凭据从哪来」——问服务端，前端不算。
@@ -666,21 +690,6 @@ const credentialPreview = computed(() => {
     detail: credentialDraft.value.detail || '',
   }
 })
-
-const secretPlaceholder = computed(() => (storedAccessKeyId.value
-  ? '已保存密钥，留空即保持不变'
-  : '仅填写时不回显，请确认无误'))
-
-/**
- * accessKeyId 的占位提示。
- *
- * <p>已保存时服务端只回 {@code ******}，因此输入框里**不放星号**：放了用户会以为那就是真值，
- * 编辑时很容易把星号改成「星号加一个字符」，服务端不认、报错又说不清。
- * 留空 + 明确说「沿用已保存的」才是同一件事的正确表达。
- */
-const accessKeyPlaceholder = computed(() => (storedAccessKeyId.value
-  ? '已保存（******），留空即保持不变'
-  : '例如 minioadmin'))
 
 /** 表单覆盖的键集合（按类型不同）。两张字段表都要算进来，否则分层会让字段被当成「不认识」。 */
 function knownKeys(type) {
@@ -745,12 +754,22 @@ function defaultType() {
  * 这里不做「不在 supportedTypes 里就纠正」的处理：那会把一份服务端认可、
  * 只是本控制台不支持编辑的配置改坏。
  */
-function adopt(source) {
-  const next = source || {}
+function adopt(config) {
+  const next = config || {}
   const type = next.storageType || defaultType()
   form.storageType = type
+  legacy.value = props.editing && type !== 'FILE' && !next.authMethod
+  vendor.value = next.storageVendor || (type === 'S3' ? (next.endpoint && !next.endpoint.includes('.amazonaws.com') ? 'OTHER' : 'AWS') : type)
+  method.value = inferMethod(next) || (props.editing ? '' : soleMethod(methods.value))
+  source.value = next.credentialSource || (isRole.value && next.accessKeyId ? 'ACCESS_KEY' : defaultSource())
+  rotating.value = false
+  region.value = next.region || next.bucketRegion || next.endpoint?.match(/^(?:oss-|obs\.)([a-z0-9-]+?)(?:-internal)?\./)?.[1] || ''
+  internal.value = Boolean(next.endpoint?.includes('-internal.'))
+  custom.value = compatible.value || Boolean(next.endpoint && next.endpoint !== endpointFor(type, region.value, internal.value))
   form.allowedLocations = [...(next.allowedLocations || [])]
+  if (!form.allowedLocations.length) form.allowedLocations.push('')
   form.extras = collectExtras(next, type)
+  if (region.value && !custom.value) updateEndpoint()
   // 两个字段都不回显真值：AK ID 回来的是打码值 ******，密钥则根本不出现。
   // 已保存的那一份记在 storedAccessKeyId（只用来回答「有/无」并给 build() 提供哨兵），
   // 输入框一律留空——把星号灌进去会被当成真值继续编辑，而服务端只认「原样回传的星号」，
@@ -777,6 +796,7 @@ function adopt(source) {
   // 这是「默认收起」在组件不重建时也能成立的地方。它不监听 form 自身的变化，
   // 因此用户手动展开后不会被打断——那条路径上的变化都被 lastEmitted 挡在 watch 外面。
   advancedOpen.value = false
+  initial = snapshot(build())
 }
 
 /**
@@ -801,8 +821,13 @@ function visibleForMethod(list) {
 }
 
 const basicFields = computed(() => visibleForMethod(BASIC_FIELDS[form.storageType] || []))
-const advancedFields = computed(() => visibleForMethod(ADVANCED_FIELDS[form.storageType] || []))
-const fields = computed(() => [...basicFields.value, ...advancedFields.value])
+const authKeys = ['domainId', 'agencyName', 'roleArn', 'externalId', 'tenantId', 'clientId', 'clientSecret', 'serviceAccountJson']
+const allFields = computed(() => [...basicFields.value, ...visibleForMethod(ADVANCED_FIELDS[form.storageType] || [])])
+const authFields = computed(() => allFields.value.filter(f => authKeys.includes(f.key)))
+const advancedFields = computed(() => allFields.value.filter(f =>
+  (method.value !== 'CAM_ROLE' && ['pathStyleAccess', 'appId', 'useHttps'].includes(f.key))
+  || (isRole.value && (f.key === 'noInlinePolicy' || (f.key === 'stsEndpoint' && source.value !== 'WORKLOAD_IDENTITY')))))
+const fields = computed(() => [...basicFields.value, ...authFields.value.filter(f => !basicFields.value.includes(f)), ...advancedFields.value])
 
 /**
  * 折叠区是否展开。
@@ -860,23 +885,7 @@ const advancedBadge = computed(() => (filledAdvancedKeys.value.length
   ? `已填 ${filledAdvancedKeys.value.length} 项`
   : '未填写'))
 
-/**
- * `roleArn` 与静态凭据同时填写时的提示。
- *
- * <p><b>这是提示，不是校验</b>：服务端接受这种组合（v3 只要求「有 roleArn 就得有签名 AK/SK」），
- * 前端不该比服务端更严——拦下来会让一份服务端认可的配置在控制台里存不回去。
- * 之所以仍然要说一句，是因为 `roleArn` 现在收进了折叠区，用户更不容易
- * 发现自己同时填了两条路。
- */
-const credentialConflict = computed(() => {
-  if (!supportsStaticCredentials.value || form.removeCredentials) return false
-  // 打码之后「已配了凭据」不再等于「输入框里有字」：编辑一份已保存的配置时输入框是空的，
-  // 只看 form.accessKeyId 会让这条提示永远不出现，而它要提醒的正是这组合并存
-  const hasCredential = Boolean(String(form.accessKeyId || '').trim() || storedAccessKeyId.value)
-  return Boolean(hasCredential && String(form.extras.roleArn || '').trim())
-})
-
-const carriedKeys = computed(() => Object.keys(carried.value))
+const carriedKeys = computed(() => Object.keys(carried.value).filter(k => carried.value[k] != null))
 
 const locationPlaceholder = computed(() => ({
   S3: 's3://bucket/prefix',
@@ -890,47 +899,32 @@ const locationPlaceholder = computed(() => ({
 
 /** 切换类型：只保留该类型的字段，避免把上一个类型的属性带到新配置里。 */
 /** 按钮的排列顺序（原型的排法），与 `storageTypes` 里枚举的定义顺序不是一回事。 */
-const orderedTypes = computed(() => sortStorageTypes(props.storageTypes))
-
-/**
- * 这个类型在本部署里能不能用。
- *
- * <p>换成自绘按钮之后，这条判据必须自己写：原先它是 `el-option` 上的 `disabled`，
- * Element Plus 替页面挡着；`<span>` 没有这个属性，不判就会让「本部署未接入」的类型
- * 看起来和能选的一样，直到提交时被服务端以「本部署未接入该存储实现」拒绝。
- *
- * <p>判据本身在 `utils/storageType.js`（纯函数，有 utils 用例）：这个分支在界面上
- * 依赖部署配置——本仓库默认支持全部七种，永远看不到灰态，只靠截图验不到。
- */
+const orderedTypes = computed(() => {
+  const ordered = sortStorageTypes(props.storageTypes).filter(t => t !== 'COS')
+  if (props.storageTypes.includes('COS')) {
+    const azure = ordered.indexOf('AZURE')
+    ordered.splice(azure === -1 ? ordered.length : azure, 0, 'COS')
+  }
+  return ordered.flatMap(t => t === 'S3' ? ['S3', 'COMPAT'] : [t])
+})
 function isUnsupported(type) {
+  if (type === 'COMPAT') return isUnsupported('S3')
   return isUnsupportedStorageType(type, props.supportedTypes)
 }
-
-/**
- * 点选存储类型。
- *
- * <p>先判能不能选，再判是不是同一个：换类型会清空 extras 与静态凭据（见
- * `onTypeChange`），重复点当前项时清一遍等于把刚填的 AK/SK 悄悄丢掉。
- */
-function selectType(type) {
-  if (isUnsupported(type) || form.storageType === type) {
-    return
-  }
-  form.storageType = type
-  onTypeChange(type)
+async function selectType(type) {
+  if (isUnsupported(type) || selectedType.value === type || !await confirmChange()) return
+  resetType(type === 'COMPAT' ? 'S3' : type, type === 'COMPAT' ? 'MINIO' : type === 'S3' ? 'AWS' : type)
 }
-
-function onTypeChange(next) {
-  form.extras = collectExtras({}, next)
-  // 静态凭据同样不能跨类型沿用：AK/SK 是签发到具体云厂商的，
-  // 换成另一家的存储类型后旧密钥不但没用，还会让「这个 catalog 用哪把钥匙」变得难判断
-  form.accessKeyId = ''
-  form.secretAccessKey = ''
-  form.removeCredentials = false
-  storedAccessKeyId.value = ''
-  carried.value = splitCarried(carried.value, next)
-  // 换类型会清空 extras，此时还张着一个空区块会让人以为刚才填的丢了
-  advancedOpen.value = false
+async function changeVendor(id) {
+  if (id !== vendor.value && await confirmChange()) resetType('S3', id)
+}
+function resetType(type, id) {
+  const baseline = initial
+  adopt({ storageType: type, storageVendor: id, ...(type === 'S3' && id !== 'AWS' ? { region: 'us-east-1', pathStyleAccess: true } : {}) })
+  initial = baseline
+  legacy.value = false
+  method.value = soleMethod(methods.value)
+  source.value = defaultSource()
   push()
 }
 
@@ -951,7 +945,15 @@ function removeLocation(index) {
 function build() {
   // 先铺开表单覆盖不到的字段，再覆盖已知键——顺序不能反，否则已知键会被旧值盖回
   const config = { ...carried.value }
+  for (const key of ['encryptionKeys','decryptionKeys','kmsUnavailable','userArn','gcsServiceAccount','hierarchical','multiTenantAppName','consentUrl']) {
+    const value = form.extras[key]
+    if (platformIdentity.value && ['gcsServiceAccount', 'multiTenantAppName', 'consentUrl'].includes(key)) continue
+    if (Array.isArray(value) ? value.length : value) config[key] = value
+  }
   config.storageType = form.storageType
+  config.storageVendor = vendor.value
+  config.authMethod = method.value || undefined
+  if (isRole.value && source.value) config.credentialSource = source.value
   config.allowedLocations = form.allowedLocations.map((item) => (item || '').trim()).filter(Boolean)
   // 「具名存储」那条配置组已经不存在，字段只剩一个标签的含义：编辑一份旧配置时
   // 顺手清掉，别让它在提交体里继续传下去（界面上已经没有它的入口了）
@@ -1027,6 +1029,9 @@ function build() {
   } else {
     STATIC_CREDENTIAL_KEYS.forEach((key) => delete config[key])
   }
+  if (form.storageType === 'S3') config.region = region.value || undefined
+  if (form.storageType === 'COS') config.bucketRegion = region.value || undefined
+  if (storedSecrets.value.serviceAccountJson && !config.serviceAccountJson) config.serviceAccountJson = '******'
   return config
 }
 
@@ -1062,13 +1067,36 @@ watch(
   },
 )
 
-watch(form, push, { deep: true })
+watch([form, method, source, region, vendor], push, { deep: true })
+watch(methods, () => {
+  if ((!props.editing || !legacy.value) && !method.value) {
+    method.value = soleMethod(methods.value)
+    source.value = defaultSource()
+  }
+})
 
 /** 由父组件在提交前调用；返回第一条不合规的提示，全部通过时返回空串。 */
-function validate() {
+function unchanged() {
+  return props.editing && initial === snapshot(build())
+}
+function validate(probe = false) {
+  if (!probe && unchanged() && !rotating.value) return ''
+  if (legacy.value) return '请先确认历史配置的认证方式'
+  if (!selected.value?.enabled) return selected.value?.reason || '请选择可用的认证方式'
+  const agencyIssue = camRoleIssue(build()) || obsAgencyIssue(build())
+  if (agencyIssue) return agencyIssue
+  if (custom.value && !props.capabilities?.customEndpoints) return '当前部署未开放自定义端点'
+  if (isRole.value && !selected.value.credentialSources.includes(source.value)) return '请选择签名身份来源'
+  if (isRole.value && !form.extras.roleArn?.trim()) return '请填写目标角色 ARN'
+  if (regions[form.storageType] && (!region.value || !form.extras.endpoint?.trim())) return '请填写区域和服务端点'
+  if (method.value === 'SERVICE_PRINCIPAL' && ((!saved.value && !form.extras.clientId.trim())
+    || ((!saved.value || rotating.value) && !form.extras.clientSecret.trim()))) return '请填写客户端 ID 和客户端密钥'
+  if (method.value === 'SERVICE_ACCOUNT' && (!saved.value || rotating.value) && !form.extras.serviceAccountJson?.trim()) return '请填写服务账号 JSON'
+  if (supportsStaticCredentials.value && (!saved.value || rotating.value) && !form.secretAccessKey.trim()) return '请填写访问密钥'
+
   if (!form.storageType) return '请选择存储类型'
   const locations = build().allowedLocations
-  if (!locations.length) return '至少填写一个允许位置（allowedLocations）'
+  if (!locations.length) return '至少填写一个允许访问位置'
   const schemes = LOCATION_SCHEMES[form.storageType]
   if (schemes) {
     const bad = locations.find((item) => !schemes.some((scheme) => item.startsWith(scheme)))
@@ -1076,9 +1104,14 @@ function validate() {
       return `位置「${bad}」不符合 ${form.storageType} 的写法（应以 ${schemes.join(' 或 ')} 开头）`
     }
   }
-  if (form.storageType === 'AZURE' && !String(form.extras.tenantId || '').trim()) {
-    return 'Azure 存储必须填写 tenantId'
+  if (form.storageType === 'AZURE' && locations.some(uri => !/^([a-z]+):\/\/[a-z0-9-]+@[a-z0-9]+\.(dfs|blob)\.core\.windows\.net(\/|$)/.test(uri))) return '请填写完整的 Azure 容器与账户地址'
+  if (method.value === 'MANAGED_IDENTITY' && (locations.length !== 1
+      || !/^abfss:\/\/[a-z0-9-]+@[a-z0-9]+\.dfs\.core\.windows\.net\/[^/]+/.test(locations[0]))) return '托管身份需要一个 abfss:// 容器下的目录'
+  if (platformIdentity.value && locations.some(uri => !parts(uri).path)) return '平台身份需要填写已授权的目录前缀'
+  if (method.value === 'SERVICE_PRINCIPAL' && !String(form.extras.tenantId || '').trim()) {
+    return '请填写 Azure 租户 ID'
   }
+  if (scheme.value && form.storageType !== 'FILE' && locations.some(uri => !parts(uri).bucket || /[?#\\\s]/.test(uri))) return '请检查桶名和目录'
   const credentialIssue = validateCredentials()
   if (credentialIssue) return credentialIssue
   return ''
@@ -1103,7 +1136,7 @@ function validateCredentials() {
   const hasCredential = Boolean(accessKeyId || storedAccessKeyId.value)
   // 已保存的那一份能补上 ID，因此「只填密钥」是合法的（换密钥、ID 不动）
   if (secretAccessKey && !hasCredential) {
-    return '填写了 secretAccessKey，但 accessKeyId 为空'
+    return '请填写' + keyLabels.value[0]
   }
   // 打了新 ID 就必须同时给密钥：服务端拿不到旧密钥，无法凑成一对
   if (accessKeyId && !secretAccessKey) {
@@ -1117,13 +1150,12 @@ function validateCredentials() {
       + '那对钥匙是服务端去扮演角色时出示的调用方身份，不是发给引擎的数据面凭据'
   }
   if (accessKeyId && !props.staticCredentialsEnabled) {
-    return '本部署未开启静态凭据（服务端未配置 lakehouse.rest.storage.credential-secret-key），'
-      + '请留空以使用服务端配置的密钥'
+    return '本部署未开启凭据加密，请联系管理员'
   }
   return ''
 }
 
-defineExpose({ validate, build })
+defineExpose({ validate, build, unchanged })
 </script>
 
 <style scoped>

@@ -156,52 +156,6 @@
           </TipAlert>
 
           <!--
-            认证方式：先选「用哪条路」，再填那条路需要的字段。
-            顺序不能反——反过来的话，S3 的 roleArn 与静态密钥会同时出现在一屏里，
-            用户既不知道哪个该填，也不知道两个都填会怎样（v3 之前正是这样）。
-          -->
-          <div v-if="authMethods.length > 1" class="pc-method-grid">
-            <button
-              v-for="item in authMethods"
-              :key="item.id"
-              type="button"
-              class="pc-method"
-              :class="{ 'is-on': method === item.id, 'is-dim': item.state !== 'ok' }"
-              :disabled="item.state !== 'ok'"
-              @click="selectMethod(item.id)"
-            >
-              <div class="pc-method-head">
-                <span class="pc-method-name">{{ item.title }}</span>
-                <el-tag v-if="item.state === 'deployDisabled'" size="small" type="info" effect="plain">
-                  本部署未启用
-                </el-tag>
-                <el-tag v-else-if="item.state === 'notImplemented'" size="small" type="info" effect="plain">
-                  本工程暂未接入
-                </el-tag>
-              </div>
-              <div class="pc-method-desc">{{ item.desc }}</div>
-              <div v-if="item.state === 'ok'" class="pc-method-get">
-                引擎拿到 {{ item.engine }}；轮换：{{ item.rotate }}
-              </div>
-              <div v-else class="pc-method-get">
-                不可用，缺{{ item.state === 'notImplemented' ? '字段与接口' : '部署开关' }}：{{ item.reason }}
-              </div>
-            </button>
-          </div>
-          <div v-else-if="authMethods.length === 1" class="pc-method-grid is-single">
-            <div class="pc-method is-on">
-              <div class="pc-method-head">
-                <span class="pc-method-name">{{ authMethods[0].title }}</span>
-                <el-tag size="small" type="info" effect="plain">唯一方式</el-tag>
-              </div>
-              <div class="pc-method-desc">{{ authMethods[0].desc }}</div>
-              <div class="pc-method-get">
-                引擎拿到 {{ authMethods[0].engine }}；轮换：{{ authMethods[0].rotate }}
-              </div>
-            </div>
-          </div>
-
-          <!--
             key 让每次进入页面都拿到一个新实例：这个组件的表单是内部副本（靠 props 同步、
             靠 update:modelValue 回传），重建实例比依赖 watch 更不容错。
           -->
@@ -213,7 +167,8 @@
               :storage-types="storageTypes"
               :supported-types="supportedTypes"
               :static-credentials-enabled="staticCredentialsEnabled"
-              :method="method"
+              :capabilities="capabilities"
+              :editing="!isCreate"
             />
           </div>
         </PanelCard>
@@ -278,26 +233,26 @@
           </div>
 
           <!--
-            保存前自检：整个控制台唯一「按用户给的地址真的发一次请求」的地方。
+            连接测试：整个控制台唯一「按用户给的地址真的发一次请求」的地方。
             与上面的标签回答的不是同一个问题——标签说「凭据从哪来」，
             自检说「这份凭据现在能不能用」。一个 VENDED 的 catalog 同样可能因为
             角色信任关系写错而读不了。
           -->
           <div class="pc-probe">
             <div class="pc-probe-head">
-              <span>保存前自检</span>
+              <span>连接测试</span>
               <span class="pc-probe-hint">
-                用表单里这份凭据真的去存储上探一次（不保存任何改动）
+                {{ probeResult ? '配置变更后需重新测试' : '尚未验证，可直接保存' }}
               </span>
             </div>
             <div v-if="probeUnavailable" class="pc-field-note">{{ probeUnavailable }}</div>
             <template v-else>
               <div class="pc-probe-actions">
                 <el-checkbox v-model="checkWrite" :disabled="probing">
-                  连写权限一起探（在仓库里写一个 0 字节对象再删掉）
+                  同时验证写入权限（写入并删除空对象）
                 </el-checkbox>
                 <el-button size="small" type="primary" plain :loading="probing" @click="runProbe">
-                  运行自检
+                  测试连接
                 </el-button>
               </div>
               <div v-if="probeVerdict" class="pc-probe-result">
@@ -316,8 +271,7 @@
 
           <div v-if="missingHint" class="pc-source-jump">
             <span>
-              要落到「签发 / 转发」，第 2 节还需要 <code class="pc-mono">{{ missingHint }}</code>；
-              保持「不下发」则不必填。
+              请在第 2 节填写 <code class="pc-mono">{{ missingHint }}</code>。
             </span>
             <el-button size="small" text type="primary" @click="jumpToStorage">去第 2 节</el-button>
           </div>
@@ -326,7 +280,7 @@
           <div class="pc-scope">
             <div class="pc-scope-head">
               <span>允许位置</span>
-              <span class="pc-scope-hint">凭据按表路径收窄，不是整个桶；跨桶时多个位置合成一条语句</span>
+              <span class="pc-scope-hint">首项为仓库根目录，具体访问权限取决于认证方式与云端授权</span>
             </div>
             <ul class="pc-scope-body">
               <li v-for="(location, index) in allowedLocations" :key="index" class="pc-mono">
@@ -416,7 +370,7 @@ import {
   PAIMON,
 } from '@/utils/catalogFormat.js'
 import { credentialSourceInfo } from '@/utils/credentialSource.js'
-import { availability, inferMethod, methodsFor } from '@/utils/storageAuthMethods.js'
+import { inferMethod, methodNames } from '@/utils/storageAuthMethods.js'
 import {
   buildEngineSnippet,
   defaultSnippetFace,
@@ -517,54 +471,19 @@ const vendored = computed(() => {
   return mode === 'VENDED' || mode === 'STATIC'
 })
 
-/**
- * 认证方式：这一页的「选什么」。
- *
- * <p>方式表在 `utils/storageAuthMethods.js`（纯数据，不含档位判定），
- * 这里只补两件服务端才知道的事：本部署启用了哪些签发器（卡片可不可选），
- * 以及当前选中的是哪一条。
- *
- * <p><b>不可用的卡片照样渲染，只是不可选。</b>删掉它们会让「S3 只有静态密钥一种方式」
- * 看起来像设计，而不是缺口；但也不能让它们可选——v3 的底线是「列出来的都能同时
- * 供服务端预览和引擎使用」，一个选得中但用不了的方式比不显示更糟。
- */
-const credentialProviders = ref(null)
-
-const authMethods = computed(() => {
-  const type = form.storageConfigInfo?.storageType
-  return methodsFor(type).map((item) => ({
-    ...item,
-    state: availability(item, credentialProviders.value),
-    reason: item.notImplemented
-      ? item.missing
-      : `本部署没启用 ${item.provider}（lakehouse.rest.credential.providers）`,
-  }))
+const deploymentCapabilities = ref(null)
+const capabilities = computed(() => {
+  const current = deploymentCapabilities.value
+  if (!current || !isLanceCatalog(form.catalogFormat)) return current
+  return { ...current, methods: current.methods.map(m => ['CAM_ROLE', 'OBS_AGENCY'].includes(m.authMethod)
+    ? { ...m, enabled: false, reason: m.authMethod === 'CAM_ROLE' ? 'Lance 不支持 COS CAM 取票' : 'Lance 不支持 OBS 委托取票' } : m) }
+})
+const currentMethod = computed(() => {
+  const title = methodNames[inferMethod(form.storageConfigInfo || {})]
+  return title ? { title } : null
 })
 
-/** 用户点过的卡片；空表示「按已填字段反推」（编辑态第一次进来就是这种）。 */
-const method = ref('')
-
-const currentMethod = computed(() => authMethods.value.find((item) => item.id === method.value) || null)
-
-/**
- * 换方式只改这一个 ref。
- *
- * <p>真正的「清掉上一种方式的字段」发生在存储表单里：它按 `method` 过滤字段表，
- * 隐藏的键在下一次 `build()` 里就不写进提交体了。在这里删字段是第二份逻辑，
- * 两份迟早不一致。
- */
-function selectMethod(id) {
-  method.value = id
-}
-
-/** 按当前配置反推方式：编辑态打开页面、以及切了存储类型之后各调一次。 */
-function syncMethod() {
-  method.value = inferMethod(form.storageConfigInfo?.storageType, form.storageConfigInfo)
-}
-
-watch(() => form.storageConfigInfo?.storageType, syncMethod)
-
-// ------------------------------------------------------------------ 保存前自检
+// ------------------------------------------------------------------ 连接测试
 const checkWrite = ref(false)
 const probing = ref(false)
 const probeResult = ref(null)
@@ -605,17 +524,21 @@ const probeVerdict = computed(() => (probeResult.value
 
 async function runProbe() {
   if (probing.value) return
+  const issue = storageForm.value?.validate(true)
+  if (issue) return notifyError(new Error(issue))
   probing.value = true
   probeResult.value = null
   try {
     // 编辑态必须带上 catalog 名：提交体里的 accessKeyId 是打码值，服务端要靠这个名字
     // 把库中那份真凭据合并进来。不带它的症状是「探测提示这个存储不支持」，
     // 而真实原因是它拿着一份只有星号的配置去取票了。
-    probeResult.value = await consoleApi.probeStorage(
+    const draft = JSON.stringify(form.storageConfigInfo)
+    const result = await consoleApi.probeStorage(
       storageForm.value?.build?.() ?? form.storageConfigInfo,
       checkWrite.value,
       isCreate.value ? '' : form.name,
     )
+    if (draft === JSON.stringify(form.storageConfigInfo)) probeResult.value = result
   } catch (error) {
     // 400 / 429 都是「这份草稿现在不能探」（本地路径、超出限频），
     // 提示已经由 http 层统一给出，这里只把上一次的结论清掉——
@@ -642,13 +565,17 @@ const missingHint = computed(() => {
   const payload = form.storageConfigInfo || {}
   // 「具名存储」那个字段已经随具名存储配置组一起删了，因此这里只看真正的两种路：
   // 签发的 roleArn（或 Azure / GCS 的身份字段）与转发的静态密钥
+  if (payload.storageType === 'FILE' || ['MANAGED_IDENTITY', 'WORKLOAD_IDENTITY'].includes(payload.authMethod)) return ''
+  if (payload.authMethod === 'CAM_ROLE') return payload.roleArn ? '' : 'CAM 角色 ARN'
+  if (payload.authMethod === 'OBS_AGENCY') return payload.domainId && payload.agencyName ? '' : '委托方账号 ID 和委托名称'
   if (payload.roleArn || payload.accessKeyId || payload.clientId || payload.serviceAccountJson) {
     return ''
   }
   if (verdictMode.value === 'DISABLED' || (preview.value && vendored.value)) {
     return ''
   }
-  return 'roleArn（签发）或静态凭据（转发）'
+  return ({ ASSUME_ROLE: '角色 ARN 与签名身份', SERVICE_ACCOUNT: '服务账号 JSON',
+    SERVICE_PRINCIPAL: '租户与客户端凭据', ACCESS_KEY: '访问密钥' })[payload.authMethod] || '认证方式'
 })
 
 // ------------------------------------------------------------------ 接入片段
@@ -752,7 +679,7 @@ function buildPayload() {
   return {
     currentEntityVersion: form.entityVersion,
     properties: form.properties,
-    storageConfigInfo,
+    storageConfigInfo: storageForm.value?.unchanged() ? undefined : storageConfigInfo,
   }
 }
 
@@ -768,21 +695,13 @@ onMounted(async () => {
   form.catalogFormat = defaultCatalogFormat.value
   activeFace.value = defaultSnippetFace(form.catalogFormat)
 
-  // 本部署启用了哪些签发器：方式卡片的「可选 / 本部署未启用」全靠它。
-  // 失败时保持 null —— 卡片按「未知」处理（不置灰），而不是统统判成未启用：
-  // 把取不到数据说成「你的部署没开这个功能」，是这一格最容易犯的错。
-  consoleApi.credentialSources()
-    .then((payload) => {
-      credentialProviders.value = payload?.credentialProviders || []
-    })
-    .catch(() => {})
+  consoleApi.storageCapabilities().then(data => { deploymentCapabilities.value = data }).catch(notifyError)
 
   if (isCreate.value) {
     form.storageConfigInfo = {
       storageType: supportedTypes.value[0] || 'FILE',
       allowedLocations: [],
     }
-    syncMethod()
     return
   }
 
@@ -799,9 +718,6 @@ onMounted(async () => {
     form.storageConfigInfo = catalog.storageConfigInfo
       ? JSON.parse(JSON.stringify(catalog.storageConfigInfo))
       : fallbackStorage(catalog)
-    // 方式由已保存的字段反推：编辑一个「配了 roleArn」的 catalog 时，
-    // 卡片要亮在「IAM 角色」上，否则第 2 节会把 roleArn 藏在折叠区里
-    syncMethod()
   } catch (error) {
     loadError.value = error?.message || '读取 catalog 失败'
   } finally {
@@ -1129,74 +1045,7 @@ function cancel() {
   color: #fff;
 }
 
-/* ---------------------------------------------------------------- 认证方式卡片 */
-
-/* 一行几张：S3 三张、OSS 三张、OBS 两张、COS/Azure/GCS 一张（走 `.is-single`）。
-   不用 grid-auto-fit：三张卡片的文字长度差很大，等宽会让「静态访问密钥」那张
-   空出半行，而它恰是多数人要点的那一张。 */
-.pc-method-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 10px;
-  margin-bottom: 14px;
-}
-
-.pc-method-grid.is-single {
-  grid-template-columns: 1fr;
-}
-
-.pc-method {
-  display: block;
-  width: 100%;
-  padding: 10px 12px;
-  text-align: left;
-  font: inherit;
-  color: var(--pc-text);
-  background: var(--pc-bg-subtle);
-  border: 1px solid var(--pc-border);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
-}
-
-.pc-method.is-on {
-  border-color: var(--el-color-primary);
-  background: var(--pc-bg-active);
-}
-
-.pc-method.is-dim {
-  cursor: not-allowed;
-  border-style: dashed;
-  opacity: 0.68;
-}
-
-.pc-method-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
-}
-
-.pc-method-name {
-  font-weight: 600;
-}
-
-.pc-method-desc {
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--pc-text-secondary);
-}
-
-/* 「引擎拿到什么」单独一行：它才是几种方式之间真正的差别——
-   能不能用是三线全过的共同前提，拿到什么才需要人选。 */
-.pc-method-get {
-  margin-top: 6px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--pc-text-tertiary);
-}
-
-/* ---------------------------------------------------------------- 保存前自检 */
+/* ---------------------------------------------------------------- 连接测试 */
 
 .pc-probe {
   margin-top: 12px;

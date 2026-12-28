@@ -218,6 +218,7 @@ EXTENSION_ENDPOINTS = {
     # DefaultStorageCredentialManager 漂移，而漂移的表现是「界面说在签发、
     # 实际在转发」——只在出事那天才被发现。
     # 批量返回（一次全部可见 catalog），因此它是一个端点而不是逐 catalog 一条。
+    ("GET", "/api/console/v1/storage-capabilities"): "控制台：当前部署和租户可用的认证方式与签名来源",
     ("GET", "/api/console/v1/catalog-credential-sources"): "控制台：每个 catalog 的凭据来源判定（只读，服务端推算）",
     # 同一套判定，输入换成**表单还没保存的那份配置**（POST 一份 storageConfigInfo）。
     # 单独一条而不是给上一条加草稿参数：两者答的问题不同——那边是「这个 catalog 现在
@@ -815,7 +816,9 @@ def record_shapes(source):
         tail = source[match.end():]
         next_record = re.search(r"\n    public record ", tail)
         block = tail[:next_record.start()] if next_record else tail
-        header = block[:block.index(")")] if ")" in block else block
+        # 字段注解可能带括号和逗号，不能把注解的右括号当成 record 参数的终点。
+        declaration = re.sub(r"@[\w.]+\s*\([^()]*\)", "", block)
+        header = declaration.partition(")")[0]
         wire = re.search(r"ManagementEnums\.StorageType\.(\w+)", block)
         shapes[name] = (header, wire.group(1) if wire else None)
     return shapes
@@ -872,7 +875,7 @@ for wire in vue_types:
         mismatched.append(f"{wire} 在 StorageDtos.java 里找不到对应的 record")
         continue
     declared = sorted(name for name in parameter_names(shape[0])
-                      if CREDENTIAL_HINT.search(name))
+                      if name != "credentialSource" and CREDENTIAL_HINT.search(name))
     if declared != vue_keys:
         mismatched.append(f"{wire}: 服务端 {declared}，前端 {vue_keys}")
 check(f"三种类型的凭据字段名与服务端 DTO 逐字一致（{vue_keys or '未知'}）",
@@ -1152,6 +1155,17 @@ check("新建表单不渲染过期格式说明，也不再提示 Iceberg 限制�
 #     Element Plus 替页面挡着；换成 `<span>` 之后没人替它挡了，必须自己写
 #     （isUnsupported）。少写不会报错，只会让未接入的类型看起来可选，
 #     直到提交时被服务端拒绝。
+check("认证能力从后端取得，选择后只展示适用的签名来源",
+      "consoleApi.storageCapabilities()" in catalog_form_view
+      and ':capabilities="capabilities"' in catalog_form_view and 'selected?.credentialSources' in fields_vue,
+      "认证方式须读取当前部署能力")
+
+check("签名来源作为配置元数据提交，工作负载身份不提交长期密钥",
+      "config.credentialSource = source.value" in fields_vue
+      and "isRole.value && source.value === 'ACCESS_KEY'" in fields_vue
+      and "STATIC_CREDENTIAL_KEYS.forEach((key) => delete config[key])" in fields_vue,
+      "凭据不能跨身份来源继承")
+
 check("存储类型用中文名显示，且「本部署未接入」的类型点不动",
       "storageTypeLabel(type)" in fields_vue
       and "isUnsupportedStorageType(type, props.supportedTypes)" in fields_vue,

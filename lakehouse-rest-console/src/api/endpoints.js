@@ -24,6 +24,7 @@ export const ENDPOINTS = {
   // 判定在服务端做：它要读 lakehouse.rest.storage.* 与 credential.providers，
   // 前端拿不到这两份配置；而把优先级抄进 JS 一定与凭据管理器漂移。
   // 批量而不是逐个：列表页一次要标几十行。
+  storageCapabilities: { method: 'GET', path: '/api/console/v1/storage-capabilities' },
   credentialSources: { method: 'GET', path: '/api/console/v1/catalog-credential-sources' },
   // 同一套判定，输入换成**表单还没保存的那份配置**：POST 一个 storageConfigInfo，
   // 回 `{ mode, detail }`。用 POST 而不是 GET，是因为要传一整份配置，

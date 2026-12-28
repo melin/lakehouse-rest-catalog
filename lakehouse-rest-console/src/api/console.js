@@ -1,3 +1,4 @@
+import { previewDraft } from '@/utils/storageAuthMethods.js'
 import { download, get, post } from './client.js'
 
 /**
@@ -77,21 +78,12 @@ export const consoleApi = {
    * <p>批量拿（一次回全部可见 catalog）而不是逐行：列表页一屏几十行，
    * 逐行就是 N+1，而这件事本身不访问存储、不调云。
    */
+  storageCapabilities: () => get('storageCapabilities'),
   credentialSources: () => get('credentialSources'),
 
-  /**
-   * 判定**表单里还没保存**的那份存储配置：`{ mode, detail }`，与
-   * {@link credentialSources} 同一个词表、同一段服务端代码。
-   *
-   * <p>为什么表单在填的时候就需要它：`roleArn` 填了、但本部署没启用 `s3-token` 时，
-   * 结果与什么都没填一模一样（都退回环境凭据链）。这件事从字段上看不出来，
-   * 保存后要回列表页才看得见——而那时用户已经在另一步上了。
-   *
-   * <p>传的是表单的提交体（`build()` 的产物，可能含打码的 `accessKeyId`）：
-   * 判定只问「配没配」，不读密钥本身，打码值不影响结论。
-   */
+  /** 判定来源只需要知道是否已填写，实际凭据仅用于测试和保存。 */
   previewCredentialSource: (storageConfigInfo) => post('credentialSourcePreview', {
-    body: storageConfigInfo,
+    body: previewDraft(storageConfigInfo),
   }),
 
   /**
