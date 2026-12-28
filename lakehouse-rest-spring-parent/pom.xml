@@ -31,6 +31,13 @@
 	<version>1.1.0-SNAPSHOT</version>
 	<packaging>pom</packaging>
 	<name>lakehouse-rest-spring-parent</name>
+	<licenses>
+		<license>
+			<name>Apache-2.0</name>
+			<url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+			<distribution>repo</distribution>
+		</license>
+	</licenses>
 	<description>服务端世界的父 POM：钉住 Spring Boot 世界的共用版本、依赖与插件</description>
 
 	<!--
@@ -77,6 +84,8 @@
 	</modules>
 
 	<properties>
+		<!-- 相对于各 JAR 模块，单独构建子模块时也能找到仓库许可文件。 -->
+		<license.root>../..</license.root>
 		<java.version>17</java.version>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<!--
@@ -460,6 +469,30 @@
 	<build>
 		<pluginManagement>
 			<plugins>
+				<plugin>
+					<groupId>org.apache.maven.plugins</groupId>
+					<artifactId>maven-resources-plugin</artifactId>
+					<executions>
+						<execution>
+							<id>package-project-license</id>
+							<phase>process-resources</phase>
+							<goals><goal>copy-resources</goal></goals>
+							<configuration>
+								<outputDirectory>${project.build.outputDirectory}/META-INF</outputDirectory>
+								<resources>
+									<resource>
+										<directory>${project.basedir}/${license.root}</directory>
+										<includes>
+											<include>LICENSE</include>
+											<include>NOTICE</include>
+										</includes>
+										<filtering>false</filtering>
+									</resource>
+								</resources>
+							</configuration>
+						</execution>
+					</executions>
+				</plugin>
 				<!--
 					Lombok 的注解处理器。
 

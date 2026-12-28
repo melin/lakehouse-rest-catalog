@@ -1,2 +1,6 @@
 /mvnw text eol=lf
 *.cmd text eol=crlf
+
+# 发行包与镜像按字节比对根目录许可原文。
+/LICENSE text eol=lf
+/NOTICE text eol=lf
