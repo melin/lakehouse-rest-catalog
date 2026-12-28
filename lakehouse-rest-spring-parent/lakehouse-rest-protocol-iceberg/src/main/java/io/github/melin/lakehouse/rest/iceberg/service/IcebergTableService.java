@@ -142,11 +142,7 @@ public class IcebergTableService {
     /**
      * {@code GET /v1/{prefix}/namespaces/{namespace}/tables/{table}}。
      *
-     * <p>{@code snapshots=refs} 时按上游 {@code CatalogHandlers.loadTable} 的做法
-     * **重建**一份元数据（{@code suppressHistoricalSnapshots()}），而不是自己删 JSON 里的
-     * 数组元素：保留哪些快照的判据（被任一 ref 引用）由上游定义，自己实现一份等于把它抄下来
-     * 并承诺它不变。{@code all}（含不传参数）时直接回原文，
-     * 因此「引擎读到的」与「库里存的」逐字节相同。
+     * refs 只裁剪响应中的快照及其统计，保留元数据文件位置、日志与未知字段。
      *
      * @param delegation {@code X-Iceberg-Access-Delegation} 请求头的原值，可为 {@code null}
      */
@@ -789,11 +785,19 @@ public class IcebergTableService {
             return Json.readTree(requireDocument(table));
         }
         if (SNAPSHOTS_REFS.equalsIgnoreCase(snapshotsMode)) {
-            TableMetadata trimmed = TableMetadata.buildFrom(metadata)
-                    .withMetadataLocation(metadata.metadataFileLocation())
-                    .suppressHistoricalSnapshots()
-                    .build();
-            return Json.readTree(TableMetadataParser.toJson(trimmed));
+            // Iceberg 1.11 删除历史统计会生成 metadata changes，无法同时指定旧文件位置。
+            var refs = new java.util.HashSet<Long>();
+            metadata.refs().values().forEach(ref -> refs.add(ref.snapshotId()));
+            if (metadata.currentSnapshot() != null) refs.add(metadata.currentSnapshot().snapshotId());
+            JsonNode response = Json.readTree(requireDocument(table));
+            for (String field : List.of("snapshots", "statistics", "partition-statistics")) {
+                if (response.get(field) instanceof tools.jackson.databind.node.ArrayNode entries) {
+                    for (int i = entries.size() - 1; i >= 0; i--) {
+                        if (!refs.contains(entries.get(i).path("snapshot-id").asLong())) entries.remove(i);
+                    }
+                }
+            }
+            return response;
         }
         throw ApiException.badRequest("Invalid snapshots mode: " + snapshotsMode
                 + " (expected one of: all, refs)");

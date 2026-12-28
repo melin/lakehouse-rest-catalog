@@ -912,4 +912,41 @@ class IcebergRestCatalogApiTests {
         array.forEach(node -> values.add(node.isObject() ? node.get("name").asString() : node.asString()));
         return values;
     }
+
+    @Test
+    @Order(61)
+    void refsFiltersBothKindsOfHistoricalStatisticsWithoutChangingStoredDocument() throws Exception {
+        String ns = BASE + "/namespaces/refs_stats";
+        json(200, "POST", BASE + "/namespaces", "{\"namespace\":[\"refs_stats\"]}");
+        var created = json(200, "POST", ns + "/tables", createTableBody("stats"));
+        String file = created.get("metadata-location").asString();
+        var doc = (tools.jackson.databind.node.ObjectNode) created.get("metadata");
+        doc.put("last-sequence-number", 2).put("current-snapshot-id", 2);
+        doc.putObject("refs").putObject("main").put("snapshot-id", 2).put("type", "branch");
+        var snapshots = doc.putArray("snapshots");
+        var stats = doc.putArray("statistics");
+        var partitions = doc.putArray("partition-statistics");
+        for (int id = 1; id <= 2; id++) {
+            var snap = snapshots.addObject().put("snapshot-id", id).put("sequence-number", id)
+                    .put("timestamp-ms", id * 1000L).put("manifest-list", file + ".manifest" + id);
+            snap.putObject("summary").put("operation", "append");
+            if (id == 2) snap.put("parent-snapshot-id", 1);
+            stats.addObject().put("snapshot-id", id).put("statistics-path", file + ".stats" + id)
+                    .put("file-size-in-bytes", 512).put("file-footer-size-in-bytes", 48).putArray("blob-metadata");
+            partitions.addObject().put("snapshot-id", id).put("statistics-path", file + ".part" + id)
+                    .put("file-size-in-bytes", 512);
+        }
+        json(200, "POST", ns + "/tables/stats/unregister", null);
+        Files.writeString(localFile(file), doc.toString());
+        json(200, "POST", ns + "/register", "{\"name\":\"stats\",\"metadata-location\":\"" + file + "\"}");
+        var refs = json(200, "GET", ns + "/tables/stats?snapshots=refs", null);
+        assertEquals(file, refs.get("metadata-location").asString());
+        for (String field : List.of("snapshots", "statistics", "partition-statistics")) {
+            var entries = refs.get("metadata").get(field);
+            assertEquals(1, entries.size());
+            assertEquals(2, entries.get(0).get("snapshot-id").asLong());
+        }
+        assertEquals(doc.toString(), json(200, "GET", ns + "/tables/stats?snapshots=all", null).get("metadata").toString());
+    }
+
 }
