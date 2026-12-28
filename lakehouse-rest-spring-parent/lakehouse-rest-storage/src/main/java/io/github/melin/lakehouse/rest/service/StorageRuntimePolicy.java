@@ -5,6 +5,7 @@ import io.github.melin.lakehouse.rest.dto.ManagementEnums.StorageType;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
 import io.github.melin.lakehouse.rest.domain.repo.CatalogRepository;
 import io.github.melin.lakehouse.rest.support.StorageConfigs;
+import io.github.melin.lakehouse.rest.support.StorageAuthentication;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.CredentialManagerType;
 import io.github.melin.lakehouse.rest.support.FileIoType;
@@ -36,6 +37,7 @@ public class StorageRuntimePolicy {
     private static final Logger log = LoggerFactory.getLogger(StorageRuntimePolicy.class);
 
     private final FileIoType fileIo;
+    private final RestServerProperties properties;
 
     private final StorageCredentialManager credentialManager;
 
@@ -43,6 +45,7 @@ public class StorageRuntimePolicy {
 
     public StorageRuntimePolicy(RestServerProperties properties, List<StorageCredentialManager> managers,
                                 CatalogRepository catalogs) {
+        this.properties = properties;
         this.catalogs = catalogs;
         this.fileIo = FileIoType.require(properties.getFileIo().getType());
         this.credentialManager = selectCredentialManager(properties, managers);
@@ -51,8 +54,12 @@ public class StorageRuntimePolicy {
 
     /** 查缓存前和签发后均校验，防止其他实例复用旧配置或返回跨越停用窗口的票。 */
     public void requireCurrent(CatalogEntity catalog) {
+        var config = StorageConfigs.of(catalog);
+        boolean platform = config != null && StorageAuthentication.workload(config);
+        // 仅检查签发器会漏掉命中缓存的请求。平台角色撤权和目录版本变化也要即时生效。
+        if (platform) StorageAuthentication.check(config, properties);
         if (catalog.isStaticCredentialsDisabled()
-                || (StorageConfigs.hasCredentials(StorageConfigs.of(catalog))
+                || ((platform || StorageConfigs.hasCredentials(config))
                 && catalogs.activeCredentialVersion(catalog.getId()).orElse(-1) != catalog.getEntityVersion())) {
             throw ApiException.forbidden("Static credentials are disabled or catalog configuration has changed");
         }

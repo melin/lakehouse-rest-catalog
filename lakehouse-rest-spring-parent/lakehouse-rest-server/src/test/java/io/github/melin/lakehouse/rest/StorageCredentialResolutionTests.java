@@ -154,7 +154,7 @@ class StorageCredentialResolutionTests {
         AwsStorageConfigInfo config = new AwsStorageConfigInfo(List.of("s3://bucket-a/prefix"), null,
                 "arn:aws:iam::123:role/r", "ext-id", "arn:aws:iam::123:user/u",
                 List.of("arn:aws:kms:key/1"), List.of("arn:aws:kms:key/2"), "us-east-1",
-                "https://s3.example.com", "https://sts.example.com", null, null,
+                "https://s3.example.com", "https://sts.example.com", true, null,
                 "https://s3.internal.example.com", Boolean.TRUE, null, null, null);
 
         VendedStorageCredential vended = manager.vend(config, "t1", null);

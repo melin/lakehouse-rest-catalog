@@ -32,6 +32,8 @@ public enum CatalogEventType {
     CATALOG_CREDENTIALS_DISABLED(CatalogEventCategory.CATALOG, "catalog.credentials.disabled"),
     CATALOG_CREDENTIALS_RESTORED(CatalogEventCategory.CATALOG, "catalog.credentials.restored"),
     CATALOG_UPDATED(CatalogEventCategory.CATALOG, "catalog.updated"),
+    /** 管理员显式执行连接测试，可能向存储写入探针。 */
+    CATALOG_STORAGE_PROBED(CatalogEventCategory.CATALOG, "catalog.storage.probed"),
 
     /** 删 catalog。对标 {@code AFTER_DELETE_CATALOG}。 */
     CATALOG_DROPPED(CatalogEventCategory.CATALOG, "catalog.dropped"),

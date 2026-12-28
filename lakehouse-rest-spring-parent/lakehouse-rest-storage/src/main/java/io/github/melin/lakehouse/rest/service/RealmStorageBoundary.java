@@ -86,6 +86,9 @@ public final class RealmStorageBoundary {
         String scheme = switch (uri.getScheme().toLowerCase(Locale.ROOT)) {
             case "s3a", "s3", "s3n" -> "s3";
             case "oss" -> "oss";
+            case "obs" -> "obs";
+            case "cosn" -> "cosn";
+            case "gs" -> "gs";
             case "abfs", "abfss" -> "abfs";
             default -> throw denied();
         };
@@ -109,6 +112,18 @@ public final class RealmStorageBoundary {
     }
 
     void requireAllowed(CredentialContext context, RealmContext local) {
+        if (io.github.melin.lakehouse.rest.support.StorageAuthentication.workload(context.storage())) {
+            // 单实例没有 realm-roots 时也必须检查实际签发路径，不只检查目录声明。
+            var locations = context.storage().allowedLocations().stream().map(RealmStorageBoundary::canonical).toList();
+            if (context.storage().storageType() == StorageType.AZURE && (context.scopePaths().size() != 1
+                    || !context.scopePaths().get(0).startsWith("abfss://"))) {
+                throw denied();
+            }
+            if (context.scopePaths().isEmpty() || context.scopePaths().stream().map(RealmStorageBoundary::canonical)
+                    .anyMatch(path -> locations.stream().noneMatch(root -> under(path, root)))) {
+                throw denied();
+            }
+        }
         RealmContext realm = RequestContext.boundRealm().orElse(local);
         if (roots.isEmpty()) {
             if (realm != null && realm.managed()) {
@@ -135,8 +150,9 @@ public final class RealmStorageBoundary {
         var aws = context.aws();
         if (aws != null && (Boolean.TRUE.equals(aws.noInlinePolicy()) || Boolean.TRUE.equals(aws.stsUnavailable())
                 || aws.roleArn() == null || aws.roleArn().isBlank()
-                || aws.accessKeyId() == null || aws.accessKeyId().isBlank()
-                || aws.secretAccessKey() == null || aws.secretAccessKey().isBlank())) {
+                || (!io.github.melin.lakehouse.rest.support.StorageAuthentication.workload(aws)
+                    && (aws.accessKeyId() == null || aws.accessKeyId().isBlank()
+                        || aws.secretAccessKey() == null || aws.secretAccessKey().isBlank())))) {
             throw denied();
         }
         String scheme = switch (context.storage().storageType()) {
@@ -148,6 +164,18 @@ public final class RealmStorageBoundary {
             }
             case S3 -> "s3";
             case OSS -> "oss";
+            case COS -> {
+                if (!"CAM_ROLE".equals(context.storage().authMethod())) throw denied();
+                yield "cosn";
+            }
+            case OBS -> {
+                if (!"OBS_AGENCY".equals(context.storage().authMethod())) throw denied();
+                yield "obs";
+            }
+            case GCS -> {
+                if (!io.github.melin.lakehouse.rest.support.StorageAuthentication.workload(context.storage())) throw denied();
+                yield "gs";
+            }
             case AZURE -> "abfs";
             default -> throw denied();
         };

@@ -1,10 +1,11 @@
 package io.github.melin.lakehouse.rest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import io.github.melin.lakehouse.rest.support.ApiException;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
@@ -244,7 +245,7 @@ class OssStsVendingTests {
         assertEquals(CATALOG_AK, vended.token().get("fs.oss.accessKeyId"));
     }
 
-    /** 配了角色但 catalog 上没有 AK/SK：阿里云的 STS 必须有一对密钥签名，只能跳过。 */
+    /** 声明了角色但没有任何签名来源时，禁止回退到进程身份。 */
     @Test
     void declinesWithoutACallerIdentity() {
         properties.getCredential().setProviders(List.of(VendedStorageCredential.PROVIDER_OSS_STS));
@@ -252,21 +253,18 @@ class OssStsVendingTests {
         DefaultStorageCredentialManager manager = new DefaultStorageCredentialManager(
                 properties, cipher, List.of(new OssStsCredentialProvider(properties, cipher, sts)));
 
-        VendedStorageCredential vended = manager.vend(ossWithoutCallerKeys(BUCKET_PATH), "t", BUCKET_PATH);
-
+        assertEquals(503, assertThrows(ApiException.class,
+                () -> manager.vend(ossWithoutCallerKeys(BUCKET_PATH), "t", BUCKET_PATH)).getStatus());
         assertTrue(sts.requests.isEmpty());
-        assertEquals(VendedStorageCredential.SOURCE_ENVIRONMENT, vended.source(),
-                "没有任何密钥可转发：退到环境（引擎自己想办法）");
     }
 
     /** 位置认不出来（不是 OSS 的 URI 形状）时不签，而不是签一张猜出来的票。 */
     @Test
     void declinesWhenNoScopeCanBeDerived() {
         FakeSts sts = new FakeSts();
-        VendedStorageCredential vended = manager(sts).vend(oss(""), "t", "");
-
+        assertEquals(503, assertThrows(ApiException.class,
+                () -> manager(sts).vend(oss(""), "t", "")).getStatus());
         assertTrue(sts.requests.isEmpty());
-        assertNull(vended.token().get("fs.oss.securityToken"));
     }
 
     /** 不是 OSS 的 catalog 走到这个 provider 时返回空，不抛异常（链上的一次正常路由）。 */

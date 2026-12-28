@@ -50,7 +50,13 @@ import tools.jackson.databind.node.JsonNodeFactory;
  * 靠这个状态验证「没密钥就不许存静态凭据」）。而 v3 之后 {@code roleArn} 必须带着一对签名用的
  * AK/SK 才合法，存这一对钥匙需要密钥——所以本类显式给一把。
  */
-@SpringBootTest
+@SpringBootTest(properties = {
+        // 仅授权此测试使用的历史配置或隔离端点。
+        "lakehouse.rest.storage.authentication.allow-legacy-identity-import=true",
+        "lakehouse.rest.storage.authentication.allow-http-endpoint=true",
+        "lakehouse.rest.storage.authentication.allow-custom-endpoint=true",
+        "lakehouse.rest.storage.authentication.allowed-endpoints=https://s3.example.com:1234,https://sts.example.com:1234,https://s3.internal.example.com:1234"
+})
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
 @TestPropertySource(properties =
@@ -115,6 +121,33 @@ class StorageConfigApiTests {
     }
 
     // ------------------------------------------------------------------ 各类型各自往返
+
+    @Test
+    void explicitMethodRequiresCompleteMatchingCredentials() throws Exception {
+        String draft = """
+                {"catalog":{"type":"INTERNAL","name":"auth-invalid",
+                "storageConfigInfo":{"storageType":"S3","storageVendor":"AWS","authMethod":"ACCESS_KEY",
+                "region":"us-east-1","allowedLocations":["s3://warehouse/team/"]}}}
+                """;
+        json(400, "POST", M + "/catalogs", draft);
+        json(400, "POST", M + "/catalogs", draft.replace("ACCESS_KEY", "ASSUME_ROLE"));
+        json(400, "POST", M + "/catalogs", draft.replace("ACCESS_KEY", "UNKNOWN"));
+    }
+
+    @Test
+    void explicitAuthRoundTripAndSecretMasking() throws Exception {
+        var result = createCatalog("auth-roundtrip", """
+                {"storageType":"S3","storageVendor":"AWS","authMethod":"ACCESS_KEY",
+                 "region":"us-east-1","allowedLocations":["s3://warehouse/team/"],
+                 "accessKeyId":"test-id","secretAccessKey":"dummy-value"}
+                """);
+        var stored = json(200, "GET", M + "/catalogs/auth-roundtrip", null).get("storageConfigInfo");
+        assertEquals("AWS", stored.get("storageVendor").asString());
+        assertEquals("ACCESS_KEY", stored.get("authMethod").asString());
+        assertEquals("******", stored.get("accessKeyId").asString());
+        assertFalse(stored.has("secretAccessKey"));
+        assertFalse(result.toString().contains("dummy-value"));
+    }
 
     @Test
     void s3CatalogKeepsEveryS3SpecificField() throws Exception {

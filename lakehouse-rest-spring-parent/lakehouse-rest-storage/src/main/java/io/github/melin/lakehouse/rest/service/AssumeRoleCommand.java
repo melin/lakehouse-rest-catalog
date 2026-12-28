@@ -34,7 +34,15 @@ public record AssumeRoleCommand(String roleArn,
                                 String stsEndpoint,
                                 Map<String, String> tags,
                                 String callerAccessKey,
-                                String callerSecretKey) {
+                                String callerSecretKey,
+                                String workloadProvider) {
+
+    public AssumeRoleCommand(String roleArn, String externalId, String roleSessionName,
+            Duration duration, String policy, String region, String stsEndpoint,
+            Map<String, String> tags, String callerAccessKey, String callerSecretKey) {
+        this(roleArn, externalId, roleSessionName, duration, policy, region, stsEndpoint,
+                tags, callerAccessKey, callerSecretKey, null);
+    }
 
     public AssumeRoleCommand {
         tags = tags == null ? Map.of() : Map.copyOf(tags);

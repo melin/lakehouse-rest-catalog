@@ -37,6 +37,8 @@ import tools.jackson.databind.node.JsonNodeFactory;
  * 同时，其余功能必须不受影响——没有静态凭据的 catalog 一个字节都不经过加解密。
  */
 @SpringBootTest(properties = {
+        // 仅授权此测试使用的历史配置或隔离端点。
+        "lakehouse.rest.storage.authentication.allow-legacy-identity-import=true",
         // 控制台端点默认要求先登录（console.required=true），元数据也不例外
         "lakehouse.rest.auth.tokens[0]=static-cred-disabled-token"
 })

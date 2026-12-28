@@ -4,6 +4,10 @@ import io.github.melin.lakehouse.rest.dto.ConsoleDtos;
 import io.github.melin.lakehouse.rest.dto.StorageDtos.StorageConfigInfo;
 import io.github.melin.lakehouse.rest.service.ConsoleCredentialSourceService;
 import io.github.melin.lakehouse.rest.service.ConsoleStorageProbeService;
+import io.github.melin.lakehouse.rest.event.CatalogEvent;
+import io.github.melin.lakehouse.rest.event.CatalogEventPublisher;
+import io.github.melin.lakehouse.rest.event.CatalogEventType;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,6 +35,12 @@ public class ConsoleCredentialSourceController {
     private final ConsoleCredentialSourceService service;
 
     private final ConsoleStorageProbeService probeService;
+    private final CatalogEventPublisher events;
+
+    @GetMapping("/storage-capabilities")
+    public io.github.melin.lakehouse.rest.support.StorageAuthentication.Capabilities capabilities() {
+        return service.capabilities();
+    }
 
     /** {@code GET /api/console/v1/catalog-credential-sources}：当前可见 catalog 的来源判定。 */
     @GetMapping("/catalog-credential-sources")
@@ -70,6 +80,11 @@ public class ConsoleCredentialSourceController {
      */
     @PostMapping("/catalog-storage-probe")
     public ConsoleDtos.StorageProbeResult probe(@RequestBody ConsoleDtos.StorageProbeRequest request) {
-        return probeService.probe(request);
+        var result = probeService.probe(request);
+        // 仅在授权、参数校验和限频通过后记录，不能把草稿和云端原始异常带入审计。
+        events.publish(CatalogEventType.CATALOG_STORAGE_PROBED, request.catalog(), CatalogEvent.TARGET_CATALOG,
+                request.catalog(), Map.of("storageType", request.storageConfigInfo().storageType().name(),
+                        "checkWrite", request.checkWrite(), "verdict", result.verdict()));
+        return result;
     }
 }

@@ -1,6 +1,7 @@
 package io.github.melin.lakehouse.rest.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.util.List;
@@ -119,6 +120,10 @@ public final class StorageDtos {
          */
         String storageName();
 
+        String storageVendor();
+        String authMethod();
+        String credentialSource();
+
         /**
          * 该配置对应的存储类型。
          *
@@ -167,8 +172,49 @@ public final class StorageDtos {
                                        Boolean pathStyleAccess,
                                        Boolean kmsUnavailable,
                                        String accessKeyId,
-                                       String secretAccessKey)
+                                       String secretAccessKey,
+            String storageVendor, String authMethod, String credentialSource)
             implements StorageConfigInfo {
+
+        /** 保留旧调用方签名，空标识表示升级前的配置。 */
+        public AwsStorageConfigInfo(List<String> allowedLocations,
+                String storageName,
+                String roleArn,
+                String externalId,
+                String userArn,
+                List<String> encryptionKeys,
+                List<String> decryptionKeys,
+                String region,
+                String endpoint,
+                String stsEndpoint,
+                Boolean stsUnavailable,
+                Boolean noInlinePolicy,
+                String endpointInternal,
+                Boolean pathStyleAccess,
+                Boolean kmsUnavailable,
+                String accessKeyId,
+                String secretAccessKey) {
+            this(allowedLocations,
+                storageName,
+                roleArn,
+                externalId,
+                userArn,
+                encryptionKeys,
+                decryptionKeys,
+                region,
+                endpoint,
+                stsEndpoint,
+                stsUnavailable,
+                noInlinePolicy,
+                endpointInternal,
+                pathStyleAccess,
+                kmsUnavailable,
+                accessKeyId,
+                secretAccessKey,
+                null,
+                null,
+                null);
+        }
 
         @Override
         public ManagementEnums.StorageType storageType() {
@@ -199,8 +245,35 @@ public final class StorageDtos {
                                          String clientId,
                                          String clientSecret,
                                          String authority,
-                                         String scope)
+                                         String scope,
+            String storageVendor, String authMethod, String credentialSource)
             implements StorageConfigInfo {
+
+        /** 保留旧调用方签名，空标识表示升级前的配置。 */
+        public AzureStorageConfigInfo(List<String> allowedLocations,
+                String storageName,
+                String tenantId,
+                String multiTenantAppName,
+                String consentUrl,
+                Boolean hierarchical,
+                String clientId,
+                String clientSecret,
+                String authority,
+                String scope) {
+            this(allowedLocations,
+                storageName,
+                tenantId,
+                multiTenantAppName,
+                consentUrl,
+                hierarchical,
+                clientId,
+                clientSecret,
+                authority,
+                scope,
+                null,
+                null,
+                null);
+        }
 
         @Override
         public ManagementEnums.StorageType storageType() {
@@ -223,8 +296,17 @@ public final class StorageDtos {
     public record GcpStorageConfigInfo(List<String> allowedLocations,
                                        String storageName,
                                        String gcsServiceAccount,
-                                       String serviceAccountJson)
+                                       String serviceAccountJson,
+            String storageVendor, String authMethod, String credentialSource)
             implements StorageConfigInfo {
+
+        /** 保留旧调用方签名，空标识表示升级前的配置。 */
+        public GcpStorageConfigInfo(List<String> allowedLocations,
+                String storageName,
+                String gcsServiceAccount,
+                String serviceAccountJson) {
+            this(allowedLocations, storageName, gcsServiceAccount, serviceAccountJson, null, null, null);
+        }
 
         @Override
         public ManagementEnums.StorageType storageType() {
@@ -250,8 +332,33 @@ public final class StorageDtos {
                                              String endpoint,
                                              Boolean stsUnavailable,
                                              String accessKeyId,
-                                             String secretAccessKey)
+                                             String secretAccessKey,
+                                             String storageVendor, String authMethod, String credentialSource,
+                                             String domainId, String agencyName)
             implements StorageConfigInfo {
+
+        public HuaweiObsStorageConfigInfo(List<String> locations, String name, String endpoint,
+                Boolean disabled, String id, String secret, String vendor, String method, String source) {
+            this(locations, name, endpoint, disabled, id, secret, vendor, method, source, null, null);
+        }
+
+        /** 保留旧调用方签名，空标识表示升级前的配置。 */
+        public HuaweiObsStorageConfigInfo(List<String> allowedLocations,
+                String storageName,
+                String endpoint,
+                Boolean stsUnavailable,
+                String accessKeyId,
+                String secretAccessKey) {
+            this(allowedLocations,
+                storageName,
+                endpoint,
+                stsUnavailable,
+                accessKeyId,
+                secretAccessKey,
+                null,
+                null,
+                null);
+        }
 
         @Override
         public ManagementEnums.StorageType storageType() {
@@ -280,8 +387,31 @@ public final class StorageDtos {
                                              String accessKeyId,
                                              String secretAccessKey,
                                              String roleArn,
-                                             String stsEndpoint)
+                                             String stsEndpoint,
+            String storageVendor, String authMethod, String credentialSource)
             implements StorageConfigInfo {
+
+        /** 保留旧调用方签名，空标识表示升级前的配置。 */
+        public AliyunOssStorageConfigInfo(List<String> allowedLocations,
+                String storageName,
+                String endpoint,
+                Boolean stsUnavailable,
+                String accessKeyId,
+                String secretAccessKey,
+                String roleArn,
+                String stsEndpoint) {
+            this(allowedLocations,
+                storageName,
+                endpoint,
+                stsUnavailable,
+                accessKeyId,
+                secretAccessKey,
+                roleArn,
+                stsEndpoint,
+                null,
+                null,
+                null);
+        }
 
         @Override
         public ManagementEnums.StorageType storageType() {
@@ -319,11 +449,7 @@ public final class StorageDtos {
      *       也就是不配就走明文——密钥、数据、全部走明文。这个默认值不适合作为
      *       本工程的下发默认值，而私有化部署的 COS 兼容实现可能确实只有 HTTP，
      *       所以留一个可以显式关掉的开关，而不是把默认值钉死。</li>
-     *   <li><b>没有 {@code sessionToken}，也没有 {@code roleArn}。</b>
-     *       paimon-cosn 2.1.0 内置的 hadoop-cos 只带 {@code SimpleCredentialsProvider}
-     *       与 {@code EnvironmentVariableCredentialsProvider}，其
-     *       {@code CosNConfigKeys} 里根本没有会话令牌这一项——发了也没有消费者。
-     *       详见 {@code docs/credential-vending-design.md} 的 §6.3 勘误。</li>
+     *   <li>仅 CAM_ROLE 接受角色 ARN，通过独立 COSN 插件使用临时凭据。目录不存会话令牌。</li>
      * </ul>
      */
     public record TencentCosStorageConfigInfo(List<String> allowedLocations,
@@ -334,8 +460,40 @@ public final class StorageDtos {
                                               Boolean useHttps,
                                               Boolean stsUnavailable,
                                               String accessKeyId,
-                                              String secretAccessKey)
+                                              String secretAccessKey,
+                                              String storageVendor, String authMethod, String credentialSource,
+                                              @JsonInclude(JsonInclude.Include.NON_NULL) String roleArn)
             implements StorageConfigInfo {
+
+        public TencentCosStorageConfigInfo(List<String> locations, String name, String endpoint, String region,
+                String appId, Boolean https, Boolean disabled, String id, String secret, String vendor,
+                String method, String source) {
+            this(locations, name, endpoint, region, appId, https, disabled, id, secret, vendor, method, source, null);
+        }
+
+        /** 保留旧调用方签名，空标识表示升级前的配置。 */
+        public TencentCosStorageConfigInfo(List<String> allowedLocations,
+                String storageName,
+                String endpoint,
+                String bucketRegion,
+                String appId,
+                Boolean useHttps,
+                Boolean stsUnavailable,
+                String accessKeyId,
+                String secretAccessKey) {
+            this(allowedLocations,
+                storageName,
+                endpoint,
+                bucketRegion,
+                appId,
+                useHttps,
+                stsUnavailable,
+                accessKeyId,
+                secretAccessKey,
+                null,
+                null,
+                null);
+        }
 
         @Override
         public ManagementEnums.StorageType storageType() {
@@ -345,8 +503,14 @@ public final class StorageDtos {
 
     /** {@code FileStorageConfigInfo}：本地或已挂载文件系统，规格注明仅供测试。 */
     public record FileStorageConfigInfo(List<String> allowedLocations,
-                                        String storageName)
+                                        String storageName,
+            String storageVendor, String authMethod, String credentialSource)
             implements StorageConfigInfo {
+
+        /** 保留旧调用方签名，空标识表示升级前的配置。 */
+        public FileStorageConfigInfo(List<String> allowedLocations, String storageName) {
+            this(allowedLocations, storageName, null, null, null);
+        }
 
         @Override
         public ManagementEnums.StorageType storageType() {

@@ -87,23 +87,17 @@ class CatalogCredentialSourceTests {
         assertTrue(source.detail().contains("accessKeyId"), source.detail());
     }
 
-    /**
-     * 角色 + 密钥，但本部署没开签发：**按 STATIC 报**。
-     *
-     * <p>管理器的实际行为就是退回转发（那对钥匙原样发给引擎）。这里若报 INVALID，
-     * 用户会去查一个不存在的错误；若报 VENDED，他会以为拿到了短期票。
-     */
     @Test
-    void roleArnWithoutTheProviderFallsBackToForwardingTheKeys() {
+    void roleArnWithoutTheProviderIsInvalid() {
         // 显式清空：缺省是开，而本用例要验的正是「没开」这一档
         properties.getCredential().setProviders(List.of());
 
         CatalogCredentialSource.Source source =
                 CatalogCredentialSource.of(aws(AK, SK, ROLE, null, null), properties);
 
-        assertEquals(Mode.STATIC, source.mode());
-        assertTrue(source.detail().contains("credential.providers"), source.detail());
-        assertTrue(source.detail().contains("roleArn"), source.detail());
+        assertEquals(Mode.INVALID, source.mode());
+        assertTrue(source.detail().contains("禁止转发"), source.detail());
+        assertTrue(source.detail().contains("签发"), source.detail());
     }
 
     /** {@code stsUnavailable} 排在签发之前：调用方明说「不要票」，签了就是违背意图。 */

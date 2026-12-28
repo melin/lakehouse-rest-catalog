@@ -2,6 +2,7 @@ package io.github.melin.lakehouse.rest.service;
 
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
 import io.github.melin.lakehouse.rest.dto.StorageDtos.StorageConfigInfo;
+import io.github.melin.lakehouse.rest.support.StorageAuthentication;
 import io.github.melin.lakehouse.rest.support.StorageConfigs;
 import io.github.melin.lakehouse.rest.support.VendedStorageCredential;
 import java.io.IOException;
@@ -75,6 +76,16 @@ public class StorageFileIoFactory {
         if (scheme == null) {
             // 没有 scheme 的路径按本地文件处理，与 FileIO.get 的判定保持一致
             return new LocalFileIO();
+        }
+        if ("obs".equals(scheme) && options.containsKey("fs.obs.session.token")) {
+            if (!StorageAuthentication.obsAvailable()) throw new IOException("OBS connector unavailable");
+            return SessionHadoopFileIO.open(path, options, "fs.obs.");
+        }
+        if ("cosn".equals(scheme) && options.containsKey(StorageAuthentication.COS_TOKEN)) {
+            if (!StorageAuthentication.cosAvailable() || options.get(StorageAuthentication.COS_TOKEN).isBlank()) {
+                throw new IOException("COSN session credentials unavailable");
+            }
+            return SessionHadoopFileIO.open(path, options, "fs.cosn.");
         }
         FileIOLoader loader = loaders().get(scheme);
         if (loader == null) {

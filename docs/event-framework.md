@@ -10,7 +10,7 @@
 
 ---
 
-## 1. 领域事件清单（10 类 45 型）
+## 1. 领域事件清单（10 类 48 型）
 
 事件按**类别**（{@code CatalogEventCategory}）分组，类别是监听器订阅的粒度（§5）；
 每个类别下是若干个**类型**（{@code CatalogEventType}），类型是事件流里的契约字符串。
@@ -27,7 +27,7 @@ Polaris 的 `PolarisEventType` 有 15 个类别、一百多个常量，是 **CRU
 
 | Polaris 类别 | 我们 | 说明 |
 | --- | --- | --- |
-| `CATALOG` | ✅ `CATALOG` | create / update / delete 三条 AFTER |
+| `CATALOG` | ✅ `CATALOG` | 目录变更、凭据停用与恢复、连接测试 |
 | `NAMESPACE` | ✅ `NAMESPACE` | create / update-properties / drop；`LIST` / `LOAD` / `EXISTS` 不收 |
 | `TABLE` | ✅ `TABLE` | create / register / drop / rename / update（= 提交）；`LOAD` / `REFRESH` 不收 |
 | `VIEW` | ✅ `VIEW` | create / replace（= 更新）/ drop / rename；`LOAD` 不收 |
@@ -43,11 +43,14 @@ Polaris 的 `PolarisEventType` 有 15 个类别、一百多个常量，是 **CRU
 
 ### 1.2 类型清单
 
-**CATALOG**（3）
+**CATALOG**（6）
 
 | wire 值 | 含义 | 发布点 |
 | --- | --- | --- |
 | `catalog.created` | 新建 catalog | `ManagementCatalogService.create` |
+| `catalog.credentials.disabled` | 停用目录凭据 | `ManagementCatalogService` |
+| `catalog.credentials.restored` | 恢复目录凭据 | `ManagementCatalogService` |
+| `catalog.storage.probed` | 管理员执行连接测试，仅记录存储类型、是否写入、结果分类 | `ConsoleCredentialSourceController.probe` |
 | `catalog.updated` | 改配置（属性 / 存储） | `ManagementCatalogService.update` |
 | `catalog.dropped` | 删 catalog（含级联范围） | `ManagementCatalogService.delete` |
 
@@ -152,7 +155,7 @@ Polaris 的 `PolarisEventType` 有 15 个类别、一百多个常量，是 **CRU
 > **`sensitivity.finding.decided` 为什么先建类型、P0 却没有发布点**：`CatalogEventType`
 > 的取值是**跨系统的契约字符串**，`enabled-event-types` 配置里写了它就该能被解析。
 > 等实现时再补，会让已经按文档配好的部署在升级后拿到一个「未知事件类型」的启动告警。
-> 因此 §1.2 的 45 型里，**44 型有发布点，这一型是有意的占位**。
+> 因此 §1.2 的 48 型里，**47 型有发布点，这一型是有意的占位**。
 >
 > **属性里不放列的值**（设计稿 §5.4 第一条不变量）：`column.tag.changed` 的变化不涉及
 > 数据值；将来若有人想给自动应用的标签加个「命中样本」字段，那会是一条把明文带进

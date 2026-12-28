@@ -239,8 +239,7 @@
   （COSN 的 `endpoint_suffix`，不是 S3 端点）/ `bucketRegion` / `appId` / `useHttps` /
   `stsUnavailable` / `accessKeyId` / `secretAccessKey`。两处特有校验：`appId` 与位置里的桶名
   必须对得上（桶名是 `<bucket>-<appid>`），否则建 catalog 成功、第一次读表才 404；
-  `useHttps` 缺省按 `true` 处理（COSN 自己的缺省是明文）。**没有 `sessionToken` 字段**：
-  COSN 的 FileIO 不认临时凭据，见 `credential-vending-design.md` §6.3.4。
+  `useHttps` 缺省按 `true` 处理。目录中不保存会话令牌。启用 [CAM 角色](#p22-腾讯云-cos-cam-角色)时填写 `roleArn`，平台负责换票。
 - **凭据字段一律写在 catalog 上**（规格里没有这个位置：Polaris 只从服务端配置取密钥）。
   服务端配置那一层已整个删除，因此这些字段是凭据的唯一存放处：
   - `S3` / `OBS` / `OSS` / `COS`：`accessKeyId` + `secretAccessKey`；
@@ -402,3 +401,152 @@
 `CATALOG_MANAGE_ACCESS`，即按「规格未声明也鉴权」的失败关闭方向处理，
 见 `CatalogRoleController` 与 `docs/authorization.md`。
 
+
+## Catalog 存储认证
+
+新控制台先调用 `GET /api/console/v1/storage-capabilities`。按当前部署的存储类型和 methods 中的 storageType 过滤，enabled 为 false 时显示 reason。credentialSources 是角色签名来源，requiredFields 为认证字段。选择 ACCESS_KEY 签名还需提供 accessKeyId 与 secretAccessKey。可用身份随请求租户变动，不要跨租户缓存响应。
+
+管理 API 在 storageConfigInfo 内接受 storageVendor、authMethod、credentialSource。S3 厂商为 AWS、MINIO、CEPH、VAST 或 OTHER，其他存储厂商标识与 storageType 相同。认证方式分别为 ACCESS_KEY、ASSUME_ROLE、SERVICE_PRINCIPAL、SERVICE_ACCOUNT、MANAGED_IDENTITY、WORKLOAD_IDENTITY、OBS_AGENCY、NONE。角色签名来源为 ACCESS_KEY 或 WORKLOAD_IDENTITY，其余方式省略来源。GCS 服务账号方式需要 serviceAccountJson，Azure 服务主体方式需要 tenantId、clientId 和 clientSecret。编辑沿用原密钥时保留 ID 掩码，切换厂商、认证方式或来源后重新提交凭据。只改描述时省略整个 storageConfigInfo。
+
+部署示例（上线前按环境收紧授权，免密和自定义端点默认关闭）
+
+```yaml
+lakehouse:
+  rest:
+    storage:
+      authentication:
+        allow-static-credentials: true
+        allow-legacy-identity-import: false
+        allow-workload-identity: false
+        workload-provider: IRSA
+        role-locations:
+          "[arn:aws:iam::123456789012:role/team]":
+            - s3://warehouse/team/
+        tenant-roles:
+          "[实例UUID-域ID]":
+            - arn:aws:iam::123456789012:role/team
+        allow-custom-endpoint: false
+        allowed-endpoints:
+          - https://minio.example.org
+        allow-http-endpoint: false
+        require-session-policy: true
+```
+
+平台身份需启用 s3-token、允许平台签名、配置角色及以斜线结束的授权前缀。受管域还要配置域授权与已有 realm-roots。未配置 tenant-roles 时，默认域可使用部署清单，受管域不能继承。配置映射后，每个域都要显式授权。workload-provider 只允许 EKS_POD_IDENTITY、IRSA、EC2，须在相应运行环境验证后开放。角色链会话上限按一小时处理。MinIO 等端点需同时开启自定义端点及精确地址白名单。服务端无法签发角色凭据时拒绝请求，旧版本可能在此情况下转发长期密钥。
+
+默认拒绝通过旧 API 新建或切换到既无显式认证方式又无凭据的云存储类型。仅在受控导入历史配置时临时启用 lakehouse.rest.storage.authentication.allow-legacy-identity-import，导入完成立即关闭。此开关不授予角色，也不改写已有记录。
+
+升级前将管理 API 的脱敏目录列表逐页交给 `python3 scripts/catalog-auth-preflight.py --providers s3-token,oss-sts < catalogs.json`，按实际签发器修改参数。工具不联网，不输出凭据。逐项复核历史身份、端点、权限收窄和签发能力，先整改再升级。控制台依次选择存储类型、区域、位置和认证方式，先测试读取，再按需勾选写入验证。测试只证明当前服务端探测的结果，长作业需另测续期。
+
+### P1 平台身份
+
+下表的认证方式只在部署开启、签发器可用、当前域具有相应前缀授权时生效。平台身份均默认关闭。请求中的 storageVendor 与 storageType 相同。无需配置凭据加密主密钥，也不要提交旧密钥或掩码。
+
+| 存储 | authMethod | credentialSource | 目录配置 |
+| --- | --- | --- | --- |
+| OSS | ASSUME_ROLE | WORKLOAD_IDENTITY | roleArn、官方 OSS endpoint、oss:// 目录。禁止自定义 STS。能力响应的 ossWorkloadProvider 表示部署选用的签名来源。 |
+| AZURE | MANAGED_IDENTITY | 省略 | 仅一个 abfss:// 容器下的目录，使用公有云 dfs.core.windows.net 地址。省略租户、应用和密钥。 |
+| GCS | WORKLOAD_IDENTITY | 省略 | gs:// 桶下的目录，省略 gcsServiceAccount 和 serviceAccountJson。 |
+
+下例汇总可用配置项。实际部署只打开所在环境对应的身份，并保留原先仍需使用的签发器。设置 require-catalog-signer=true 会停用平台身份。凭据管理器不能为 noop。
+
+```yaml
+lakehouse:
+  rest:
+    credential:
+      providers: [s3-token, oss-sts, azure-sas, gcs-downscope]
+      require-catalog-signer: false
+    storage:
+      authentication:
+        allow-workload-identity: true
+        oss-workload-provider: ACK_RRSA
+        azure-managed-identity: true
+        gke-workload-identity: true
+        role-locations:
+          "[acs:ram::1234567890123456:role/team]": ["oss://warehouse/team/"]
+          "[AZURE_MANAGED_IDENTITY]": ["abfss://data@acct.dfs.core.windows.net/team/"]
+          "[GKE_WORKLOAD_IDENTITY]": ["gs://warehouse/team/"]
+```
+
+role-locations 的键分别为目标 RAM 角色或固定的身份标识。受管域还要在 tenant-roles 中为实例和域分配同一键，并在 credential.realm-roots 中限制路径。目录前缀以斜线结束。启用前先检查权限，再测试读取，最后在隔离目录验证写入。
+
+- ACK_RRSA 读取 ALIBABA_CLOUD_ROLE_ARN、ALIBABA_CLOUD_OIDC_PROVIDER_ARN 和 ALIBABA_CLOUD_OIDC_TOKEN_FILE，先取得源角色的临时身份。ECS_RAM 使用加固模式读取实例 RAM 角色。两者都需要源角色能扮演单独的目标角色，目标角色需信任源角色。引擎只收到目标角色的限权会话。参见[阿里云 OIDC](https://www.alibabacloud.com/help/en/ram/developer-reference/api-sts-2015-04-01-assumerolewithoidc)与[ECS 元数据](https://www.alibabacloud.com/help/en/ecs/user-guide/view-instance-metadata)。
+- Azure 使用 VM 系统分配的托管身份，通过 IMDS 获取 Azure Storage 访问令牌，再申请用户委托密钥。需要分层命名空间、生成委托密钥的权限和目标目录数据权限。引擎仅获得目录 SAS。参见[托管身份](https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/how-managed-identities-work-vm)与[委托密钥](https://learn.microsoft.com/en-us/rest/api/storageservices/get-user-delegation-key)。
+- GKE 部署应启用 GKE 元数据服务，将 Kubernetes 服务账号绑定到有目标桶权限的 IAM 服务账号。先确认 Pod 拿到预期身份，避免在可访问节点身份的环境开启。服务端通过 Google STS 限制对象和列表前缀，只下发交换后的访问令牌。参见[GKE 工作负载身份](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/workload-identity)与[访问边界](https://docs.cloud.google.com/iam/docs/downscoping-short-lived-credentials)。
+
+### P2.1 华为云 OBS 委托
+
+适用于 Paimon 和 Iceberg 目录。现有 OBS 访问密钥模式不变。委托默认关闭，需要带 `-Pobs-agency` 的服务端构建、允许平台身份、启用签发器、可读的 IAM 用户令牌文件和本域授权。Lance 不支持此方式。
+
+下面是单域示例。部署时保留其他目录仍需使用的签发器，用真实委托方账号 ID、委托名称和目录替换示例值。受管域还要把同一授权键加入对应的 tenant-roles 并配置 credential.realm-roots。
+
+```yaml
+lakehouse:
+  rest:
+    credential:
+      providers: [s3-token, oss-sts, azure-sas, gcs-downscope, obs-agency]
+      require-catalog-signer: false
+    storage:
+      authentication:
+        allow-workload-identity: true
+        obs-iam-token-file: /run/secrets/lakehouse/obs-iam-token
+        role-locations:
+          "[obs:0123456789abcdef0123456789abcdef:lakehouse-reader]":
+            - obs://warehouse/team/
+```
+
+`storageConfigInfo` 示例
+
+```json
+{
+  "storageType": "OBS",
+  "storageVendor": "OBS",
+  "authMethod": "OBS_AGENCY",
+  "domainId": "0123456789abcdef0123456789abcdef",
+  "agencyName": "lakehouse-reader",
+  "allowedLocations": ["obs://warehouse/team/data/"],
+  "endpoint": "obs.cn-north-4.myhuaweicloud.com"
+}
+```
+
+- 账号 ID 限 32 位小写十六进制，委托名称限 1 至 64 位英文字母、数字、点、短横线、下划线。授权键为 `obs:<domainId>:<agencyName>`。每个目录只配置一个非桶根路径。禁止自定义端点、长期密钥、credentialSource 和禁用 STS。
+- 运维方将具备委托操作权限的 IAM 用户令牌以纯文本只读挂载，在过期前原子替换。服务端每次签发都重读文件，不负责续签源令牌。文件不可用或 IAM 拒绝时禁止回退到其他身份。不要把令牌放进目录或浏览器。
+- 使用[华为云 IAM 委托临时访问密钥接口](https://support.huaweicloud.com/intl/en-us/api-iam/iam_04_0101.html)。委托本身只授予所需的 OBS 权限。临时策略对其他云服务不生效，避免复用含非 OBS 权限的委托。服务端请求 900 至 3600 秒的会话，以返回的到期时间为准。只读票限定对象读取、桶元数据和指定目录列举，写票增加对象写入、删除与分段操作。
+- 关闭授权可以阻止新的请求和服务端缓存复用。已经下发的会话仍需按云端机制撤销或等待过期。回滚前暂停相关作业并处理委托目录，旧版本无法解析此类型。
+
+### P2.2 腾讯云 COS CAM 角色
+
+默认关闭。使用 `-Pcos-cam` 构建服务端，开启平台身份，保留现有签发器并追加 `cos-cam`。下面为单域配置示例。受管域还需在对应的 `tenant-roles` 中列出同一个角色 ARN 并配置 `credential.realm-roots`。源身份只授予扮演目标角色的权限，目标角色只授予必要的 COS 目录权限。
+
+```yaml
+lakehouse.rest:
+  credential:
+    providers: [s3-token, oss-sts, azure-sas, gcs-downscope, obs-agency, cos-cam]
+    require-catalog-signer: false
+  storage.authentication:
+    allow-workload-identity: true
+    cos-cam-credentials-file: /run/secrets/lakehouse/cos-session.json
+    role-locations:
+      "[qcs::cam::uin/12345678:roleName/lakehouse-reader]":
+        - cosn://warehouse-1250000000/team/
+```
+
+部署方只读挂载[腾讯云实例角色临时身份](https://cloud.tencent.com/document/product/213/47668)的 JSON 文件，顶层包含 `TmpSecretId`、`TmpSecretKey`、`Token` 和整数秒时间戳 `ExpiredTime`。部署方在到期前原子替换文件。每次换票重读文件，服务端不访问实例元数据。请勿把文件内容放进 Catalog。能力接口检查文件可读性，签发时再校验内容和有效期。
+
+`storageConfigInfo` 示例
+
+```json
+{
+  "storageType": "COS",
+  "storageVendor": "COS",
+  "authMethod": "CAM_ROLE",
+  "roleArn": "qcs::cam::uin/12345678:roleName/lakehouse-reader",
+  "bucketRegion": "ap-guangzhou",
+  "endpoint": "cos.ap-guangzhou.myqcloud.com",
+  "allowedLocations": ["cosn://warehouse-1250000000/team/data/"]
+}
+```
+
+- 角色 ARN 可用角色名或数字角色 ID，须精确匹配管理员授权。桶名末尾为 APPID，角色所属账号 UIN 来自 ARN。只允许一个非桶根目录、对应区域的官方 HTTPS 端点。禁止混填静态密钥、签名来源、禁用 STS 或自定义端点。当前未接入要求 ExternalId 的角色。
+- 平台按 [TC3 签名](https://cloud.tencent.com/document/api/213/30654)调用 [AssumeRole](https://cloud.tencent.com/document/api/1312/48197)，请求 900 至 3600 秒的会话。使用实际返回的过期时间。只读票允许指定前缀的对象读取和[按前缀列举](https://cloud.tencent.com/document/practice/436/71307)，写票追加上传、删除和分段操作。拒签、缺少令牌或身份过期时禁止回退。
+- 撤权阻止新请求和服务端缓存复用。已发会话须在云端撤销或等待过期。回滚前先迁移使用该方式的目录。引擎要求和验证范围见[本地复验](integration/object-storage.md#cos-cam-本地复验)。

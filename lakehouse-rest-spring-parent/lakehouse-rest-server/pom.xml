@@ -479,6 +479,54 @@
 
 
 	<profiles>
+		<!-- CAM 使用厂商 COSN，独立于 Paimon 内嵌的静态凭据插件。 -->
+		<profile>
+			<id>cos-cam</id>
+			<dependencies>
+				<dependency>
+					<groupId>com.qcloud.cos</groupId>
+					<artifactId>hadoop-cos</artifactId>
+					<version>3.3.0-8.3.2</version>
+					<scope>runtime</scope>
+					<exclusions>
+						<exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion>
+					</exclusions>
+				</dependency>
+				<dependency>
+					<groupId>com.qcloud</groupId>
+					<artifactId>cos_api-bundle</artifactId>
+					<version>5.6.137.2</version>
+					<scope>runtime</scope>
+					<exclusions>
+						<exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion>
+					</exclusions>
+				</dependency>
+			</dependencies>
+		</profile>
+		<!-- OBS 委托按需装配。复用服务端 Hadoop，避免引入第二份 Hadoop 和日志绑定。 -->
+		<profile>
+			<id>obs-agency</id>
+			<dependencies>
+				<dependency>
+					<groupId>org.apache.hadoop</groupId>
+					<artifactId>hadoop-huaweicloud</artifactId>
+					<version>3.4.3</version>
+					<scope>runtime</scope>
+					<exclusions>
+						<exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion>
+					</exclusions>
+				</dependency>
+				<dependency>
+					<groupId>com.huaweicloud</groupId>
+					<artifactId>esdk-obs-java-bundle</artifactId>
+					<version>3.25.10</version>
+					<scope>runtime</scope>
+					<exclusions>
+						<exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion>
+					</exclusions>
+				</dependency>
+			</dependencies>
+		</profile>
 		<profile>
 			<id>release</id>
 			<build>

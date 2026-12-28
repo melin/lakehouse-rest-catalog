@@ -1,5 +1,7 @@
 package io.github.melin.lakehouse.rest.service;
 
+import io.github.melin.lakehouse.rest.support.StorageAuthentication;
+
 import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.config.RealmContext;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
@@ -291,6 +293,7 @@ public class DefaultStorageCredentialManager implements StorageCredentialManager
                 RequestContext.principal(), allowWrite);
         // S3 分支自己返回完整结果（它是历史上唯一接 provider 链的类型）；
         // 其余类型走 vendOther 的统一骨架。
+        StorageAuthentication.check(storage, properties);
         boundary.requireAllowed(context, localRealm);
         VendedStorageCredential vended = storage.storageType() == ManagementEnums.StorageType.S3
                 ? s3((AwsStorageConfigInfo) storage, context)
@@ -319,6 +322,7 @@ public class DefaultStorageCredentialManager implements StorageCredentialManager
         requireStorage(storage);
         CredentialContext context = CredentialContext.forCatalog(storage, catalogId,
                 allowedLocations, RequestContext.principal(), allowWrite);
+        StorageAuthentication.check(storage, properties);
         boundary.requireAllowed(context, localRealm);
         VendedStorageCredential vended = storage.storageType() == ManagementEnums.StorageType.S3
                 ? s3((AwsStorageConfigInfo) storage, context)
@@ -337,10 +341,7 @@ public class DefaultStorageCredentialManager implements StorageCredentialManager
      * 都在下面的 switch 与 {@link #forwardOrUnavailable} 里：发哪些定位键、
      * 有没有可转发的密钥族。
      *
-     * <p>{@code COS} 也走这条链：它的 {@code providers} 里没有能接手的实现
-     * （COSN 不支持临时凭据，见 {@code COS_KEYS}），链对它是空转——
-     * 但这比在代码里给它开一个例外更诚实：能力边界写在 provider 里，
-     * 不写在调用点上。
+     * CAM 由专属签发器接手，内嵌 COSN 的静态键族只用于原有目录。
      */
     private VendedStorageCredential vendOther(CredentialContext context) {
         StorageConfigInfo storage = context.storage();
@@ -367,6 +368,7 @@ public class DefaultStorageCredentialManager implements StorageCredentialManager
         if (signed != null) {
             return signed;
         }
+        StorageAuthentication.rejectUnsignedRole(storage);
         return vended(storage, token,
                 forwardOrUnavailable(storage, token, VendedStorageCredential.SOURCE_ENVIRONMENT));
     }
@@ -488,8 +490,7 @@ public class DefaultStorageCredentialManager implements StorageCredentialManager
      * 后者只是没有别的来源。顺序反过来的话，一个「填了角色也填了最低权限钥匙」的
      * catalog 会永远走转发档，而那正是配置里写着、运行时读不到的一种。
      *
-     * <p>这条顺序不会影响任何存量 catalog：{@code roleArn} 与静态凭据原先被
-     * {@code StorageConfigs#validate} 判为互斥（400），所以「两者并存」的数据不存在。
+     * <p>除兼容旧版明确禁用 STS 的目录外，指定角色后必须签发成功。
      *
      * <p>{@code stsUnavailable=true} 仍然排在最前：它表达的是「不要向云申请临时凭据」，
      * 是调用方的决定，签发只是服务端的默认策略，策略不能覆盖决定。
@@ -509,6 +510,7 @@ public class DefaultStorageCredentialManager implements StorageCredentialManager
         if (signed != null) {
             return signed;
         }
+        StorageAuthentication.rejectUnsignedRole(s3);
         return relay(s3, token, VendedStorageCredential.SOURCE_ENVIRONMENT);
     }
 
@@ -575,9 +577,7 @@ public class DefaultStorageCredentialManager implements StorageCredentialManager
      *       这是本工程对 COSN 那个「默认明文」缺省值的唯一纠正点，不发就等于默认明文。</li>
      * </ul>
      *
-     * <p><b>COS 没有第五级「真签发」。</b>COSN 走不了临时凭据（理由见 {@link #COS_KEYS}），
-     * 所以 {@code providers} 链里的任何实现都不会接手它——这不是遗漏，是上游能力的边界：
-     * 造一条「服务端签了、引擎不认」的路径，比不做更糟。
+     * CAM 签发器单独生成厂商插件所需的区域、会话和安全传输参数。
      */
     private static void putCosLocators(TencentCosStorageConfigInfo cos, Map<String, String> token) {
         putIfPresent(token, KEY_COS_REGION, cos.bucketRegion());

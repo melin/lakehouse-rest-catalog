@@ -26,5 +26,10 @@ public record AzureDelegationRequest(String account,
                                      String authority,
                                      String scope,
                                      Instant start,
-                                     Instant expiry) {
+                                     Instant expiry,
+                                     String managedToken) {
+    @Override
+    public String toString() {
+        return "AzureDelegationRequest[account=" + account + "]";
+    }
 }

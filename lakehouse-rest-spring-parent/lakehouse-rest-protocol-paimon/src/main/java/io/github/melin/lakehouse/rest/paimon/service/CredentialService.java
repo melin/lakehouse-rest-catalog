@@ -1,5 +1,6 @@
 package io.github.melin.lakehouse.rest.paimon.service;
 
+import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
 import io.github.melin.lakehouse.rest.domain.entity.TableEntity;
 import io.github.melin.lakehouse.rest.domain.repo.CatalogRepository;
@@ -111,7 +112,20 @@ public class CredentialService {
         // 同一个时刻回两个名字：规格写的是 expiresAt，Paimon 客户端读的是 expiresAtMillis。
         // 理由与后果见 GetTableDataTokenResponse 的注释。
         long expiresAt = cached.expiresAtMillis();
-        return new TableDtos.GetTableDataTokenResponse(cached.credential().token(), expiresAt, expiresAt);
+        var token = new LinkedHashMap<>(cached.credential().token());
+        if (token.containsKey("lakehouse.session.expires-at-ms")) {
+            // Paimon 按 token 内容在进程内缓存 FileIO。续票上下文必须按调用者、委派和表隔离，
+            // 不能写回多个调用者共享的云凭据缓存。
+            token.put("lakehouse.session.prefix", prefix);
+            token.put("lakehouse.session.database", database);
+            token.put("lakehouse.session.table", table);
+            token.put("lakehouse.session.id", String.valueOf(target.getId()));
+            token.put("lakehouse.session.root", target.getPath());
+            token.put("lakehouse.session.principal", RequestContext.principal());
+            var scope = RequestContext.roleScope();
+            if (scope != null) token.put("lakehouse.session.delegation", scope.delegationId());
+        }
+        return new TableDtos.GetTableDataTokenResponse(token, expiresAt, expiresAt);
     }
 
     /**

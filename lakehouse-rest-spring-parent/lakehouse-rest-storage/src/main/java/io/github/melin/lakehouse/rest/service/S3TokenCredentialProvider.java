@@ -1,5 +1,7 @@
 package io.github.melin.lakehouse.rest.service;
 
+import io.github.melin.lakehouse.rest.support.StorageAuthentication;
+
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.dto.StorageDtos.AwsStorageConfigInfo;
 import io.github.melin.lakehouse.rest.support.ApiException;
@@ -133,7 +135,9 @@ public class S3TokenCredentialProvider implements CredentialProvider {
                 // 打开它是运维动作（信任策略要先放行 sts:TagSession），见配置项说明。
                 properties.getCredential().isSessionTags() ? context.sessionTags() : Map.of(),
                 caller == null ? null : caller.id(),
-                caller == null ? null : caller.secret()));
+                caller == null ? null : caller.secret(),
+                StorageAuthentication.workload(s3)
+                        ? properties.getStorage().getAuthentication().getWorkloadProvider() : null));
 
         if (session == null || session.expireTimeInMs() <= System.currentTimeMillis()
                 || session.accessKeyId() == null || session.accessKeyId().isBlank()

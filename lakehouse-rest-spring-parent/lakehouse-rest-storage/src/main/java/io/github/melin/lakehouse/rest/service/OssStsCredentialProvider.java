@@ -11,7 +11,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import io.github.melin.lakehouse.rest.support.StorageAuthentication;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -39,13 +41,10 @@ import org.springframework.stereotype.Component;
  * （{@code DefaultStorageCredentialManager}）在最前面判掉；本 provider 只在被链调起来时
  * 回答一个问题：「这次我能不能签」。
  *
- * <p><b>签名用的那把钥匙来自 catalog。</b>阿里云的 STS 没有「环境凭据链」这条路，
- * 必须有一对 AK/SK 去签 {@code AssumeRole}。这对钥匙与 {@code roleArn} 一起填在
- * catalog 上——它们描述的是「这个 catalog 用谁的身份去换票」，不同账号的 OSS catalog
- * 本来就该不同。角色只是上限，policy 才是这张表的边界。
+ * <p>签名可用目录密钥，也可用 ACK RRSA 或 ECS RAM 的临时身份。下发时只认目标角色会话。
  */
 @Component
-@RequiredArgsConstructor
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 public class OssStsCredentialProvider implements CredentialProvider {
 
     private static final Logger log = LoggerFactory.getLogger(OssStsCredentialProvider.class);
@@ -65,6 +64,13 @@ public class OssStsCredentialProvider implements CredentialProvider {
 
     private final OssStsClient client;
 
+    private final CloudWorkloadIdentity workload;
+
+    public OssStsCredentialProvider(RestServerProperties properties, CredentialCipher cipher,
+            OssStsClient client) {
+        this(properties, cipher, client, new CloudWorkloadIdentity());
+    }
+
     @Override
     public String name() {
         return VendedStorageCredential.PROVIDER_OSS_STS;
@@ -80,15 +86,9 @@ public class OssStsCredentialProvider implements CredentialProvider {
             // 没填角色 = 这个 catalog 没要求换票。退回「转发 AK/SK」那一档，不是失败。
             return Optional.empty();
         }
+        boolean platform = StorageAuthentication.workload(oss);
         StorageConfigs.StorageSecrets caller = StorageConfigs.secrets(oss, cipher);
-        if (caller == null || blank(caller.id()) || blank(caller.secret())) {
-            // 阿里云的 STS 必须由一对 AK/SK 签名，没有环境凭据链。
-            // 静默跳过而不是抛错：填了角色但没填钥匙的 catalog，仍然应该能用
-            // 「转发」那一档读表——只是它拿不到收窄。
-            log.warn("catalog {} declares roleArn {} but carries no accessKeyId/secretAccessKey"
-                            + " to sign the AssumeRole call: skipping oss-sts for it (Aliyun STS"
-                            + " has no ambient credential chain, so the pair must be on the catalog)",
-                    context.scopeId(), roleArn);
+        if (!platform && (caller == null || blank(caller.id()) || blank(caller.secret()))) {
             return Optional.empty();
         }
         List<CredentialScope> scopes = context.scopes();
@@ -111,14 +111,21 @@ public class OssStsCredentialProvider implements CredentialProvider {
             log.warn("{} sits at a bucket root; the OSS policy can only be scoped to the whole"
                     + " bucket: {}", context.scopeId(), scopes);
         }
+        OssStsSession signer = platform
+                ? workload.aliyun(properties.getStorage().getAuthentication().getOssWorkloadProvider()) : null;
         OssStsSession session = client.assumeRole(new OssStsRequest(
                 roleArn,
                 sessionName(context),
                 ttl,
                 OssStsPolicy.build(scopes),
                 blank(oss.stsEndpoint()) ? DEFAULT_STS_ENDPOINT : oss.stsEndpoint(),
-                caller.id(),
-                caller.secret()));
+                platform ? signer.accessKeyId() : caller.id(),
+                platform ? signer.secretAccessKey() : caller.secret(),
+                platform ? signer.securityToken() : null));
+        if (platform && (session.expiration() == null || !session.expiration().isAfter(Instant.now())
+                || session.accessKeyId().equals(signer.accessKeyId()) || session.securityToken().equals(signer.securityToken()))) {
+            throw CloudWorkloadIdentity.unavailable();
+        }
 
         Map<String, String> token = new LinkedHashMap<>();
         if (!blank(oss.endpoint())) {

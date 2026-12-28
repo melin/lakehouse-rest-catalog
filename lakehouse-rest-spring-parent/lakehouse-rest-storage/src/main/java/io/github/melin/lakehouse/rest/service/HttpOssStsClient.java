@@ -31,8 +31,8 @@ import org.springframework.stereotype.Component;
  * 所以下面把公共参数与业务参数放进同一个 {@link LinkedHashMap}，
  * 再交给 {@link AliyunRpcSignature#canonicalQuery}。
  *
- * <p><b>{@code Signature} 不进待签串，但进 URL。</b>它由其余参数算出来，
- * 算完再拼到查询串前面。把它放进参数表会得到一个「自己签自己」的死循环。
+ * <p><b>{@code Signature} 不进待签串。</b>它由其余参数算出来，
+ * 算完再写入查询串或表单。把它放进参数表会得到一个「自己签自己」的死循环。
  */
 @Component
 public class HttpOssStsClient implements OssStsClient {
@@ -66,28 +66,22 @@ public class HttpOssStsClient implements OssStsClient {
             // 在这里先编码会让它被编两次（%7B 变成 %257B），而签名仍然算得出来
             parameters.put("Policy", request.policy());
         }
+        // 临时签名身份携带 SecurityToken，用 POST 防止令牌进入 URL 和访问日志。
+        boolean temporary = request.securityToken() != null;
+        if (temporary) parameters.put("SecurityToken", request.securityToken());
         String canonical = AliyunRpcSignature.canonicalQuery(parameters);
-        String signature = AliyunRpcSignature.sign(request.secretAccessKey(), canonical);
-        String url = endpoint(request.endpoint()) + "/?Signature="
-                + AliyunRpcSignature.percentEncode(signature) + "&" + canonical;
-
-        HttpRequest http = HttpRequest.newBuilder(URI.create(url))
-                .timeout(Duration.ofSeconds(15))
-                .GET()
-                .build();
+        String signature = AliyunRpcSignature.sign(request.secretAccessKey(), canonical, temporary);
+        String form = "Signature=" + AliyunRpcSignature.percentEncode(signature) + "&" + canonical;
+        String url = endpoint(request.endpoint()) + "/";
+        var builder = HttpRequest.newBuilder(URI.create(temporary ? url : url + "?" + form))
+                .timeout(Duration.ofSeconds(15));
+        if (temporary) builder.header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(form));
+        HttpRequest http = builder.build();
         HttpResponse<String> response = send(http);
         Map<?, ?> body = parseJson(response.body());
         if (response.statusCode() / 100 != 2) {
-            Object code = body.get("Code");
-            Object message = body.get("Message");
-            log.warn("aliyun AssumeRole rejected for role {} (HTTP {}): {} {}", request.roleArn(),
-                    response.statusCode(), code, message);
-            throw new ApiException(503, null, null,
-                    "Aliyun refused to assume " + request.roleArn() + ": HTTP "
-                            + response.statusCode()
-                            + (code == null ? "" : " " + code)
-                            + (message == null ? "" : " (" + message + ")")
-                            + "; the calling identity needs sts:AssumeRole on that role");
+            throw new ApiException(503, null, null, "Aliyun AssumeRole failed: HTTP " + response.statusCode());
         }
         return parseSession(body, request);
     }
@@ -116,8 +110,7 @@ public class HttpOssStsClient implements OssStsClient {
             } catch (RuntimeException malformed) {
                 // 时区偏移写法（+08:00）也能被 Instant.parse 接受，走到这里说明格式真的不认识；
                 // 不猜，只留一条日志并把到期时刻留给调用方按 TTL 兜底
-                log.warn("cannot parse the Aliyun credential expiration '{}' for role {}",
-                        raw, request.roleArn());
+                log.warn("cannot parse the Aliyun credential expiration");
             }
         }
         return new OssStsSession(accessKeyId, secretAccessKey, securityToken, expiration);
@@ -143,7 +136,7 @@ public class HttpOssStsClient implements OssStsClient {
         return value;
     }
 
-    private static HttpResponse<String> send(HttpRequest request) {
+    HttpResponse<String> send(HttpRequest request) {
         try {
             return HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
                     .send(request, HttpResponse.BodyHandlers.ofString());
@@ -152,8 +145,7 @@ public class HttpOssStsClient implements OssStsClient {
             throw new ApiException(503, null, null, "the Aliyun STS request was interrupted");
         } catch (Exception failure) {
             throw new ApiException(503, null, null,
-                    "the Aliyun STS request failed: " + failure.getClass().getSimpleName()
-                            + (failure.getMessage() == null ? "" : " " + failure.getMessage()));
+                    "the Aliyun STS request failed: " + failure.getClass().getSimpleName());
         }
     }
 

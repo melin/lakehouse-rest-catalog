@@ -236,10 +236,10 @@ class StorageConfigDtosTests {
 
         String written = mapper.writeValueAsString(cos);
         assertTrue(written.contains("\"storageType\":\"COS\""), written);
-        assertFalse(written.contains("roleArn"), "COS 不该带出 S3 字段: " + written);
+        assertFalse(written.contains("roleArn"), "旧 COS 配置不应增加空角色字段: " + written);
         assertFalse(written.contains("tenantId"), "COS 不该带出 Azure 字段: " + written);
         assertFalse(written.contains("gcsServiceAccount"), "COS 不该带出 GCS 字段: " + written);
-        // COSN 这一族没有会话令牌键，字段层面也不该有这个入口
+        // CAM 会话令牌仅动态签发，目录不接受此字段
         assertFalse(written.contains("sessionToken"), "COS 配置不该有 sessionToken: " + written);
     }
 

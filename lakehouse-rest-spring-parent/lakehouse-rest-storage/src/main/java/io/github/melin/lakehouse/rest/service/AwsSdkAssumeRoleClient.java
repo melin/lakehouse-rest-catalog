@@ -72,6 +72,7 @@ public class AwsSdkAssumeRoleClient implements AssumeRoleClient {
                     "cannot assume a role without roleArn; set storageConfigInfo.roleArn on the catalog");
         }
         long seconds = clampDuration(command.duration());
+        if (command.workloadProvider() != null) seconds = Math.min(seconds, 3600);
         AssumeRoleRequest.Builder request = AssumeRoleRequest.builder()
                 .roleArn(command.roleArn())
                 .roleSessionName(command.roleSessionName())
@@ -99,9 +100,9 @@ public class AwsSdkAssumeRoleClient implements AssumeRoleClient {
             // 失败必须可见：静默降级成静态转发会把「本来就该报错」变成「跑到一半才 403」，
             // 而那时错误现场离原因已经有几百行日志的距离（设计 §5.8）。
             log.warn("sts:AssumeRole failed for role {} (session {}): {}",
-                    command.roleArn(), command.roleSessionName(), e.getMessage());
+                    command.roleArn(), command.roleSessionName(), e.getClass().getSimpleName());
             throw new ApiException(503, null, null,
-                    "could not assume role " + command.roleArn() + ": " + e.getMessage());
+                    "could not assume role; check signing identity and role trust policy");
         }
     }
 
@@ -119,7 +120,7 @@ public class AwsSdkAssumeRoleClient implements AssumeRoleClient {
         // 报 AccessDenied，而错误信息里没有任何一处提到「用错了钥匙」。
         String key = Digests.sha256Hex(Json.write(java.util.Arrays.asList(
                 RequestContext.boundRealm().orElse(null), region, endpoint,
-                command.callerAccessKey(), command.callerSecretKey())));
+                command.callerAccessKey(), command.callerSecretKey(), command.workloadProvider())));
         return clients.computeIfAbsent(key, ignored -> build(command, region, endpoint));
     }
 
@@ -146,6 +147,13 @@ public class AwsSdkAssumeRoleClient implements AssumeRoleClient {
             return StaticCredentialsProvider.create(AwsBasicCredentials.create(
                     command.callerAccessKey(), command.callerSecretKey()));
         }
-        return DefaultCredentialsProvider.builder().build();
+        if (command.workloadProvider() == null) return DefaultCredentialsProvider.builder().build();
+        // 显式免密选择不得因环境变量或本机配置意外切换到其他身份。
+        return switch (command.workloadProvider()) {
+            case "EKS_POD_IDENTITY" -> software.amazon.awssdk.auth.credentials.ContainerCredentialsProvider.builder().build();
+            case "IRSA" -> software.amazon.awssdk.auth.credentials.WebIdentityTokenFileCredentialsProvider.create();
+            case "EC2" -> software.amazon.awssdk.auth.credentials.InstanceProfileCredentialsProvider.create();
+            default -> throw ApiException.badRequest("Unsupported workload identity");
+        };
     }
 }

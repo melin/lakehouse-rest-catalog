@@ -680,12 +680,7 @@ public class RestServerProperties {
          * 读表路径上多一次远程调用——有配额、会超时、会因 IAM 或角色信任策略配错而失败，
          * 而失败信息来自另一个系统（STS 的 {@code AccessDenied} 看起来像权限问题，
          * 不像配置问题）。也就是：**一把填上但没验过的角色，会把「今天能读」变成「今天 503」**。
-         * 要回到纯转发，显式写 {@code providers: []}——那时 {@code roleArn} 只是一个
-         * 不会被读的字段，引擎拿到的仍是库里那把长期密钥。
-         *
-         * <p>反过来的代价更贵，这也是默认改成开的原因：关着的时候 {@code roleArn} 被
-         * 静默忽略，引擎拿到的是永久钥匙（控制台标「转发长期密钥」），而部署者以为
-         * 自己配了角色就已经在签发。要让默认配置不产生永久凭据，只能默认开。
+         * 关闭签发器前检查依赖它的目录，声明角色的目录不会回退到长期凭据。
          *
          * <p>写了不存在的名字启动即失败，与 {@code credential-manager.type} 同一取舍：
          * 一个拼错的 provider 名若被静默忽略，表现是「明明配了 STS，出来的还是长期密钥」。
@@ -841,7 +836,33 @@ public class RestServerProperties {
      */
     @Getter
     @Setter
+    public static class Authentication {
+        private boolean allowStaticCredentials = true;
+        /** 只供旧管理客户端导入无凭据的历史元数据，默认拒绝。 */
+        private boolean allowLegacyIdentityImport;
+        private boolean allowWorkloadIdentity;
+        private boolean allowCustomEndpoint;
+        private boolean allowHttpEndpoint;
+        private boolean requireSessionPolicy = true;
+        private String workloadProvider = "";
+        /** 每种云必须单独启用，AWS 的开关不授权其他云。 */
+        private String ossWorkloadProvider = "";
+        /** 部署方轮换的 IAM 令牌，目录不得指定文件名。 */
+        private String obsIamTokenFile = "";
+        /** 由部署方轮换的腾讯云临时身份 JSON。 */
+        private String cosCamCredentialsFile = "";
+        private boolean azureManagedIdentity;
+        private boolean gkeWorkloadIdentity;
+        private List<String> allowedEndpoints = new ArrayList<>();
+        // 角色和目录必须成对授权，防止角色 A 被用于角色 B 的位置。
+        private Map<String, List<String>> roleLocations = new LinkedHashMap<>();
+        private Map<String, List<String>> tenantRoles = new LinkedHashMap<>();
+    }
+
+    @Getter
+    @Setter
     public static class Storage {
+        private final Authentication authentication = new Authentication();
 
         /**
          * 静态凭据的落库加密密钥：base64 的 32 字节（AES-256），可用

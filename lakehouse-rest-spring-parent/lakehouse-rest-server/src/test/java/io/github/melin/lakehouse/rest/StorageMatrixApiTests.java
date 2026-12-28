@@ -42,6 +42,10 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /** 真实目录、加密存储和下发器。用表定位桩代替远端建表，权限桩单独检查长期凭据授权。 */
 @SpringBootTest(properties = {
+        // 仅授权此测试使用的历史配置或隔离端点。
+        "lakehouse.rest.storage.authentication.allow-legacy-identity-import=true",
+        "lakehouse.rest.storage.authentication.allow-custom-endpoint=true",
+        "lakehouse.rest.storage.authentication.allowed-endpoints=https://obs.example.invalid",
         "spring.datasource.url=jdbc:h2:mem:matrix;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
         "lakehouse.rest.storage.credential-secret-key=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 })

@@ -205,25 +205,16 @@ public class CatalogFileService {
                                   String rootLabel, String namePrefix,
                                   Integer page, Integer pageSize) {
         Path target = relative.isEmpty() ? root : new Path(root, relative);
-        FileIO fileIO = open(catalog, target);
-
-        FileStatus status;
-        try {
+        FileStatus[] statuses;
+        try (FileIO fileIO = open(catalog, target)) {
             if (!fileIO.exists(target)) {
                 throw new ApiException(404, ResourceType.CATALOG, catalog.getPrefix(),
                         missingMessage(relative, rootLabel));
             }
-            status = fileIO.getFileStatus(target);
-        } catch (IOException e) {
-            throw listFailure(catalog.getPrefix(), relative, e);
-        }
-        if (!status.isDir()) {
-            throw ApiException.badRequest(describe(relative, rootLabel)
-                    + " is a file, not a directory; only directories can be listed");
-        }
-
-        FileStatus[] statuses;
-        try {
+            if (!fileIO.getFileStatus(target).isDir()) {
+                throw ApiException.badRequest(describe(relative, rootLabel)
+                        + " is a file, not a directory; only directories can be listed");
+            }
             statuses = fileIO.listStatus(target);
         } catch (IOException e) {
             throw listFailure(catalog.getPrefix(), relative, e);
@@ -379,25 +370,30 @@ public class CatalogFileService {
     private FileDownload openForDownload(CatalogEntity catalog, Path root, String relative, String rootLabel) {
         Path target = new Path(root, relative);
         FileIO fileIO = open(catalog, target);
-        FileStatus status;
         try {
             if (!fileIO.exists(target)) {
                 throw new ApiException(404, ResourceType.CATALOG, catalog.getPrefix(),
                         missingMessage(relative, rootLabel));
             }
-            status = fileIO.getFileStatus(target);
-        } catch (IOException e) {
-            throw listFailure(catalog.getPrefix(), relative, e);
-        }
-        if (status.isDir()) {
-            throw ApiException.badRequest(describe(relative, rootLabel)
-                    + " is a directory; only files can be downloaded, list it instead");
-        }
-        try {
+            FileStatus status = fileIO.getFileStatus(target);
+            if (status.isDir()) {
+                throw ApiException.badRequest(describe(relative, rootLabel)
+                        + " is a directory; only files can be downloaded, list it instead");
+            }
+            // 下载方持有流直到响应结束，不能在返回前关闭绑定到这张票的客户端。
             return new FileDownload(target.getName(), status.getLen(), status.getModificationTime(),
-                    fileIO.newInputStream(target));
-        } catch (IOException e) {
-            throw listFailure(catalog.getPrefix(), relative, e);
+                    new java.io.FilterInputStream(fileIO.newInputStream(target)) {
+                        @Override
+                        public void close() throws IOException {
+                            try (fileIO) {
+                                super.close();
+                            }
+                        }
+                    });
+        } catch (IOException | RuntimeException failure) {
+            try { fileIO.close(); } catch (IOException close) { failure.addSuppressed(close); }
+            if (failure instanceof IOException io) throw listFailure(catalog.getPrefix(), relative, io);
+            throw (RuntimeException) failure;
         }
     }
 

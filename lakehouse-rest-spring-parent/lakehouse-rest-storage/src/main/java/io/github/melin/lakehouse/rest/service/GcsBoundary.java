@@ -10,21 +10,8 @@ import java.util.Map;
 /**
  * GCS 的 {@code CredentialAccessBoundary}：把一次令牌交换的结果收窄到这张表。
  *
- * <p>与 S3 的 policy、OSS 的 policy 是同一件事的第三种写法。GCS 这条有三处
- * 必须照文档来、写错就静默失效的地方：
- *
- * <ol>
- *   <li><b>{@code availableResource} 必须写到「对象」这一层</b>，形如
- *       {@code //storage.googleapis.com/projects/_/buckets/<bucket>/objects/<prefix>*}。
- *       写到桶（{@code .../buckets/<bucket>}）会被 STS 直接拒（
- *       {@code INVALID_ATTRIBUTE}）；写成 HTTP URL 也不行——它要的是**协议相对**的形式，
- *       以 {@code //} 开头，没有 {@code https:}。</li>
- *   <li><b>{@code availablePermissions} 用的是「角色名」而不是动作名</b>：
- *       {@code inRole:roles/storage.objectViewer}。写成 {@code storage.objects.get}
- *       会得到一个不认识的权限、请求被拒。</li>
- *   <li><b>规则上限 10 条</b>。超过时 STS 拒绝整份 boundary，而报错只说规则数超限；
- *       与其让它失败，不如在这里拒绝签发并说清楚——凭据下发退回转发档仍然能读表。</li>
- * </ol>
+ * <p>availableResource 指向桶，availabilityCondition 同时约束对象和列表前缀。
+ * 参见 https://cloud.google.com/iam/docs/downscoping-short-lived-credentials
  *
  * <p><b>写权限用两个角色而不是 {@code objectAdmin}。</b>{@code objectAdmin} 含
  * {@code objects.delete} 与 {@code objects.update}，也含 ACL 管理；而「往表目录里
@@ -58,7 +45,18 @@ public final class GcsBoundary {
         List<Map<String, Object>> rules = new ArrayList<>();
         for (CredentialScope scope : effective) {
             Map<String, Object> rule = new LinkedHashMap<>();
-            rule.put("availableResource", resource(scope));
+            String bucket = "projects/_/buckets/" + scope.bucket();
+            rule.put("availableResource", "//storage.googleapis.com/" + bucket);
+            if (!scope.bucketRoot()) {
+                // 目录分隔符不可省略，否则 team 也会匹配 team-backup。
+                String prefix = scope.readPrefixes().get(0);
+                if (!prefix.endsWith("/")) prefix += "/";
+                String object = Json.write(bucket + "/objects/" + prefix);
+                String expression = "resource.name.startsWith(" + object + ") || "
+                        + "api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith("
+                        + Json.write(prefix) + ")";
+                rule.put("availabilityCondition", Map.of("expression", expression));
+            }
             rule.put("availablePermissions", permissions(allowWrite));
             rules.add(rule);
         }
@@ -67,18 +65,6 @@ public final class GcsBoundary {
         Map<String, Object> wrapper = new LinkedHashMap<>();
         wrapper.put("accessBoundary", boundary);
         return Json.write(wrapper);
-    }
-
-    /**
-     * 一条规则能碰的对象集合。
-     *
-     * <p>前缀为空（桶根）时写成 {@code objects/*}：这仍然表达在对象层，
-     * 只是范围是整桶——不能省略这一段去写桶级资源，那会被 STS 拒。
-     */
-    static String resource(CredentialScope scope) {
-        String prefix = scope.readPrefixes().isEmpty() ? "" : scope.readPrefixes().get(0);
-        return "//storage.googleapis.com/projects/_/buckets/" + scope.bucket()
-                + "/objects/" + prefix + "*";
     }
 
     /**

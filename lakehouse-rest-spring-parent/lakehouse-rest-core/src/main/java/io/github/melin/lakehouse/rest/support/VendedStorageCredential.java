@@ -39,6 +39,10 @@ public record VendedStorageCredential(Map<String, String> token,
 
     public VendedStorageCredential {
         token = token == null ? new LinkedHashMap<>() : new LinkedHashMap<>(token);
+        // Iceberg 的 storage-credentials 没有独立的过期字段。两个引擎按同一时刻淘汰旧客户端。
+        if (expireTimeInMs > 0 && (PROVIDER_OBS_AGENCY.equals(provider) || PROVIDER_COS_CAM.equals(provider))) {
+            token.put("lakehouse.session.expires-at-ms", Long.toString(expireTimeInMs));
+        }
     }
 
     /**
@@ -99,6 +103,10 @@ public record VendedStorageCredential(Map<String, String> token,
      * 「哪家云」。另外这两家的**续期能力不同**——S3 能续、OSS 的 hadoop-aliyun
      * 不会自己去换票（设计 §9.4），所以不能靠同一个 source 值去回答「能不能撑过长作业」。
      */
+    public static final String SOURCE_COS_CAM = "cos-cam-session";
+    public static final String PROVIDER_COS_CAM = "cos-cam";
+    public static final String SOURCE_OBS_AGENCY = "obs-agency-session";
+    public static final String PROVIDER_OBS_AGENCY = "obs-agency";
     public static final String SOURCE_OSS_STS = "oss-sts-session";
 
     /**

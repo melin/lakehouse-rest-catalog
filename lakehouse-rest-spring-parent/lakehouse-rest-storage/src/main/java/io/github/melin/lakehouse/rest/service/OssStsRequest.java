@@ -15,6 +15,7 @@ package io.github.melin.lakehouse.rest.service;
  * @param endpoint        STS 端点，默认 {@code https://sts.aliyuncs.com}
  * @param accessKeyId     调用者（服务身份）的 AK
  * @param secretAccessKey 调用者（服务身份）的 SK
+ * @param securityToken 使用临时签名身份时必填
  */
 public record OssStsRequest(String roleArn,
                             String sessionName,
@@ -22,5 +23,10 @@ public record OssStsRequest(String roleArn,
                             String policy,
                             String endpoint,
                             String accessKeyId,
-                            String secretAccessKey) {
+                            String secretAccessKey,
+                            String securityToken) {
+    @Override
+    public String toString() {
+        return "OssStsRequest[roleArn=" + roleArn + "]";
+    }
 }

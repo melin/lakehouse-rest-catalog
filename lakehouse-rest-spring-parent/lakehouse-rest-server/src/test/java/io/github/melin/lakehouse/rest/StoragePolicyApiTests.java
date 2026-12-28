@@ -36,6 +36,8 @@ import tools.jackson.databind.json.JsonMapper;
  * 在用例结束时要删掉，尤其是 {@code .../token} 那条用例会往库里写真实数据。
  */
 @SpringBootTest(properties = {
+        // 仅授权此测试使用的历史配置或隔离端点。
+        "lakehouse.rest.storage.authentication.allow-legacy-identity-import=true",
         "lakehouse.rest.file-io.type=s3",
         "lakehouse.rest.credential-manager.type=noop"
 })

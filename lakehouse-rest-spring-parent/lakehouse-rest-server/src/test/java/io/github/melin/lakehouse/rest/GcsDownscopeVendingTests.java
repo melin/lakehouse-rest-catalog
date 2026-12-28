@@ -67,22 +67,18 @@ class GcsDownscopeVendingTests {
 
     // ------------------------------------------------------------------ boundary
 
-    /**
-     * 资源写在对象层、协议相对、前缀以 {@code *} 结尾。
-     *
-     * <p>写成桶级（{@code .../buckets/<b>}）会被 STS 拒 {@code INVALID_ATTRIBUTE}；
-     * 带上 {@code https:} 也不是它要的形状。
-     */
+    /** 对象操作和列表操作都必须受目录前缀约束。 */
     @Test
-    void writesTheResourceAtObjectLevel() {
+    void restrictsObjectAndListAccessAtBucketLevel() {
         String boundary = GcsBoundary.json(
                 List.of(new CredentialScope("warehouse", List.of("wh/db.db/orders"),
                         List.of("wh/db.db/orders"), List.of())),
                 false);
 
-        assertTrue(boundary.contains(
-                "\"//storage.googleapis.com/projects/_/buckets/warehouse/objects/wh/db.db/orders*\""),
-                boundary);
+        assertTrue(boundary.contains("//storage.googleapis.com/projects/_/buckets/warehouse\""));
+        assertTrue(boundary.contains("resource.name.startsWith("));
+        assertTrue(boundary.contains("projects/_/buckets/warehouse/objects/wh/db.db/orders/"));
+        assertTrue(boundary.contains("storage.googleapis.com/objectListPrefix"));
         assertFalse(boundary.contains("https:"), "必须是协议相对的形式: " + boundary);
         assertTrue(boundary.contains("inRole:roles/storage.objectViewer"), boundary);
         assertFalse(boundary.contains("objectCreator"), "只读时不该给创建权限: " + boundary);
@@ -110,8 +106,8 @@ class GcsDownscopeVendingTests {
                 "archive", List.of("wh/b"), List.of("wh/b"), List.of());
 
         String boundary = GcsBoundary.json(List.of(first, second), false);
-        assertTrue(boundary.contains("/buckets/warehouse/objects/wh/a*"), boundary);
-        assertTrue(boundary.contains("/buckets/archive/objects/wh/b*"), boundary);
+        assertTrue(boundary.contains("/buckets/warehouse/objects/wh/a/"), boundary);
+        assertTrue(boundary.contains("/buckets/archive/objects/wh/b/"), boundary);
     }
 
     /** 超过 10 条规则时拒绝生成——STS 会拒整份 boundary，让它在本地失败更早也更清楚。 */

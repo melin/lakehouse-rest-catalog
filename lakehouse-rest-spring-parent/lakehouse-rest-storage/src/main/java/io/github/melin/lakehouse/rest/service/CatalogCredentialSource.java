@@ -1,5 +1,7 @@
 package io.github.melin.lakehouse.rest.service;
 
+import io.github.melin.lakehouse.rest.support.StorageAuthentication;
+
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.dto.StorageDtos.AliyunOssStorageConfigInfo;
 import io.github.melin.lakehouse.rest.dto.StorageDtos.AwsStorageConfigInfo;
@@ -102,6 +104,13 @@ public final class CatalogCredentialSource {
             // 取票会 500，界面直接说清楚，而不是显示一个看起来正常的七档之一。
             return new Source(Mode.INVALID, "没有存储配置：取票会 500，请先补全 storageConfigInfo");
         }
+        if (storage.authMethod() != null) {
+            try {
+                StorageAuthentication.check(storage, properties);
+            } catch (io.github.melin.lakehouse.rest.support.ApiException invalid) {
+                return new Source(Mode.INVALID, "请检查认证字段、允许位置和部署授权");
+            }
+        }
         return switch (storage.storageType()) {
             case FILE -> storage.allowedLocations() != null && storage.allowedLocations().stream()
                     .anyMatch(location -> StorageConfigs.hasScheme(location, "hdfs"))
@@ -125,10 +134,7 @@ public final class CatalogCredentialSource {
      * 是**签名用的身份**，不是要转发给引擎的钥匙。顺序写反，界面就会把「在签发」
      * 显示成「在转发」。
      *
-     * <p><b>「填了角色、本部署没启用 s3-token」按 STATIC 报，不按 INVALID。</b>
-     * 管理器的实际行为是：签发那一档没人接 → 退回转发 → 那对钥匙原样发给引擎。
-     * 界面上说「在签发」会让人以为拿到了短期票，说「配置有误」又会让人去查一个
-     * 并不存在的错误——它只是降级成了静态密钥，行为与配一把钥匙完全一致。
+     * <p>声明角色后签发器缺失属于配置错误，不能再向引擎转发签名密钥。
      */
     private static Source aws(AwsStorageConfigInfo s3, RestServerProperties properties) {
         boolean hasCredentials = StorageConfigs.hasCredentials(s3);
@@ -141,6 +147,10 @@ public final class CatalogCredentialSource {
         }
         boolean roleArn = !blank(s3.roleArn());
         boolean enabled = signsShortLived(properties);
+        if (roleArn && !enabled) return new Source(Mode.INVALID, "未启用 S3 角色签发，禁止转发签名密钥");
+        if (roleArn && StorageAuthentication.workload(s3)) {
+            return new Source(Mode.VENDED, "平台身份扮演目标角色，按授权目录申请临时凭据");
+        }
         if (roleArn && !hasCredentials) {
             return new Source(Mode.INVALID,
                     "填了 roleArn 但没有 accessKeyId / secretAccessKey：没有签名身份就去不了"
@@ -159,11 +169,7 @@ public final class CatalogCredentialSource {
                             + "有效期到点失效、可续期");
         }
         if (hasCredentials) {
-            return new Source(Mode.STATIC, roleArn
-                    ? "catalog 上的那对钥匙会原样转发给引擎：本部署没启用 s3-token"
-                            + "（lakehouse.rest.credential.providers），roleArn 用不上，"
-                            + "结果是一把长期密钥"
-                    : "转发 catalog 自带的静态凭据（长期，轮换要改这个 catalog）");
+            return new Source(Mode.STATIC, "转发 catalog 自带的静态凭据（长期，轮换要改这个 catalog）");
         }
         return new Source(Mode.LEGACY_ENV,
                 "catalog 上没有密钥：服务端读这个位置靠进程自己的身份（预览可能 500），"
@@ -176,11 +182,16 @@ public final class CatalogCredentialSource {
      * <p><b>两处顺序必须与 {@code DefaultStorageCredentialManager#vendOther} 一致**，
      * 否则界面上写着「签发」而取票走的是转发。
      *
-     * <p>这三家里只有 OSS 有签发档（OSS 的 RAM 角色）。OBS 的委托与 COS 的临时密钥
-     * 在规格 / COSN 认证包里都不存在，所以它们永远只会是 STATIC 或 LEGACY_ENV。
+     * OBS 委托、COS CAM 和 OSS 角色使用专属签发器。
      */
     private static Source objectStore(StorageConfigInfo storage, RestServerProperties properties) {
         boolean hasCredentials = StorageConfigs.hasCredentials(storage);
+        if ("CAM_ROLE".equals(storage.authMethod())) {
+            return new Source(Mode.VENDED, "腾讯云 CAM 角色换取限定目录的临时 SecretId、SecretKey 和安全令牌");
+        }
+        if ("OBS_AGENCY".equals(storage.authMethod())) {
+            return new Source(Mode.VENDED, "华为云 IAM 委托换取限定目录的临时 AK、SK 和安全令牌，不转发平台身份");
+        }
         String group = storage.storageType().wireName();
         if (stsUnavailable(storage)) {
             return hasCredentials
@@ -191,15 +202,17 @@ public final class CatalogCredentialSource {
         }
         if (storage instanceof AliyunOssStorageConfigInfo oss && !blank(oss.roleArn())) {
             boolean enabled = providerEnabled(properties, VendedStorageCredential.PROVIDER_OSS_STS);
+            if (StorageAuthentication.workload(oss)) {
+                return new Source(Mode.VENDED, "平台通过 " + properties.getStorage().getAuthentication().getOssWorkloadProvider()
+                        + " 扮演目标 RAM 角色，仅下发限定路径的 OSS 临时凭据");
+            }
             if (!hasCredentials) {
                 return new Source(Mode.INVALID,
                         "填了 roleArn 但没有 accessKeyId / secretAccessKey：阿里云的 STS"
                                 + " 必须用一对 AK/SK 签名，因此签不出来。新配置会被直接拒绝");
             }
             if (!enabled) {
-                return new Source(Mode.STATIC,
-                        "本部署没启用 oss-sts（lakehouse.rest.credential.providers）：roleArn 用不上，"
-                                + "catalog 上的 AK/SK 会原样转发给引擎");
+                return new Source(Mode.INVALID, "未启用 OSS 角色签发，禁止转发签名密钥");
             }
             return new Source(Mode.VENDED,
                     "阿里云 RAM STS 签发：服务端用 catalog 上的 AK/SK 去 assume roleArn，"
@@ -224,6 +237,9 @@ public final class CatalogCredentialSource {
      */
     private static Source azure(AzureStorageConfigInfo azure, RestServerProperties properties) {
         boolean enabled = providerEnabled(properties, VendedStorageCredential.PROVIDER_AZURE_SAS);
+        if (StorageAuthentication.workload(azure)) {
+            return new Source(Mode.VENDED, "Azure 托管身份换取用户委托密钥，仅下发目录级 SAS");
+        }
         boolean hasPrincipal = StorageConfigs.hasCredentials(azure) && !blank(azure.tenantId());
         if (enabled && !hasPrincipal) {
             return new Source(Mode.INVALID,
@@ -251,6 +267,9 @@ public final class CatalogCredentialSource {
      */
     private static Source gcs(GcpStorageConfigInfo gcs, RestServerProperties properties) {
         boolean enabled = providerEnabled(properties, VendedStorageCredential.PROVIDER_GCS_DOWNSCOPE);
+        if (StorageAuthentication.workload(gcs)) {
+            return new Source(Mode.VENDED, "GKE 工作负载身份换取访问令牌，仅下发按路径限权的令牌");
+        }
         boolean hasAccount = StorageConfigs.hasCredentials(gcs);
         if (enabled && hasAccount) {
             return new Source(Mode.VENDED,
@@ -279,9 +298,9 @@ public final class CatalogCredentialSource {
     public static Source ofStored(StorageConfigInfo storage, RestServerProperties properties) {
         Source configured = of(storage, properties);
         if (configured.mode() == Mode.INVALID && storage instanceof AwsStorageConfigInfo s3
-                && !blank(s3.roleArn()) && !StorageConfigs.hasCredentials(s3)) {
+                && s3.authMethod() == null && !blank(s3.roleArn()) && !StorageConfigs.hasCredentials(s3)) {
             if (!signsShortLived(properties)) {
-                return new Source(Mode.LEGACY_ENV, "未启用 s3-token 且目录无密钥，使用环境身份");
+                return configured;
             }
             if (!properties.getCredential().isRequireCatalogSigner()) {
                 return new Source(Mode.VENDED, "存量 S3 角色使用服务端环境身份申请短期凭据"

@@ -80,7 +80,7 @@ public final class AliyunRpcSignature {
         return query.toString();
     }
 
-    /** 待签串：{@code GET&%2F&<规范化查询串>}。GET 是本文档里唯一的调用方式。 */
+    /** 待签串：{@code GET&%2F&<规范化查询串>}。临时凭据用 POST。 */
     public static String stringToSign(String canonicalQuery) {
         return "GET&" + percentEncode("/") + "&" + percentEncode(canonicalQuery);
     }
@@ -92,11 +92,17 @@ public final class AliyunRpcSignature {
      * @param canonicalQuery  由 {@link #canonicalQuery} 产出的串
      */
     public static String sign(String accessKeySecret, String canonicalQuery) {
+        return sign(accessKeySecret, canonicalQuery, false);
+    }
+
+    static String sign(String accessKeySecret, String canonicalQuery, boolean post) {
         try {
             Mac mac = Mac.getInstance("HmacSHA1");
             mac.init(new SecretKeySpec((accessKeySecret + "&").getBytes(StandardCharsets.UTF_8),
                     "HmacSHA1"));
-            byte[] digest = mac.doFinal(stringToSign(canonicalQuery).getBytes(StandardCharsets.UTF_8));
+            String input = post ? "POST&" + percentEncode("/") + "&" + percentEncode(canonicalQuery)
+                    : stringToSign(canonicalQuery);
+            byte[] digest = mac.doFinal(input.getBytes(StandardCharsets.UTF_8));
             return Base64.getEncoder().encodeToString(digest);
         } catch (java.security.GeneralSecurityException failure) {
             // HmacSHA1 是 JVM 标准算法，走到这里只可能是 getBytes 出了问题

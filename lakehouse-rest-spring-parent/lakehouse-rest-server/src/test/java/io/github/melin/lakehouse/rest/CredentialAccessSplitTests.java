@@ -58,6 +58,10 @@ import tools.jackson.databind.json.JsonMapper;
  * 上，与「哪种存储」无关，只与「这次真的发了密钥、而且它有时限」有关。
  */
 @SpringBootTest(properties = {
+        // 仅授权此测试使用的历史配置或隔离端点。
+        "lakehouse.rest.storage.authentication.allow-http-endpoint=true",
+        "lakehouse.rest.storage.authentication.allow-custom-endpoint=true",
+        "lakehouse.rest.storage.authentication.allowed-endpoints=http://minio.internal:9000",
         "lakehouse.rest.authorization.enabled=true",
         // 静态凭据要能解密才谈得上下发；密钥只注入这个上下文，不进 application.yml
         "lakehouse.rest.storage.credential-secret-key=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",

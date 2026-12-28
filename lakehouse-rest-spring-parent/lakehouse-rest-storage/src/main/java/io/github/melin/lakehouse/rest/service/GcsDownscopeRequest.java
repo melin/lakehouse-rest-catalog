@@ -13,4 +13,8 @@ package io.github.melin.lakehouse.rest.service;
  * @param endpoint     STS 端点，默认 {@code https://sts.googleapis.com}
  */
 public record GcsDownscopeRequest(String subjectToken, String options, String endpoint) {
+    @Override
+    public String toString() {
+        return "GcsDownscopeRequest[redacted]";
+    }
 }

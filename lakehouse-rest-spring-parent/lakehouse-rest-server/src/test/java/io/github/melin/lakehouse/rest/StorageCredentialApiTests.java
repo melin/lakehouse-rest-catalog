@@ -41,6 +41,10 @@ import tools.jackson.databind.node.JsonNodeFactory;
  * 凭据解析不发出网请求，这一点是被测行为的一部分。
  */
 @SpringBootTest(properties = {
+        // 仅授权此测试使用的历史配置或隔离端点。
+        "lakehouse.rest.storage.authentication.allow-legacy-identity-import=true",
+        "lakehouse.rest.storage.authentication.allow-custom-endpoint=true",
+        "lakehouse.rest.storage.authentication.allowed-endpoints=https://s3.example.com:1234,https://s3.internal.example.com:1234",
         // 取票测试使用虚构的存储地址，建表只登记元数据，避免向外部仓库发起写入。
         "lakehouse.rest.table-metadata.enabled=false",
         "lakehouse.rest.storage.credential-secret-key=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",

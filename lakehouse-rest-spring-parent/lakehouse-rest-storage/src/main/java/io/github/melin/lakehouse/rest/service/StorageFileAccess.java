@@ -62,8 +62,8 @@ public class StorageFileAccess {
 
     /** 文件是否存在。 */
     public boolean exists(String catalogId, String location) {
-        try {
-            return fileIO(catalogId, location).exists(new Path(location));
+        try (FileIO io = fileIO(catalogId, location)) {
+            return io.exists(new Path(location));
         } catch (IOException e) {
             throw failure("check", location, e);
         }
@@ -75,8 +75,7 @@ public class StorageFileAccess {
      * @throws ApiException 404 文件不存在时（对调用方而言就是「这个位置没有元数据」）
      */
     public String read(String catalogId, String location) {
-        try {
-            FileIO fileIO = fileIO(catalogId, location);
+        try (FileIO fileIO = fileIO(catalogId, location)) {
             Path path = new Path(location);
             if (!fileIO.exists(path)) {
                 throw new ApiException(404, null, location, "No such file: " + location);
@@ -99,8 +98,7 @@ public class StorageFileAccess {
      * <p>已存在、内容一致时静默成功：那是一次重试，比如客户端在超时后重发同一个提交。
      */
     public void write(String catalogId, String location, String content) {
-        try {
-            FileIO fileIO = writableFileIO(catalogId, location);
+        try (FileIO fileIO = writableFileIO(catalogId, location)) {
             Path path = new Path(location);
             byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
             if (fileIO.tryToWriteAtomic(path, content)) {
@@ -142,14 +140,19 @@ public class StorageFileAccess {
     public SeekableBytes open(String catalogId, String location) {
         try {
             FileIO fileIO = fileIO(catalogId, location);
-            Path path = new Path(location);
-            if (!fileIO.exists(path)) {
-                throw new ApiException(404, null, location, "No such file: " + location);
+            try {
+                Path path = new Path(location);
+                if (!fileIO.exists(path)) {
+                    throw new ApiException(404, null, location, "No such file: " + location);
+                }
+                // 长度先问一次：parquet 的 footer 读取要从 length - 8 开始寻址，
+                // 而 InputFile 的契约要求长度可答且廉价
+                long size = fileIO.getFileSize(path);
+                return new PaimonSeekableBytes(fileIO, fileIO.newInputStream(path), size, location);
+            } catch (IOException | RuntimeException failure) {
+                try { fileIO.close(); } catch (IOException close) { failure.addSuppressed(close); }
+                throw failure;
             }
-            // 长度先问一次：parquet 的 footer 读取要从 length - 8 开始寻址，
-            // 而 InputFile 的契约要求长度可答且廉价
-            return new PaimonSeekableBytes(fileIO.newInputStream(path),
-                    fileIO.getFileSize(path), location);
         } catch (IOException e) {
             throw failure("open", location, e);
         }
@@ -166,8 +169,7 @@ public class StorageFileAccess {
      * 且一次只读一个。
      */
     public byte[] readBytes(String catalogId, String location) {
-        try {
-            FileIO fileIO = fileIO(catalogId, location);
+        try (FileIO fileIO = fileIO(catalogId, location)) {
             Path path = new Path(location);
             if (!fileIO.exists(path)) {
                 throw new ApiException(404, null, location, "No such file: " + location);
@@ -215,8 +217,7 @@ public class StorageFileAccess {
         if (locations == null || locations.isEmpty()) {
             return Map.of();
         }
-        try {
-            FileIO fileIO = fileIO(catalogId, locations.get(0));
+        try (FileIO fileIO = fileIO(catalogId, locations.get(0))) {
             Map<String, String> found = new LinkedHashMap<>();
             for (String location : locations) {
                 Path path = new Path(location);
@@ -245,8 +246,7 @@ public class StorageFileAccess {
      * （V2 命名靠字典序、V1 靠数值序，两种规则不能统一成一次 sort）。
      */
     public List<FileEntry> list(String catalogId, String location) {
-        try {
-            FileIO fileIO = fileIO(catalogId, location);
+        try (FileIO fileIO = fileIO(catalogId, location)) {
             Path path = new Path(location);
             if (!fileIO.exists(path)) {
                 return List.of();
@@ -269,8 +269,7 @@ public class StorageFileAccess {
 
     /** 删一个文件；文件不存在时返回 {@code false} 而不是报错。 */
     public boolean delete(String catalogId, String location) {
-        try {
-            FileIO fileIO = writableFileIO(catalogId, location);
+        try (FileIO fileIO = writableFileIO(catalogId, location)) {
             Path path = new Path(location);
             if (!fileIO.exists(path)) {
                 return false;
@@ -284,8 +283,7 @@ public class StorageFileAccess {
 
     /** 递归删一个目录；不存在时返回 {@code false}。 */
     public boolean deleteDirectory(String catalogId, String location) {
-        try {
-            FileIO fileIO = writableFileIO(catalogId, location);
+        try (FileIO fileIO = writableFileIO(catalogId, location)) {
             Path path = new Path(location);
             if (!fileIO.exists(path)) {
                 return false;
@@ -350,11 +348,13 @@ public class StorageFileAccess {
      */
     private static final class PaimonSeekableBytes implements SeekableBytes {
 
+        private final FileIO owner;
         private final SeekableInputStream stream;
         private final long length;
         private final String location;
 
-        private PaimonSeekableBytes(SeekableInputStream stream, long length, String location) {
+        private PaimonSeekableBytes(FileIO owner, SeekableInputStream stream, long length, String location) {
+            this.owner = owner;
             this.stream = stream;
             this.length = length;
             this.location = location;
@@ -388,7 +388,9 @@ public class StorageFileAccess {
 
         @Override
         public void close() throws IOException {
-            stream.close();
+            try (owner) {
+                stream.close();
+            }
         }
     }
 }

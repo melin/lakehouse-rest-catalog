@@ -16,8 +16,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
@@ -47,8 +45,6 @@ import org.w3c.dom.NodeList;
 @Component
 public class HttpUserDelegationKeyClient implements UserDelegationKeyClient {
 
-    private static final Logger log = LoggerFactory.getLogger(HttpUserDelegationKeyClient.class);
-
     /** 令牌到期前多久视为失效。 */
     private static final Duration TOKEN_MARGIN = Duration.ofMinutes(2);
 
@@ -56,7 +52,7 @@ public class HttpUserDelegationKeyClient implements UserDelegationKeyClient {
 
     @Override
     public UserDelegationKey requestKey(AzureDelegationRequest request) {
-        String token = accessToken(request);
+        String token = request.managedToken() != null ? request.managedToken() : accessToken(request);
         String body = "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
                 + "<KeyInfo>"
                 + "<Start>" + AzureSasToken.TIME.format(request.start()) + "</Start>"
@@ -68,23 +64,14 @@ public class HttpUserDelegationKeyClient implements UserDelegationKeyClient {
                 .timeout(Duration.ofSeconds(15))
                 .header("Authorization", "Bearer " + token)
                 .header("x-ms-version", AzureSasToken.VERSION)
+                .header("x-ms-date", java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME
+                        .format(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC)))
                 .header("Content-Type", "application/xml")
                 .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
                 .build();
         HttpResponse<String> response = send(http, "generateUserDelegationKey");
         if (response.statusCode() / 100 != 2) {
-            // x-ms-error-code 是唯一能把「身份没权限」与「账户名写错」分开的东西：
-            // 前者是 AuthorizationPermissionMismatch，后者是 InvalidAuthenticationInfo 或 404
-            String code = response.headers().firstValue("x-ms-error-code").orElse("");
-            log.warn("azure user delegation key rejected for account {} (HTTP {} {}): {}",
-                    request.account(), response.statusCode(), code, abbreviate(response.body()));
-            throw new ApiException(503, null, null,
-                    "Azure refused to issue a user delegation key for account "
-                            + request.account() + ": HTTP " + response.statusCode()
-                            + (code.isEmpty() ? "" : " " + code)
-                            + "; the service identity needs"
-                            + " Microsoft.Storage/storageAccounts/blobServices/"
-                            + "generateUserDelegationKey/action on that account");
+            throw new ApiException(503, null, null, "Azure delegation failed: HTTP " + response.statusCode());
         }
         return parseKey(response.body(), request);
     }
@@ -168,7 +155,7 @@ public class HttpUserDelegationKeyClient implements UserDelegationKeyClient {
                             + malformed.getClass().getSimpleName());
         }
         return new UserDelegationKey(
-                child(root, "Signed"),
+                child(root, root.getElementsByTagName("SignedOid").getLength() > 0 ? "SignedOid" : "Signed"),
                 child(root, "SignedTid"),
                 child(root, "SignedStart"),
                 child(root, "SignedExpiry"),
@@ -180,10 +167,7 @@ public class HttpUserDelegationKeyClient implements UserDelegationKeyClient {
     /**
      * 取一个子元素的文本。
      *
-     * <p><b>元素名是 {@code Signed} / {@code SignedTid} 这一类，不是 {@code SignedOid}。</b>
-     * 响应里的这几个名字与 SAS 查询串（{@code skoid} / {@code sktid}）并不一一对应，
-     * 照查询串的名字去找会全部落空——所以下面用「找不到就报错」的写法，
-     * 而不是给一个空串让签名在别处失败。
+     * 兼容 SignedOid 和历史 Signed，缺失时拒绝签名。
      */
     private static String child(Element root, String name) {
         NodeList nodes = root.getElementsByTagName(name);
@@ -197,7 +181,7 @@ public class HttpUserDelegationKeyClient implements UserDelegationKeyClient {
 
     // ------------------------------------------------------------------ 工具
 
-    private static HttpResponse<String> send(HttpRequest request, String what) {
+    HttpResponse<String> send(HttpRequest request, String what) {
         try {
             return HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
                     .send(request, HttpResponse.BodyHandlers.ofString());
@@ -206,8 +190,7 @@ public class HttpUserDelegationKeyClient implements UserDelegationKeyClient {
             throw new ApiException(503, null, null, what + " was interrupted");
         } catch (Exception failure) {
             throw new ApiException(503, null, null,
-                    what + " failed: " + failure.getClass().getSimpleName()
-                            + (failure.getMessage() == null ? "" : " " + failure.getMessage()));
+                    what + " failed: " + failure.getClass().getSimpleName());
         }
     }
 
@@ -225,14 +208,6 @@ public class HttpUserDelegationKeyClient implements UserDelegationKeyClient {
 
     private static String encode(String value) {
         return URLEncoder.encode(value == null ? "" : value, StandardCharsets.UTF_8);
-    }
-
-    private static String abbreviate(String value) {
-        if (value == null) {
-            return "";
-        }
-        String single = value.replace('\n', ' ');
-        return single.length() > 200 ? single.substring(0, 200) + "…" : single;
     }
 
     /** 一次换到的 AAD 令牌。 */

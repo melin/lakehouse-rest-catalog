@@ -11,7 +11,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import io.github.melin.lakehouse.rest.support.StorageAuthentication;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -19,28 +21,14 @@ import org.springframework.stereotype.Component;
 /**
  * GCS 的『真签发』：用服务端现有的访问令牌换一个「只能碰这张表」的令牌。
  *
- * <p>这是设计稿 P1-4。源身份是 catalog 上的服务账号密钥（{@code serviceAccountJson}），
- * 由 {@link GcsServiceAccountTokenSource} 换成访问令牌，再交给
- * {@link GcsDownscopeClient} 收窄。因此「启用条件」很简单——catalog 上有服务账号就签，
- * 没有就不签（引擎用自己的 ADC，绝大多数 GKE 部署正是这样）。
- *
- * <p><b>没有服务账号时不签，而且不降级成「转发一个更小的票」。</b>转发档本来就会
- * 把 {@code gcs.service-account} 发给引擎；如果这里在拿不到新令牌时返回一个
- * 「看起来一样」的结果，上层就无法区分「收窄成功」与「没收窄」——
- * 那正是设计稿反复警告的那类故障。所以只回答两件事：签成功，或者「我不适用」。
- *
- * <p><b>有服务账号却换不到令牌时是异常，不是「不适用」。</b>那种情况下引擎没有任何
- * 可用的身份（ADC 在 GKE 之外不存在），静默退回只会把错误推到引擎的 403 上。
- *
- * <p><b>1 小时是平台上限。</b>downscoped token 最长 3600 秒，配得更长会被拒；
- * 这里夹紧并留痕，理由与 OSS 那一档相同：TTL 是部署级配置，不该被一个存储类型
- * 反过来限制其它类型的取值。
+ * <p>服务账号密钥和 GKE 元数据令牌都需经过 Google STS 收窄。
+ * 缺失授权或交换失败时，显式配置不得回落到客户端的环境身份。
  *
  * <p><b>没有续期落点。</b>GCS 的 FileIO 不会自己再换一次票（设计 §9.4），
  * 所以票到期后长作业会开始 401/403，而「把 TTL 调大」被 3600 卡死。
  */
 @Component
-@RequiredArgsConstructor
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 public class GcsDownscopedCredentialProvider implements CredentialProvider {
 
     private static final Logger log = LoggerFactory.getLogger(GcsDownscopedCredentialProvider.class);
@@ -65,6 +53,13 @@ public class GcsDownscopedCredentialProvider implements CredentialProvider {
 
     private final GcsDownscopeClient client;
 
+    private final CloudWorkloadIdentity workload;
+
+    public GcsDownscopedCredentialProvider(RestServerProperties properties, CredentialCipher cipher,
+            GcsServiceAccountTokenSource tokenSource, GcsDownscopeClient client) {
+        this(properties, cipher, tokenSource, client, new CloudWorkloadIdentity());
+    }
+
     @Override
     public String name() {
         return VendedStorageCredential.PROVIDER_GCS_DOWNSCOPE;
@@ -76,13 +71,13 @@ public class GcsDownscopedCredentialProvider implements CredentialProvider {
             return Optional.empty();
         }
         StorageConfigs.StorageSecrets serviceAccount = StorageConfigs.secrets(gcs, cipher);
-        if (serviceAccount == null || serviceAccount.secret() == null
-                || serviceAccount.secret().isBlank()) {
+        boolean platform = StorageAuthentication.workload(gcs);
+        if (!platform && (serviceAccount == null || serviceAccount.secret() == null
+                || serviceAccount.secret().isBlank())) {
             // 没有服务账号 = 这个 catalog 没要求服务端签票。退回「引擎用自己的 ADC」
             // 那一档，不是失败：绝大多数 GKE 部署就是靠 Workload Identity 直连的。
             return Optional.empty();
         }
-        String source = tokenSource.accessToken(serviceAccount.secret());
         List<CredentialScope> scopes = context.scopes();
         if (scopes.isEmpty()) {
             log.warn("cannot derive a GCS scope from {} for {}; refusing to exchange an"
@@ -110,9 +105,14 @@ public class GcsDownscopedCredentialProvider implements CredentialProvider {
             log.warn("{} sits at a bucket root; the GCS boundary can only cover the whole"
                     + " bucket: {}", context.scopeId(), scopes);
         }
+        String source = platform ? workload.gke() : tokenSource.accessToken(serviceAccount.secret());
         GcsDownscopedToken token = client.downscope(new GcsDownscopeRequest(
                 source, options, DEFAULT_STS_ENDPOINT));
 
+        if (platform && (source.equals(token.accessToken()) || token.accessToken().isBlank()
+                || token.expiresAt() == null || !token.expiresAt().isAfter(Instant.now()))) {
+            throw CloudWorkloadIdentity.unavailable();
+        }
         Map<String, String> keys = new LinkedHashMap<>();
         if (gcs.gcsServiceAccount() != null && !gcs.gcsServiceAccount().isBlank()) {
             // 定位信息照发：引擎要知道这是哪个服务账号在访问（它决定配额与审计归属）

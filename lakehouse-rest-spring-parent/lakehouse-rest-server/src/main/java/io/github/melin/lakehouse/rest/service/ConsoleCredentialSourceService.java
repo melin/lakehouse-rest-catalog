@@ -1,5 +1,7 @@
 package io.github.melin.lakehouse.rest.service;
 
+import io.github.melin.lakehouse.rest.support.StorageAuthentication;
+
 import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.dto.ConsoleDtos;
@@ -29,6 +31,10 @@ public class ConsoleCredentialSourceService {
     private final ManagementCatalogService catalogs;
     private final RestServerProperties properties;
     private final AuthorizationService authorization;
+
+    public StorageAuthentication.Capabilities capabilities() {
+        return StorageAuthentication.capabilities(properties);
+    }
 
     /**
      * {@code GET /api/console/v1/catalog-credential-sources}。

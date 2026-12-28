@@ -67,6 +67,16 @@ import tools.jackson.databind.node.JsonNodeFactory;
  * {@code StaticCredentialDisabledApiTests} 单独覆盖。
  */
 @SpringBootTest(properties = {
+        "lakehouse.rest.storage.authentication.allow-http-endpoint=true",
+        "lakehouse.rest.storage.authentication.allow-workload-identity=true",
+        "lakehouse.rest.storage.authentication.oss-workload-provider=ACK_RRSA",
+        "lakehouse.rest.storage.authentication.azure-managed-identity=true",
+        "lakehouse.rest.storage.authentication.gke-workload-identity=true",
+        "lakehouse.rest.storage.authentication.role-locations.[AZURE_MANAGED_IDENTITY][0]=abfss://data@acct.dfs.core.windows.net/team/",
+        "lakehouse.rest.storage.authentication.role-locations.[GKE_WORKLOAD_IDENTITY][0]=gs://warehouse/team/",
+        "lakehouse.rest.credential.providers=s3-token,oss-sts,azure-sas,gcs-downscope",
+        "lakehouse.rest.storage.authentication.allow-custom-endpoint=true",
+        "lakehouse.rest.storage.authentication.allowed-endpoints=http://minio.internal:9000,http://minio2.internal:9000",
         // 取票测试使用虚构的存储地址，建表只登记元数据，避免向外部仓库发起写入。
         "lakehouse.rest.table-metadata.enabled=false",
         "lakehouse.rest.storage.credential-secret-key=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -77,6 +87,13 @@ import tools.jackson.databind.node.JsonNodeFactory;
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
 class StaticCredentialApiTests {
+
+    // 内联 properties 会把 ARN 中的冒号当成键值分隔符，直接注册完整键名。
+    @org.springframework.test.context.DynamicPropertySource
+    static void ramGrant(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        registry.add("lakehouse.rest.storage.authentication.role-locations.[acs:ram::1234567890123456:role/team][0]",
+                () -> "oss://warehouse/team/");
+    }
 
     private static final String M = "/api/management/v1";
 
@@ -554,6 +571,67 @@ class StaticCredentialApiTests {
         }
         assertEquals(List.of(SECRET, SECRET, "replacement"), seen);
         assertEquals(SECRET, StorageConfigs.secrets(storedConfig(name), cipher).secret());
+    }
+
+    @Test
+    void newCloudCatalogCannotSilentlyUseProcessIdentity() throws Exception {
+        json(400, "POST", M + "/catalogs", """
+                {"catalog":{"type":"INTERNAL","name":"implicit-auth-forbidden",
+                 "storageConfigInfo":{"storageType":"S3","allowedLocations":["s3://warehouse/team/"]}}}
+                """);
+    }
+
+    @Test
+    void changingLocalCatalogToCloudRequiresCredentials() throws Exception {
+        String name = "implicit-switch-forbidden";
+        JsonNode local = createCatalog(name, """
+                {"storageType":"FILE","allowedLocations":["file:///tmp/implicit-switch/"]}
+                """);
+        json(400, "PUT", M + "/catalogs/" + name, """
+                {"currentEntityVersion":%d,
+                 "storageConfigInfo":{"storageType":"S3","allowedLocations":["s3://warehouse/team/"]}}
+                """.formatted(local.get("entityVersion").asInt()));
+        assertEquals("FILE", storedConfig(name).storageType().name());
+    }
+
+    @Test
+    void workloadCatalogsRoundTripWithoutSecretFields() throws Exception {
+        for (var config : List.of(
+                """
+                {"storageType":"AZURE","storageVendor":"AZURE","authMethod":"MANAGED_IDENTITY",
+                 "allowedLocations":["abfss://data@acct.dfs.core.windows.net/team/sub/"]}
+                """,
+                """
+                {"storageType":"GCS","storageVendor":"GCS","authMethod":"WORKLOAD_IDENTITY",
+                 "allowedLocations":["gs://warehouse/team/sub/"]}
+                """,
+                """
+                {"storageType":"OSS","storageVendor":"OSS","authMethod":"ASSUME_ROLE",
+                 "allowedLocations":["oss://warehouse/team/sub/"],"credentialSource":"WORKLOAD_IDENTITY",
+                 "roleArn":"acs:ram::1234567890123456:role/team","endpoint":"oss-cn-hangzhou.aliyuncs.com"}
+                """)) {
+            String name = "platform-" + mapper.readTree(config).get("storageType").asString().toLowerCase(java.util.Locale.ROOT);
+            var createdCatalog = createCatalog(name, config);
+            var stored = storedConfig(name);
+            assertFalse(StorageConfigs.hasCredentials(stored));
+            assertEquals(mapper.readTree(config).get("authMethod").asString(), stored.authMethod());
+            assertEquals(stored.authMethod(), createdCatalog.get("storageConfigInfo").get("authMethod").asString());
+            json(400, "PUT", M + "/catalogs/" + name, """
+                    {"currentEntityVersion":%d,"storageConfigInfo":%s}
+                    """.formatted(createdCatalog.get("entityVersion").asInt(), config.replace("/team/", "/team-other/")));
+            assertEquals(stored, storedConfig(name));
+        }
+    }
+
+    @Test
+    void capabilitiesExposeChoicesWithoutCredentials() throws Exception {
+        var response = call(200, get("/api/console/v1/storage-capabilities")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + CONSOLE_TOKEN));
+        assertTrue(response.get("methods").valueStream().anyMatch(m ->
+                m.get("storageType").asString().equals("S3")
+                && m.get("authMethod").asString().equals("ACCESS_KEY") && m.get("enabled").asBoolean()));
+        assertFalse(response.toString().contains(SECRET));
+        assertFalse(response.has("roleLocations"));
     }
 
     private JsonNode metaEnums() throws Exception {

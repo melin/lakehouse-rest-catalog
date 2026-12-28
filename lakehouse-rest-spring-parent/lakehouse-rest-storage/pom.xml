@@ -99,6 +99,12 @@
 			<artifactId>url-connection-client</artifactId>
 			<version>${awssdk.version}</version>
 		</dependency>
+		<!-- 编译 OBS 的隔离 FileIO。服务端原本就提供 Hadoop 客户端，不能向协议模块传递。 -->
+		<dependency>
+			<groupId>org.apache.hadoop</groupId>
+			<artifactId>hadoop-client-api</artifactId>
+			<scope>provided</scope>
+		</dependency>
 	</dependencies>
 
 	<build>

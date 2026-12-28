@@ -1,5 +1,7 @@
 package io.github.melin.lakehouse.rest.service;
 
+import io.github.melin.lakehouse.rest.support.StorageAuthentication;
+
 import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
@@ -128,6 +130,8 @@ public class ConsoleStorageProbeService {
 
         StorageConfigInfo merged = mergeWithStored(draft, request.catalog());
         StorageConfigInfo normalized = StorageConfigs.normalize(merged, request.warehouse());
+        StorageConfigs.validate(normalized);
+        StorageAuthentication.checkDraft(normalized, null, properties);
         List<String> targets = normalized.allowedLocations();
         if (targets == null || targets.isEmpty()) {
             throw ApiException.badRequest("storageConfigInfo.allowedLocations is empty: nothing to probe."
@@ -157,6 +161,8 @@ public class ConsoleStorageProbeService {
         }
 
         String verdict = worst(checks);
+        log.info("存储连接测试 principal={} catalog={} type={} write={} verdict={}",
+                RequestContext.principal(), request.catalog(), normalized.storageType(), request.checkWrite(), verdict);
         return new ConsoleDtos.StorageProbeResult(verdict, readable, writable, checks,
                 probeKey, cleanup, hint(verdict, readable, writable, request.checkWrite()));
     }
@@ -199,8 +205,7 @@ public class ConsoleStorageProbeService {
      */
     private ConsoleDtos.StorageProbeCheck readCheck(StorageConfigInfo storage, String location,
                                                     String warehouse) {
-        try {
-            FileIO fileIO = fileIoFactory.open(new Path(location), options(storage, location, warehouse, false));
+        try (FileIO fileIO = fileIoFactory.open(new Path(location), options(storage, location, warehouse, false))) {
             if (headSucceeds(fileIO, location)) {
                 return new ConsoleDtos.StorageProbeCheck(location, OK, "HEAD 200");
             }
@@ -210,7 +215,7 @@ public class ConsoleStorageProbeService {
             return classify(location, failure);
         } catch (RuntimeException failure) {
             // 不是「存储连不上」，而是「我们自己没准备好」：取票、解密、合并这一层出的错
-            log.warn("storage probe for {} failed before reaching the storage", location, failure);
+            log.warn("storage probe for {} failed before reaching the storage: {}", location, failure.getClass().getSimpleName());
             return new ConsoleDtos.StorageProbeCheck(location, CONFIG_ERROR,
                     "服务端没能为这个位置装配凭据（配置问题，不是存储问题；详见服务端日志）");
         }
@@ -248,8 +253,7 @@ public class ConsoleStorageProbeService {
         String key = location.endsWith("/") ? location + PROBE_PREFIX : location + "/" + PROBE_PREFIX;
         key = key + "/" + ZonedDateTime.now(ZoneOffset.UTC).format(STAMP) + "-"
                 + randomSuffix() + ".txt";
-        try {
-            FileIO fileIO = fileIoFactory.open(new Path(key), options(storage, location, warehouse, true));
+        try (FileIO fileIO = fileIoFactory.open(new Path(key), options(storage, location, warehouse, true))) {
             try (OutputStream out = fileIO.newOutputStream(new Path(key), false)) {
                 // 故意什么都不写：0 字节
                 out.flush();
@@ -265,7 +269,7 @@ public class ConsoleStorageProbeService {
             ConsoleDtos.StorageProbeCheck classified = classify(location, failure);
             return new WriteResult(classified.verdict(), "PUT " + classified.detail(), key, null);
         } catch (RuntimeException failure) {
-            log.warn("storage write probe for {} failed before reaching the storage", key, failure);
+            log.warn("storage write probe for {} failed before reaching the storage: {}", key, failure.getClass().getSimpleName());
             return new WriteResult(CONFIG_ERROR,
                     "服务端没能为这个位置装配写凭据（配置问题，不是存储问题；详见服务端日志）", key, null);
         }
@@ -293,7 +297,7 @@ public class ConsoleStorageProbeService {
      */
     private ConsoleDtos.StorageProbeCheck classify(String location, IOException failure) {
         String verdict = classifyVerdict(failure);
-        log.info("storage probe of {} classified as {}: {}", location, verdict, failure.toString());
+        log.info("storage probe of {} classified as {}: {}", location, verdict, failure.getClass().getSimpleName());
         return new ConsoleDtos.StorageProbeCheck(location, verdict, detailOf(verdict));
     }
 

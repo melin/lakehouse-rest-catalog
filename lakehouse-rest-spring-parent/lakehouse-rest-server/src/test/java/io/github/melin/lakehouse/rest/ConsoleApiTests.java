@@ -51,6 +51,10 @@ import org.springframework.test.web.servlet.MvcResult;
  * </ol>
  */
 @SpringBootTest(properties = {
+        // 仅授权此测试使用的历史配置或隔离端点。
+        "lakehouse.rest.storage.authentication.allow-http-endpoint=true",
+        "lakehouse.rest.storage.authentication.allow-custom-endpoint=true",
+        "lakehouse.rest.storage.authentication.allowed-endpoints=http://127.0.0.1:1",
         // 默认配置下控制台要求先登录（console.required=true），因此 /api/console/v1/meta
         // 也要求令牌。本类测的是元数据与托管，不想在每条用例里走一遍登录：
         // 登记一个静态令牌，由 getJson 统一带上——顺带把「门禁开启时静态令牌可用」也覆盖了
@@ -299,6 +303,7 @@ class ConsoleApiTests {
     /** 自检端点：正文是一份 `storageConfigInfo` + `checkWrite`。 */
     private MvcResult probe(String body) throws Exception {
         return mockMvc.perform(post(STORAGE_PROBE)
+                .header("X-Request-Id", java.util.UUID.randomUUID().toString())
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body))
@@ -387,6 +392,18 @@ class ConsoleApiTests {
         }
         // 没勾写档就绝不写：`probeKey` / `cleanup` 都不该出现
         assertFalse(body.contains("probeKey"), () -> "只探读却回了写档字段：" + body);
+        JsonNode events = getJson("/api/console/v1/events?category=CATALOG", 200).get("events");
+        String requestId = result.getRequest().getHeader("X-Request-Id");
+        JsonNode audit = events.valueStream()
+                .filter(event -> requestId.equals(event.path("requestId").asString()))
+                .filter(event -> "catalog.storage.probed".equals(event.path("type").asString()))
+                .findFirst().orElseThrow();
+        JsonNode attrs = audit.get("attributes");
+        assertEquals(3, attrs.size());
+        assertEquals("S3", attrs.path("storageType").asString());
+        assertEquals("false", attrs.path("checkWrite").asString());
+        assertEquals(mapper.readTree(body).path("verdict").asString(), attrs.path("verdict").asString());
+        assertFalse(audit.toString().contains("probe-bucket"));
     }
 
     /**

@@ -14,7 +14,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import io.github.melin.lakehouse.rest.support.StorageAuthentication;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -46,7 +48,7 @@ import org.springframework.stereotype.Component;
  * 退回原来的定位元数据下发——这比发一张只覆盖最后一次的票诚实。
  */
 @Component
-@RequiredArgsConstructor
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 public class AzureSasCredentialProvider implements CredentialProvider {
 
     private static final Logger log = LoggerFactory.getLogger(AzureSasCredentialProvider.class);
@@ -73,6 +75,13 @@ public class AzureSasCredentialProvider implements CredentialProvider {
 
     private final UserDelegationKeyClient client;
 
+    private final CloudWorkloadIdentity workload;
+
+    public AzureSasCredentialProvider(RestServerProperties properties, CredentialCipher cipher,
+            UserDelegationKeyClient client) {
+        this(properties, cipher, client, new CloudWorkloadIdentity());
+    }
+
     @Override
     public String name() {
         return VendedStorageCredential.PROVIDER_AZURE_SAS;
@@ -83,8 +92,9 @@ public class AzureSasCredentialProvider implements CredentialProvider {
         if (!(context.storage() instanceof AzureStorageConfigInfo azure)) {
             return Optional.empty();
         }
-        ServiceIdentity identity = identityOf(azure);
-        if (identity == null) {
+        boolean platform = StorageAuthentication.workload(azure);
+        ServiceIdentity identity = platform ? null : identityOf(azure);
+        if (!platform && identity == null) {
             // 没配服务身份 = 本部署没有那个能力。这不是失败：凭据下发退回「只给定位元数据」，
             // 与接入本 provider 之前完全一致。
             return Optional.empty();
@@ -125,8 +135,9 @@ public class AzureSasCredentialProvider implements CredentialProvider {
         for (AzureLocation location : perAccount.values()) {
             UserDelegationKey key = client.requestKey(new AzureDelegationRequest(
                     location.account(), location.blobHost(),
-                    identity.tenantId(), identity.clientId(), identity.clientSecret(),
-                    identity.authority(), identity.scope(), start, expiry));
+                    platform ? null : identity.tenantId(), platform ? null : identity.clientId(),
+                    platform ? null : identity.clientSecret(), platform ? null : identity.authority(),
+                    platform ? null : identity.scope(), start, expiry, platform ? workload.azure() : null));
             String sas = AzureSasToken.build(location, permissions, startText, expiryText, key);
             // 标准形态：按「账户 + 完整存储 DNS 名」，Spark 经 Iceberg 的 ADLSFileIO 认这个
             token.put(KEY_SAS + "." + location.account() + "." + location.host(), sas);

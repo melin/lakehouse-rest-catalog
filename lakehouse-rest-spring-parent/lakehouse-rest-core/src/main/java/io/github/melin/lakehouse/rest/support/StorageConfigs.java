@@ -17,9 +17,7 @@ import java.util.List;
 /**
  * {@code StorageConfigInfo} 的校验、归一化，以及实体与 DTO 之间的搬运。
  *
- * <p>判别联合的「按类型校验」只能写在 Java 侧：规格里只有
- * {@code AzureStorageConfigInfo} 声明了 {@code required: [tenantId]}，
- * 其余五种都没有必填字段，这一点用注解表达不了。
+ * <p>按类型和来源校验。Azure 服务主体需要 tenantId，托管身份由部署决定租户。
  *
  * <p><b>OBS / OSS 的 {@code endpoint} 不设为必填。</b>它落空时引擎会需要一个端点，
  * 看起来像该拦下来的配置错误，但服务端无从判断引擎侧是否已经在
@@ -49,6 +47,22 @@ import java.util.List;
  */
 public final class StorageConfigs {
 
+    static void requireEndpoint(String raw) {
+        if (raw == null || raw.isEmpty()) return;
+        try {
+            URI endpoint = URI.create(raw);
+            if (("https".equalsIgnoreCase(endpoint.getScheme()) || "http".equalsIgnoreCase(endpoint.getScheme()))
+                    && endpoint.getHost() != null && endpoint.getRawUserInfo() == null
+                    && endpoint.getRawQuery() == null && endpoint.getRawFragment() == null
+                    && endpoint.getPort() != 0 && endpoint.getPort() <= 65535
+                    && !endpoint.getRawAuthority().endsWith(":")
+                    && (endpoint.getRawPath().isEmpty() || "/".equals(endpoint.getRawPath()))) return;
+        } catch (IllegalArgumentException ignored) {
+            // 不把可能含密钥的原始地址写入响应。
+        }
+        throw ApiException.badRequest("Expected HTTP(S) storage endpoint with host and optional port");
+    }
+
     private StorageConfigs() {
     }
 
@@ -76,6 +90,8 @@ public final class StorageConfigs {
             if (format == CatalogFormat.LANCE) {
                 return "Lance storage_options do not support COSN or OBS credentials";
             }
+            if (cos && "CAM_ROLE".equals(storage.authMethod())) return null;
+            if (obs && "OBS_AGENCY".equals(storage.authMethod())) return null;
             if (isBlank(idOf(storage)) || isBlank(secretOf(storage))) {
                 return "COSN and OBS require stored static credentials for table vending";
             }
@@ -98,7 +114,7 @@ public final class StorageConfigs {
         }
         requireLocationsNotBlank(info);
 
-        if (info instanceof AzureStorageConfigInfo azure && isBlank(azure.tenantId())) {
+        if (info instanceof AzureStorageConfigInfo azure && !StorageAuthentication.workload(info) && isBlank(azure.tenantId())) {
             throw ApiException.badRequest(
                     "storageConfigInfo.tenantId is required for storageType AZURE");
         }
@@ -108,10 +124,10 @@ public final class StorageConfigs {
         if (info instanceof AwsStorageConfigInfo s3) {
             requireInlinePolicyDecisionIsCoherent(s3);
         }
-        if (info instanceof AliyunOssStorageConfigInfo oss) {
+        if (info instanceof AliyunOssStorageConfigInfo oss && !StorageAuthentication.workload(info)) {
             requireRoleHasSigningKeys(oss.roleArn(), oss.accessKeyId(), oss.secretAccessKey(), "OSS");
         }
-        if (info instanceof AwsStorageConfigInfo s3) {
+        if (info instanceof AwsStorageConfigInfo s3 && !StorageAuthentication.workload(info)) {
             requireRoleHasSigningKeys(s3.roleArn(), s3.accessKeyId(), s3.secretAccessKey(), "S3");
         }
         requireServicePrincipalIsComplete(info);
@@ -493,7 +509,8 @@ public final class StorageConfigs {
         if (!supportsSecrets(requested)) {
             return requested;
         }
-        boolean sameType = existing != null && requested.storageType() == existing.storageType();
+        boolean sameType = existing != null && requested.storageType() == existing.storageType()
+                && StorageAuthentication.sameIdentity(requested, existing);
         String storedSecret = sameType ? secretOf(existing) : null;
         if (requested instanceof GcpStorageConfigInfo) {
             return mergeSingleSecret(requested, storedSecret, secretOf(requested), cipher);
@@ -589,8 +606,8 @@ public final class StorageConfigs {
         try {
             parsed = Json.read(trimmed);
         } catch (RuntimeException malformed) {
-            throw ApiException.badRequest("storageConfigInfo.serviceAccountJson is not valid JSON: "
-                    + malformed.getMessage());
+            // 解析器异常可能带有私钥片段，不能进入管理响应。
+            throw ApiException.badRequest("storageConfigInfo.serviceAccountJson is not valid JSON");
         }
         if (!(parsed instanceof java.util.Map<?, ?> map)) {
             throw ApiException.badRequest(
@@ -697,30 +714,32 @@ public final class StorageConfigs {
                     s3.encryptionKeys(), s3.decryptionKeys(), s3.region(),
                     s3.endpoint(), s3.stsEndpoint(), s3.stsUnavailable(), s3.noInlinePolicy(),
                     s3.endpointInternal(), s3.pathStyleAccess(), s3.kmsUnavailable(),
-                    id, secret);
+                    id, secret, info.storageVendor(), info.authMethod(), info.credentialSource());
         }
         if (info instanceof HuaweiObsStorageConfigInfo obs) {
             return new HuaweiObsStorageConfigInfo(obs.allowedLocations(), obs.storageName(),
-                    obs.endpoint(), obs.stsUnavailable(), id, secret);
+                    obs.endpoint(), obs.stsUnavailable(), id, secret, info.storageVendor(), info.authMethod(), info.credentialSource(),
+                    obs.domainId(), obs.agencyName());
         }
         if (info instanceof AliyunOssStorageConfigInfo oss) {
             return new AliyunOssStorageConfigInfo(oss.allowedLocations(), oss.storageName(),
                     oss.endpoint(), oss.stsUnavailable(), id, secret,
-                    oss.roleArn(), oss.stsEndpoint());
+                    oss.roleArn(), oss.stsEndpoint(), info.storageVendor(), info.authMethod(), info.credentialSource());
         }
         if (info instanceof TencentCosStorageConfigInfo cos) {
             return new TencentCosStorageConfigInfo(cos.allowedLocations(), cos.storageName(),
                     cos.endpoint(), cos.bucketRegion(), cos.appId(), cos.useHttps(),
-                    cos.stsUnavailable(), id, secret);
+                    cos.stsUnavailable(), id, secret, info.storageVendor(), info.authMethod(), info.credentialSource(),
+                    cos.roleArn());
         }
         if (info instanceof AzureStorageConfigInfo azure) {
             return new AzureStorageConfigInfo(azure.allowedLocations(), azure.storageName(),
                     azure.tenantId(), azure.multiTenantAppName(), azure.consentUrl(),
-                    azure.hierarchical(), id, secret, azure.authority(), azure.scope());
+                    azure.hierarchical(), id, secret, azure.authority(), azure.scope(), info.storageVendor(), info.authMethod(), info.credentialSource());
         }
         if (info instanceof GcpStorageConfigInfo gcs) {
             return new GcpStorageConfigInfo(gcs.allowedLocations(), gcs.storageName(),
-                    gcs.gcsServiceAccount(), secret);
+                    gcs.gcsServiceAccount(), secret, info.storageVendor(), info.authMethod(), info.credentialSource());
         }
         return info;
     }
@@ -753,37 +772,69 @@ public final class StorageConfigs {
                     s3.encryptionKeys(), s3.decryptionKeys(), s3.region(),
                     s3.endpoint(), s3.stsEndpoint(), s3.stsUnavailable(), s3.noInlinePolicy(),
                     s3.endpointInternal(), s3.pathStyleAccess(), s3.kmsUnavailable(),
-                    s3.accessKeyId(), s3.secretAccessKey());
+                    s3.accessKeyId(), s3.secretAccessKey(), info.storageVendor(), info.authMethod(), info.credentialSource());
         }
         if (info instanceof AzureStorageConfigInfo azure) {
             return new AzureStorageConfigInfo(locations, storageName,
                     azure.tenantId(), azure.multiTenantAppName(),
                     azure.consentUrl(), azure.hierarchical(),
                     azure.clientId(), azure.clientSecret(),
-                    azure.authority(), azure.scope());
+                    azure.authority(), azure.scope(), info.storageVendor(), info.authMethod(), info.credentialSource());
         }
         if (info instanceof GcpStorageConfigInfo gcs) {
             return new GcpStorageConfigInfo(locations, storageName,
-                    gcs.gcsServiceAccount(), gcs.serviceAccountJson());
+                    gcs.gcsServiceAccount(), gcs.serviceAccountJson(), info.storageVendor(), info.authMethod(), info.credentialSource());
         }
         if (info instanceof HuaweiObsStorageConfigInfo obs) {
             return new HuaweiObsStorageConfigInfo(locations, storageName,
-                    obs.endpoint(), obs.stsUnavailable(), obs.accessKeyId(), obs.secretAccessKey());
+                    obs.endpoint(), obs.stsUnavailable(), obs.accessKeyId(), obs.secretAccessKey(), info.storageVendor(), info.authMethod(), info.credentialSource(),
+                    obs.domainId(), obs.agencyName());
         }
         if (info instanceof AliyunOssStorageConfigInfo oss) {
             return new AliyunOssStorageConfigInfo(locations, storageName,
                     oss.endpoint(), oss.stsUnavailable(), oss.accessKeyId(), oss.secretAccessKey(),
-                    oss.roleArn(), oss.stsEndpoint());
+                    oss.roleArn(), oss.stsEndpoint(), info.storageVendor(), info.authMethod(), info.credentialSource());
         }
         if (info instanceof TencentCosStorageConfigInfo cos) {
             return new TencentCosStorageConfigInfo(locations, storageName,
                     cos.endpoint(), cos.bucketRegion(), cos.appId(), cos.useHttps(),
-                    cos.stsUnavailable(), cos.accessKeyId(), cos.secretAccessKey());
+                    cos.stsUnavailable(), cos.accessKeyId(), cos.secretAccessKey(), info.storageVendor(), info.authMethod(), info.credentialSource(),
+                    cos.roleArn());
         }
         if (info instanceof FileStorageConfigInfo) {
-            return new FileStorageConfigInfo(locations, storageName);
+            return new FileStorageConfigInfo(locations, storageName, info.storageVendor(), info.authMethod(), info.credentialSource());
         }
         throw ApiException.badRequest("Unsupported storageConfigInfo implementation: " + info.getClass());
+    }
+
+    /** 审计只保留配置差异和轮换标记，禁止序列化整个凭据对象。 */
+    public static java.util.Map<String, Object> auditChanges(StorageConfigInfo before, StorageConfigInfo after) {
+        var changes = new java.util.LinkedHashMap<String, Object>();
+        changes.put("credentialChanged", !java.util.Objects.equals(secretOf(before), secretOf(after)));
+        changes.put("before", auditView(before));
+        changes.put("after", auditView(after));
+        return changes;
+    }
+
+    private static java.util.Map<String, Object> auditView(StorageConfigInfo c) {
+        var view = new java.util.LinkedHashMap<String, Object>();
+        view.put("type", c.storageType().name());
+        view.put("authMethod", c.authMethod() == null ? "LEGACY" : c.authMethod());
+        if (c.credentialSource() != null) view.put("source", c.credentialSource());
+        if (c.allowedLocations() != null) view.put("locations", c.allowedLocations().stream()
+                .map(v -> v.split("[?#]", 2)[0]).toList());
+        if (c instanceof AwsStorageConfigInfo s) {
+            view.put("noInlinePolicy", Boolean.TRUE.equals(s.noInlinePolicy()));
+            if (s.roleArn() != null) view.put("role", s.roleArn());
+            if (s.endpoint() != null) view.put("endpoint", s.endpoint());
+        }
+        if (c instanceof TencentCosStorageConfigInfo cos && cos.roleArn() != null) view.put("role", cos.roleArn());
+        if (c instanceof HuaweiObsStorageConfigInfo obs && "OBS_AGENCY".equals(obs.authMethod())) {
+            view.put("agencyName", obs.agencyName());
+            view.put("endpoint", obs.endpoint());
+        }
+        if (c instanceof AliyunOssStorageConfigInfo o && o.roleArn() != null) view.put("role", o.roleArn());
+        return view;
     }
 
     private static String blankToNull(String value) {

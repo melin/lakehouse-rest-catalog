@@ -1,5 +1,7 @@
 package io.github.melin.lakehouse.rest.service;
 
+import io.github.melin.lakehouse.rest.support.StorageAuthentication;
+
 import io.github.melin.lakehouse.rest.support.LineageRefs;
 import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
@@ -410,19 +412,23 @@ public class ManagementCatalogService {
             entity.setProperties(new LinkedHashMap<>(request.properties()));
         }
         requireFormatUnchanged(entity, request.catalogFormat());
+        var details = new LinkedHashMap<String, Object>();
         if (request.storageConfigInfo() != null) {
             if (entity.isStaticCredentialsDisabled()) {
                 throw ApiException.badRequest("Restore static credentials before changing storage configuration");
             }
-            applyStorage(entity, request.storageConfigInfo(), StorageConfigs.of(entity));
+            var before = StorageConfigs.of(entity);
+            applyStorage(entity, request.storageConfigInfo(), before);
+            details.put("storageChange", StorageConfigs.auditChanges(before, StorageConfigs.of(entity)));
         }
         entity.setEntityVersion(entity.getEntityVersion() + 1);
         entity.touch(RequestContext.principal(), RequestContext.now());
         CatalogEntity saved = catalogRepository.save(entity);
         // 只记「改了哪个对象的哪一版」：属性里可能有密钥类内容（applyStorage 写的是
         // 加密后的凭据），审计表不该是第二份凭据备份
-        events.publish(CatalogEventType.CATALOG_UPDATED, name, CatalogEvent.TARGET_CATALOG, name,
-                Map.of("format", saved.getCatalogFormat(), "entityVersion", saved.getEntityVersion()));
+        details.put("format", saved.getCatalogFormat());
+        details.put("entityVersion", saved.getEntityVersion());
+        events.publish(CatalogEventType.CATALOG_UPDATED, name, CatalogEvent.TARGET_CATALOG, name, details);
         return toDto(saved);
     }
 
@@ -582,9 +588,22 @@ public class ManagementCatalogService {
         StorageConfigInfo normalized = StorageConfigs.normalize(supplied, properties.getDefaultWarehouse());
         StorageConfigInfo merged = StorageConfigs.mergeCredentials(normalized, existing, cipher);
         StorageConfigs.validate(merged);
+        if ("CAM_ROLE".equals(merged.authMethod()) && CatalogFormat.of(entity.getCatalogFormat()) == CatalogFormat.LANCE) {
+            throw ApiException.badRequest("Lance does not support COS CAM credentials");
+        }
+        if ("OBS_AGENCY".equals(merged.authMethod()) && CatalogFormat.of(entity.getCatalogFormat()) == CatalogFormat.LANCE) {
+            throw ApiException.badRequest("Lance does not support OBS agency credentials");
+        }
+        StorageAuthentication.checkDraft(merged, existing, properties);
         // 存储类型是否可用是本部署的能力问题（装了哪个 FileIO），
         // 与配置本身是否合法是两件事，因此分两步校验、分开报错
         storagePolicy.requireSupported(merged.storageType(), entity.getPrefix());
+        if ((existing == null || existing.storageType() != merged.storageType())
+                && merged.storageType() != StorageType.FILE
+                && merged.authMethod() == null && !StorageConfigs.hasCredentials(merged)
+                && !properties.getStorage().getAuthentication().isAllowLegacyIdentityImport()) {
+            throw ApiException.badRequest("New cloud storage configurations require explicit credentials or workload identity");
+        }
         StorageConfigs.apply(entity, merged);
     }
 

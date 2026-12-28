@@ -11,8 +11,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -40,8 +38,6 @@ import org.springframework.stereotype.Component;
 @Component
 public class HttpGcsDownscopeClient implements GcsDownscopeClient {
 
-    private static final Logger log = LoggerFactory.getLogger(HttpGcsDownscopeClient.class);
-
     private static final String TOKEN_EXCHANGE =
             "urn:ietf:params:oauth:grant-type:token-exchange";
 
@@ -68,16 +64,7 @@ public class HttpGcsDownscopeClient implements GcsDownscopeClient {
         Map<?, ?> parsed = parseJson(response.body());
         Object token = parsed.get("access_token");
         if (response.statusCode() / 100 != 2 || token == null) {
-            Object error = parsed.get("error");
-            Object description = parsed.get("error_description");
-            log.warn("gcs token exchange rejected (HTTP {}): {} {}", response.statusCode(),
-                    error, description);
-            throw new ApiException(503, null, null,
-                    "GCS refused to downscope the access token: HTTP " + response.statusCode()
-                            + (error == null ? "" : " " + error)
-                            + (description == null ? "" : " (" + description + ")")
-                            + "; the source credential needs"
-                            + " roles/iam.serviceAccountTokenCreator to exchange tokens");
+            throw new ApiException(503, null, null, "GCS downscope failed: HTTP " + response.statusCode());
         }
         Instant expiresAt = null;
         Object expiresIn = parsed.get("expires_in");
@@ -97,7 +84,7 @@ public class HttpGcsDownscopeClient implements GcsDownscopeClient {
         return value;
     }
 
-    private static HttpResponse<String> send(HttpRequest request) {
+    HttpResponse<String> send(HttpRequest request) {
         try {
             return HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
                     .send(request, HttpResponse.BodyHandlers.ofString());
@@ -106,8 +93,7 @@ public class HttpGcsDownscopeClient implements GcsDownscopeClient {
             throw new ApiException(503, null, null, "the GCS token exchange was interrupted");
         } catch (Exception failure) {
             throw new ApiException(503, null, null,
-                    "the GCS token exchange failed: " + failure.getClass().getSimpleName()
-                            + (failure.getMessage() == null ? "" : " " + failure.getMessage()));
+                    "the GCS token exchange failed: " + failure.getClass().getSimpleName());
         }
     }
 

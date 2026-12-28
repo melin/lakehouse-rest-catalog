@@ -275,11 +275,10 @@ class VendingCredentialProviderTests {
         FakeSts sts = new FakeSts();
         DefaultStorageCredentialManager manager = managerWith(new S3TokenCredentialProvider(properties, cipher, sts));
 
-        VendedStorageCredential vended = manager.vend(awsWithoutInlinePolicy(), "t1", "/local/warehouse");
-
+        ApiException failure = assertThrows(ApiException.class,
+                () -> manager.vend(awsWithoutInlinePolicy(), "t1", "/local/warehouse"));
         assertNull(sts.last.get(), "认不出作用域时不该去换票");
-        assertEquals(VendedStorageCredential.PROVIDER_RELAY, vended.provider());
-        assertEquals(VendedStorageCredential.SOURCE_ENVIRONMENT, vended.source());
+        assertEquals(503, failure.getStatus());
     }
 
     // ------------------------------------------------------------------ 审计归因（session tags）
@@ -346,23 +345,17 @@ class VendingCredentialProviderTests {
     }
 
     @Test
-    void disabledProviderChainKeepsTheRelayBehaviour() {
+    void disabledProviderChainNeverForwardsSigningKeys() {
         FakeSts sts = new FakeSts();
-        // 显式清空：缺省是开（三家签发器）。本用例要的是「provider bean 在容器里但没启用」
         properties.getCredential().setProviders(List.of());
-        DefaultStorageCredentialManager manager = new DefaultStorageCredentialManager(
-                properties, cipher, List.of(new S3TokenCredentialProvider(properties, cipher, sts)));
-
-        VendedStorageCredential vended = manager.vend(
-                awsWithRoleAndKeys("arn:aws:iam::123:role/lakehouse", "AKIA-CATALOG", "SECRET-CATALOG"),
-                "t1", "s3://wh/db/t");
-
-        assertNull(sts.last.get(), "默认配置下不该有任何远程调用");
-        assertEquals(VendedStorageCredential.PROVIDER_RELAY, vended.provider());
-        // 填了 roleArn 又填了钥匙，但链是空的：这时钥匙是数据面凭据，转发出去
-        assertEquals(VendedStorageCredential.SOURCE_STATIC_CREDENTIALS, vended.source());
-        assertEquals("AKIA-CATALOG", vended.token().get("s3.access-key-id"));
-        assertEquals(0L, vended.expireTimeInMs());
+        var manager = new DefaultStorageCredentialManager(properties, cipher,
+                List.of(new S3TokenCredentialProvider(properties, cipher, sts)));
+        var config = awsWithRoleAndKeys("arn:aws:iam::123:role/lakehouse", "AKIA-CATALOG", "SECRET-CATALOG");
+        assertEquals(503, assertThrows(ApiException.class,
+                () -> manager.vend(config, "t1", "s3://wh/db/t")).getStatus());
+        assertEquals(503, assertThrows(ApiException.class,
+                () -> manager.vendForCatalog(config, "c1", config.allowedLocations(), false)).getStatus());
+        assertNull(sts.last.get());
     }
 
     @Test
@@ -533,10 +526,11 @@ class VendingCredentialProviderTests {
         assertEquals("INVALID", CatalogCredentialSource.ofStored(legacy, properties).mode().name());
         properties.getCredential().setProviders(List.of());
         var relay = new DefaultStorageCredentialManager(properties, cipher, List.of());
-        assertEquals("STATIC", CatalogCredentialSource.ofStored(config, properties).mode().name());
-        assertEquals(VendedStorageCredential.SOURCE_STATIC_CREDENTIALS, relay.vend(config, "t1", "s3://wh/db/t").source());
-        assertEquals("LEGACY_ENV", CatalogCredentialSource.ofStored(legacy, properties).mode().name());
-        assertEquals(VendedStorageCredential.SOURCE_ENVIRONMENT, relay.vend(legacy, "t1", "s3://wh/db/t").source());
+        for (var item : List.of(config, legacy)) {
+            assertEquals("INVALID", CatalogCredentialSource.ofStored(item, properties).mode().name());
+            assertEquals(503, assertThrows(ApiException.class,
+                    () -> relay.vend(item, "t1", "s3://wh/db/t")).getStatus());
+        }
         properties.getCredentialManager().setType("noop");
         assertEquals("DISABLED", CatalogCredentialSource.ofStored(config, properties).mode().name());
         assertEquals("DISABLED", CatalogCredentialSource.of(config, properties).mode().name());
