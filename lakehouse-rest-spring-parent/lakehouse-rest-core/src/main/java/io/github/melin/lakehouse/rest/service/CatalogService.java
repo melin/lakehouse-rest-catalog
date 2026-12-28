@@ -174,7 +174,8 @@ public class CatalogService {
         catalog.setCatalogType("INTERNAL");
         catalog.setCatalogFormat(format.wireName());
         catalog.markCreated(RequestContext.principal(), RequestContext.now());
-        return catalogRepository.save(catalog);
+        // 自动登记后同一事务可能立即通过 JDBC 锁定仓库根，需要先让该连接看见目录。
+        return catalogRepository.saveAndFlush(catalog);
     }
 
     /**

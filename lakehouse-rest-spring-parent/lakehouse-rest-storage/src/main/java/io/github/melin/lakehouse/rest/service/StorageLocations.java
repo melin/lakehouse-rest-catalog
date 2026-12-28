@@ -10,7 +10,12 @@ import io.github.melin.lakehouse.rest.support.Paths;
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -29,6 +34,29 @@ public class StorageLocations {
     private final RestServerProperties properties;
 
     static String canonical(String raw) {
+        return canonical(raw, null);
+    }
+
+    // 只在单次扫描内复用尚不存在的父目录。已有目录中的每个叶子仍须独立解析符号链接。
+    private static final class Scan {
+        private final Map<File, String> parents = new HashMap<>();
+
+        String resolve(File file) throws IOException {
+            File parent = file.getParentFile();
+            if (parent != null) {
+                String missing = parents.get(parent);
+                if (missing == null && parents.size() < 4096) {
+                    missing = Files.notExists(parent.toPath(), LinkOption.NOFOLLOW_LINKS)
+                            ? parent.getCanonicalPath() : "";
+                    parents.put(parent, missing);
+                }
+                if (missing != null && !missing.isEmpty()) return new File(missing, file.getName()).getPath();
+            }
+            return file.getCanonicalPath();
+        }
+    }
+
+    private static String canonical(String raw, Scan scan) {
         try {
             if (raw == null || raw.isBlank() || !raw.equals(raw.strip())) throw new IllegalArgumentException();
             URI uri = URI.create(raw.replace(" ", "%20"));
@@ -40,7 +68,8 @@ public class StorageLocations {
             }
             if (uri.getScheme() == null || "file".equalsIgnoreCase(uri.getScheme())) {
                 if (uri.getAuthority() != null || !path.startsWith("/")) throw new IllegalArgumentException();
-                return "file://" + Paths.trimTrailingSlash(new File(path).getCanonicalPath());
+                File file = new File(path);
+                return "file://" + Paths.trimTrailingSlash(scan == null ? file.getCanonicalPath() : scan.resolve(file));
             }
             String scheme = switch (uri.getScheme().toLowerCase(Locale.ROOT)) {
                 case "s3a", "s3n" -> "s3";
@@ -101,13 +130,15 @@ public class StorageLocations {
         String path = custom == null ? db.getLocation() : custom;
         check(catalog, path);
         check(catalog, db.getLocation());
-        lock(catalog);
-        checkOwners(null, path, true);
-        if (custom != null) checkOwners(null, db.getLocation(), true);
+        String target = canonical(path);
+        String fallback = canonical(db.getLocation());
+        lock(catalog, List.of(target, fallback), false);
+        checkOwners(null, target, true);
+        if (!target.equals(fallback)) checkOwners(null, fallback, true);
         jdbc.query("select id, location_value, options_json from lakehouse_database", rs -> {
             if (!rs.getString(1).equals(db.getId())) {
                 String other = namespacePath(rs.getString(2), rs.getString(3));
-                if (other != null && canonical(path).equals(canonical(other))) {
+                if (other != null && target.equals(canonical(other))) {
                     throw ApiException.conflict("Namespace location already in use");
                 }
             }
@@ -124,15 +155,13 @@ public class StorageLocations {
         check(catalog, raw);
         String path = canonical(raw);
         if (path.indexOf('/', path.indexOf("://") + 3) < 0) throw ApiException.badRequest("Invalid table root");
-        lock(catalog);
-        jdbc.query("select warehouse from lakehouse_catalog where warehouse is not null", rs -> {
-            protect(path, rs.getString(1));
-        });
+        lock(catalog, List.of(path), true);
+        var scan = new Scan();
         jdbc.query("select location_value, options_json from lakehouse_database", rs -> {
-            protect(path, rs.getString(1));
-            protect(path, namespacePath(rs.getString(1), rs.getString(2)));
+            protect(scan, path, rs.getString(1));
+            if (rs.getString(2) != null) protect(scan, path, namespacePath(null, rs.getString(2)));
         });
-        checkOwners(id, raw, false);
+        checkOwners(id, path, false);
     }
 
     public PurgeQueue.Task purgeTask(CatalogEntity catalog, String id, String raw) {
@@ -141,40 +170,82 @@ public class StorageLocations {
         return new PurgeQueue.Task(catalog.getId(), id, raw, canonical(raw), catalog.getEntityVersion());
     }
 
-    private void protect(String path, String root) {
-        if (root != null && !root.isBlank() && within(canonical(root), path)) {
+    private static void protect(Scan scan, String path, String root) {
+        if (root != null && !root.isBlank() && within(canonical(root, scan), path)) {
             throw ApiException.badRequest("Cannot claim a warehouse or namespace root");
         }
     }
 
-    private void lock(CatalogEntity catalog) {
-        // 不同目录可共享仓库，锁顺序固定。加锁后重新检查管理面是否刚切换存储。
-        jdbc.query("select id, entity_version from lakehouse_catalog order by id for update", rs -> {
-            if (catalog.getId().equals(rs.getString(1)) && catalog.getEntityVersion() != rs.getInt(2)) {
-                throw ApiException.conflict("Catalog storage changed during location allocation");
+    // 发生父子路径竞争时，两方都命中父路径所属的授权根。无边界的旧目录保守参与锁定。
+    // 先读根投影，再按主键加锁并核对版本。锁后仍扫描全量引用，避免遗漏改过仓库的旧表。
+    private void lock(CatalogEntity catalog, List<String> paths, boolean object) {
+        Map<String, Integer> versions = new HashMap<>();
+        var scan = new Scan();
+        jdbc.query("select id, entity_version, warehouse, allowed_locations_json from lakehouse_catalog", rs -> {
+            String id = rs.getString(1);
+            String warehouse = rs.getString(3);
+            if (object) protect(scan, paths.get(0), warehouse);
+            String allowed = rs.getString(4);
+            var roots = allowed == null || allowed.isBlank() ? null : Json.readTree(allowed);
+            boolean overlaps = id.equals(catalog.getId()) || roots == null || !roots.isArray() || roots.isEmpty();
+            if (!overlaps) {
+                for (var node : roots) {
+                    String root = canonical(node.asString(), scan);
+                    if (paths.stream().anyMatch(p -> within(p, root) || within(root, p))) {
+                        overlaps = true;
+                        break;
+                    }
+                }
+            }
+            if (overlaps) {
+                versions.put(id, rs.getInt(2));
             }
         });
+        if (!Integer.valueOf(catalog.getEntityVersion()).equals(versions.get(catalog.getId()))) {
+            throw ApiException.conflict("Catalog storage changed during location allocation");
+        }
+        var ids = new ArrayList<>(versions.keySet());
+        Collections.sort(ids);
+        // 共享根很多时分段取锁，避免超过 JDBC 参数数量上限。
+        for (int start = 0; start < ids.size(); start += 256) {
+            lockBatch(ids.subList(start, Math.min(start + 256, ids.size())), versions);
+        }
+        if (!versions.isEmpty()) throw ApiException.conflict("Catalog removed during location allocation");
     }
 
-    private void checkOwners(String id, String raw, boolean namespace) {
+    private void lockBatch(List<String> ids, Map<String, Integer> versions) {
+        String params = String.join(",", Collections.nCopies(ids.size(), "?"));
+        jdbc.query("select id, entity_version from lakehouse_catalog where id in (" + params
+                + ") order by id for update", rs -> {
+            if (!Integer.valueOf(rs.getInt(2)).equals(versions.remove(rs.getString(1)))) {
+                throw ApiException.conflict("Catalog storage changed during location allocation");
+            }
+        }, ids.toArray());
+    }
+
+    private void checkOwners(String id, String target, boolean namespace) {
+        var scan = new Scan();
         jdbc.query("select id, path_value, metadata_location from lakehouse_table where path_value is not null", rs -> {
             if (!rs.getString(1).equals(id)) {
-                compare(raw, rs.getString(2), namespace);
-                if (rs.getString(3) != null) compare(raw, rs.getString(3), namespace);
+                compare(scan, target, rs.getString(2), namespace);
+                if (rs.getString(3) != null) compare(scan, target, rs.getString(3), namespace);
             }
         });
         jdbc.query("select id, view_schema_doc, metadata_location from lakehouse_view where metadata_location is not null", rs -> {
             if (!rs.getString(1).equals(id)) {
-                compare(raw, Json.readTree(rs.getString(2)).get("location").asString(), namespace);
-                compare(raw, rs.getString(3), namespace);
+                compare(scan, target, Json.readTree(rs.getString(2)).get("location").asString(), namespace);
+                compare(scan, target, rs.getString(3), namespace);
             }
         });
         jdbc.query("select payload from lakehouse_side_effect_outbox where type='TABLE_PURGE' and status <> 'CONFIRMED'", rs -> {
-            disjoint(raw, Json.read(rs.getString(1), PurgeQueue.Task.class).path());
+            compare(scan, target, Json.read(rs.getString(1), PurgeQueue.Task.class).path(), false);
         });
     }
 
-    private static void compare(String raw, String owner, boolean namespace) {
-        if (!namespace || within(canonical(raw), canonical(owner))) disjoint(raw, owner);
+    private static void compare(Scan scan, String target, String owner, boolean namespace) {
+        String path = canonical(owner, scan);
+        if (within(target, path) || (!namespace && within(path, target))) {
+            throw ApiException.conflict("Storage location already in use");
+        }
     }
 }

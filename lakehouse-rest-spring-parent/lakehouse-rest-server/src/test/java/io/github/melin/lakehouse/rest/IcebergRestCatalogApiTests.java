@@ -1026,4 +1026,33 @@ class IcebergRestCatalogApiTests {
             pool.shutdownNow();
         }
     }
+
+    @Test
+    @Order(64)
+    void unrelatedLockDoesNotBlockAllocationAndSharedRootsStillConflict(
+            @Autowired javax.sql.DataSource source) throws Exception {
+        String shared = "ice-shared";
+        String isolated = "ice-isolated";
+        createIcebergCatalog(shared, WAREHOUSE);
+        createIcebergCatalog(isolated, WAREHOUSE + "-other");
+        String ns = "/v1/" + shared + "/namespaces";
+        json(200, "POST", ns, "{\"namespace\":[\"other_ns\"]}");
+        try (var lock = source.getConnection()) {
+            lock.setAutoCommit(false);
+            try (var statement = lock.prepareStatement(
+                    "select id from lakehouse_catalog where prefix_value = ? for update")) {
+                statement.setString(1, isolated);
+                try (var result = statement.executeQuery()) {
+                    assertTrue(result.next());
+                }
+                json(200, "POST", ns + "/other_ns/tables", createTableBody("owner"));
+            } finally {
+                lock.rollback();
+            }
+        }
+        String path = WAREHOUSE + "/other_ns.db/owner/sub";
+        json(200, "POST", BASE + "/namespaces", "{\"namespace\":[\"second_ns\"]}");
+        json(409, "POST", BASE + "/namespaces/second_ns/tables",
+                "{\"name\":\"nested\",\"schema\":" + SCHEMA + ",\"location\":\"" + path + "\"}");
+    }
 }
