@@ -2,7 +2,15 @@ package io.github.melin.lakehouse.rest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.melin.lakehouse.rest.config.BearerAuthInterceptor;
+import io.github.melin.lakehouse.rest.config.RequestContext;
+import io.github.melin.lakehouse.rest.service.TransactionalCommitGuard;
+import io.github.melin.lakehouse.rest.support.ApiException;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 
 import io.github.melin.lakehouse.rest.domain.entity.SideEffectOutboxEntity;
 import io.github.melin.lakehouse.rest.domain.repo.AuditEventRepository;
@@ -226,5 +234,50 @@ class SideEffectOutboxTests {
         assertEquals(2, commits.get());
         assertEquals(1, repository.count());
         assertTrue(outbox.due(Long.MAX_VALUE).isEmpty());
+    }
+
+    @Test
+    void lostRollbackCannotClaimAnotherRequestsReceipt(@Autowired PlatformTransactionManager manager,
+                                                        @Autowired BearerAuthInterceptor interceptor) {
+        var request = new MockHttpServletRequest("POST", "/v1/catalog/transactions/commit");
+        request.addHeader("Idempotency-Key", UUID.randomUUID().toString());
+        var winner = new TransactionalCommitGuard(repository, manager);
+        var racing = new PlatformTransactionManager() {
+            private boolean first = true;
+
+            @Override
+            public org.springframework.transaction.TransactionStatus getTransaction(
+                    org.springframework.transaction.TransactionDefinition definition) {
+                return manager.getTransaction(definition);
+            }
+
+            @Override
+            public void commit(org.springframework.transaction.TransactionStatus status) {
+                if (first) {
+                    first = false;
+                    manager.rollback(status);
+                    winner.execute("table", "second", () -> "id", () -> "winner", s -> s, s -> s);
+                    throw new IllegalStateException("connection lost before commit");
+                }
+                manager.commit(status);
+            }
+
+            @Override
+            public void rollback(org.springframework.transaction.TransactionStatus status) {
+                manager.rollback(status);
+            }
+        };
+        try {
+            interceptor.preHandle(request, new MockHttpServletResponse(), this);
+            var guard = new TransactionalCommitGuard(repository, racing);
+            var conflict = assertThrows(ApiException.class, () -> guard.execute(
+                    "table", "first", () -> "id", () -> "aborted", s -> s, s -> s));
+            assertEquals(409, conflict.getStatus());
+            String replay = winner.execute("table", "second", () -> "id", () -> "unexpected", s -> s, s -> s);
+            assertEquals("winner", replay);
+            assertEquals(1, repository.count());
+        } finally {
+            RequestContext.clear();
+        }
     }
 }

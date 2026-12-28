@@ -43,7 +43,7 @@ public class TransactionalCommitGuard implements CommitGuard {
                     if (prior.isPresent()) return restore(prior.get(), fingerprint, identity, replay);
                 }
                 SideEffectOutboxEntity row = new SideEffectOutboxEntity();
-                row.setId(UUID.randomUUID().toString());
+                row.setId(state.receiptId);
                 row.setIdempotencyKey(key);
                 row.setType("COMMIT_RECEIPT");
                 row.setPayload("{}");
@@ -68,7 +68,9 @@ public class TransactionalCommitGuard implements CommitGuard {
             try {
                 var row = tx.execute(status -> receipts.findByIdempotencyKey(key));
                 if (row != null && row.isPresent()) {
-                    if (state.completed) return state.result;
+                    // 事务回滚释放唯一键后，另一个请求可能先于回读占用同一个键。
+                    // 只有本次写入的回执才能证明内存里的结果已提交。
+                    if (state.completed && state.receiptId.equals(row.get().getId())) return state.result;
                     return tx.execute(status -> restore(row.get(), fingerprint, identity, replay));
                 }
             } catch (ApiException conflict) {
@@ -83,6 +85,7 @@ public class TransactionalCommitGuard implements CommitGuard {
     }
 
     private static final class Attempt<T> {
+        final String receiptId = UUID.randomUUID().toString();
         boolean reserving;
         boolean completed;
         T result;
