@@ -854,6 +854,9 @@ public class RestServerProperties {
         private boolean azureManagedIdentity;
         private boolean gkeWorkloadIdentity;
         private List<String> allowedEndpoints = new ArrayList<>();
+        /** STS 必须同时位于通用端点清单。托管域必须显式授权自定义端点。 */
+        private List<String> allowedStsEndpoints = new ArrayList<>();
+        private Map<String, List<String>> realmEndpoints = new LinkedHashMap<>();
         // 角色和目录必须成对授权，防止角色 A 被用于角色 B 的位置。
         private Map<String, List<String>> roleLocations = new LinkedHashMap<>();
         private Map<String, List<String>> tenantRoles = new LinkedHashMap<>();

@@ -420,6 +420,8 @@ public class ManagementCatalogService {
             var before = StorageConfigs.of(entity);
             applyStorage(entity, request.storageConfigInfo(), before);
             details.put("storageChange", StorageConfigs.auditChanges(before, StorageConfigs.of(entity)));
+        } else {
+            StorageAuthentication.checkEndpoints(StorageConfigs.of(entity), properties);
         }
         entity.setEntityVersion(entity.getEntityVersion() + 1);
         entity.touch(RequestContext.principal(), RequestContext.now());

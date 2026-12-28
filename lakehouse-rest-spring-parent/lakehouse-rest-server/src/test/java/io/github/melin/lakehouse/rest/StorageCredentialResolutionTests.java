@@ -151,6 +151,11 @@ class StorageCredentialResolutionTests {
      */
     @Test
     void s3DoesNotLeakServerSideOnlyFields() {
+        var rules = properties.getStorage().getAuthentication();
+        rules.setAllowCustomEndpoint(true);
+        rules.setAllowedEndpoints(List.of("https://s3.example.com", "https://s3.internal.example.com",
+                "https://sts.example.com"));
+        rules.setAllowedStsEndpoints(List.of("https://sts.example.com"));
         AwsStorageConfigInfo config = new AwsStorageConfigInfo(List.of("s3://bucket-a/prefix"), null,
                 "arn:aws:iam::123:role/r", "ext-id", "arn:aws:iam::123:user/u",
                 List.of("arn:aws:kms:key/1"), List.of("arn:aws:kms:key/2"), "us-east-1",
@@ -181,6 +186,10 @@ class StorageCredentialResolutionTests {
      */
     @Test
     void s3StaticCredentialsSurviveStsUnavailable() {
+        var rules = properties.getStorage().getAuthentication();
+        rules.setAllowCustomEndpoint(true);
+        rules.setAllowHttpEndpoint(true);
+        rules.setAllowedEndpoints(List.of("http://minio.internal:9000"));
         AwsStorageConfigInfo config = new AwsStorageConfigInfo(List.of("s3://minio-bucket/wh"), null,
                 null, null, null, null, null, "us-east-1", "http://minio.internal:9000", null,
                 Boolean.TRUE, null, null, Boolean.TRUE, null,
@@ -412,6 +421,7 @@ class StorageCredentialResolutionTests {
                 cos("cosn://analytics-1250000000/warehouse", null, null, null, null), "t1", null);
         assertEquals("true", byDefault.token().get("fs.cosn.useHttps"));
 
+        properties.getStorage().getAuthentication().setAllowHttpEndpoint(true);
         VendedStorageCredential optedOut = manager.vend(
                 new TencentCosStorageConfigInfo(List.of("cosn://analytics-1250000000/warehouse"),
                         null, null, "ap-guangzhou", "1250000000", Boolean.FALSE, null, null, null),

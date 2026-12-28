@@ -235,6 +235,7 @@ if __name__ == "__main__":
             "--lakehouse.rest.storage.authentication.allow-custom-endpoint=true",
             "--lakehouse.rest.storage.authentication.allow-http-endpoint=true",
             f"--lakehouse.rest.storage.authentication.allowed-endpoints={endpoint},{issuer}",
+            f"--lakehouse.rest.storage.authentication.allowed-sts-endpoints={issuer}",
             "--lakehouse.rest.auth.enabled=true", "--lakehouse.rest.auth.tokens[0]=root",
             "--lakehouse.rest.auth.tokens[1]=reader", "--lakehouse.rest.credential.cache-expire-ratio=0.02",
             "--lakehouse.rest.authorization.enabled=true", "--lakehouse.rest.authorization.service-admins[0]=root",

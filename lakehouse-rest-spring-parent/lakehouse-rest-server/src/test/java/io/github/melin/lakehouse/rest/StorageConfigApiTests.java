@@ -55,6 +55,7 @@ import tools.jackson.databind.node.JsonNodeFactory;
         "lakehouse.rest.storage.authentication.allow-legacy-identity-import=true",
         "lakehouse.rest.storage.authentication.allow-http-endpoint=true",
         "lakehouse.rest.storage.authentication.allow-custom-endpoint=true",
+        "lakehouse.rest.storage.authentication.allowed-sts-endpoints=https://sts.example.com:1234",
         "lakehouse.rest.storage.authentication.allowed-endpoints=https://s3.example.com:1234,https://sts.example.com:1234,https://s3.internal.example.com:1234"
 })
 @ActiveProfiles("test")
@@ -132,6 +133,26 @@ class StorageConfigApiTests {
         json(400, "POST", M + "/catalogs", draft);
         json(400, "POST", M + "/catalogs", draft.replace("ACCESS_KEY", "ASSUME_ROLE"));
         json(400, "POST", M + "/catalogs", draft.replace("ACCESS_KEY", "UNKNOWN"));
+    }
+
+    @Test
+    void revokedEndpointBlocksPropertyOnlyUpdates(
+            @Autowired io.github.melin.lakehouse.rest.config.RestServerProperties properties) throws Exception {
+        var created = createCatalog("change-guard", """
+                {"storageType":"S3","allowedLocations":["s3://bucket/warehouse/"],
+                 "region":"us-east-1","endpoint":"https://s3.example.com:1234"}
+                """);
+        var rules = properties.getStorage().getAuthentication();
+        var allowed = rules.getAllowedEndpoints();
+        try {
+            rules.setAllowedEndpoints(List.of());
+            json(400, "PUT", M + "/catalogs/change-guard", "{\"properties\":{\"owner\":\"new\"}}");
+            var current = json(200, "GET", M + "/catalogs/change-guard", null);
+            assertEquals(created.get("entityVersion"), current.get("entityVersion"));
+            assertEquals("qa", current.get("properties").get("owner").asString());
+        } finally {
+            rules.setAllowedEndpoints(allowed);
+        }
     }
 
     @Test

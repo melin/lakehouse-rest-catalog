@@ -173,20 +173,8 @@ public final class StorageAuthentication {
             if (c instanceof AwsStorageConfigInfo a) {
                 require(!present(a.roleArn()) || !Boolean.TRUE.equals(a.stsUnavailable()), "Conflicting S3 role");
                 require(!Boolean.TRUE.equals(a.noInlinePolicy()) || !rules.isRequireSessionPolicy(), "Session policy is mandatory");
-                custom(a.stsEndpoint(), rules);
-                custom(a.endpointInternal(), rules);
-                if (present(a.endpoint()) && !a.endpoint().matches("https://s3([.][a-z0-9-]+)?[.]amazonaws[.]com([.]cn)?")) {
-                    custom(a.endpoint(), rules);
-                }
             } else if (c instanceof AliyunOssStorageConfigInfo o) {
                 require(!present(o.roleArn()) || !Boolean.TRUE.equals(o.stsUnavailable()), "Conflicting OSS role");
-                custom(o.stsEndpoint(), rules);
-                if (present(o.endpoint())) cloud(o.endpoint(), "oss-[a-z0-9-]+[.]aliyuncs[.]com", rules);
-            } else if (c instanceof HuaweiObsStorageConfigInfo o && present(o.endpoint())) {
-                cloud(o.endpoint(), "obs[.][a-z0-9-]+[.]myhuaweicloud[.]com", rules);
-            } else if (c instanceof TencentCosStorageConfigInfo o) {
-                require(!Boolean.FALSE.equals(o.useHttps()) || rules.isAllowHttpEndpoint(), "HTTP not allowed");
-                if (present(o.endpoint())) cloud(o.endpoint(), "cos[.][a-z0-9-]+[.]myqcloud[.]com", rules);
             } else if (c instanceof AzureStorageConfigInfo a) {
                 require(!present(a.authority()) && !present(a.scope()), "Custom Azure authority or scope not allowed");
             }
@@ -199,7 +187,35 @@ public final class StorageAuthentication {
         check(c, p);
     }
 
+    /** 旧目录同样受部署策略约束。缓存命中和只修改描述也不能跳过检查。 */
+    public static void checkEndpoints(StorageConfigInfo c, RestServerProperties p) {
+        StorageConfigs.requireEndpoints(c);
+        var rules = p.getStorage().getAuthentication();
+        if (c instanceof AwsStorageConfigInfo a) {
+            if (present(a.endpoint()) && !a.endpoint().matches("https://s3([.][a-z0-9-]+)?[.]amazonaws[.]com([.]cn)?")) {
+                custom(a.endpoint(), rules);
+            }
+            custom(a.endpointInternal(), rules);
+            sts(a.stsEndpoint(), rules);
+        } else if (c instanceof AliyunOssStorageConfigInfo o) {
+            sts(o.stsEndpoint(), rules);
+            if (present(o.endpoint())) cloud(o.endpoint(), "oss-[a-z0-9-]+[.]aliyuncs[.]com", rules);
+        } else if (c instanceof HuaweiObsStorageConfigInfo o && present(o.endpoint())) {
+            cloud(o.endpoint(), "obs[.][a-z0-9-]+[.]myhuaweicloud[.]com", rules);
+        } else if (c instanceof TencentCosStorageConfigInfo o) {
+            require(!Boolean.FALSE.equals(o.useHttps()) || rules.isAllowHttpEndpoint(), "HTTP not allowed");
+            if (present(o.endpoint())) cloud(o.endpoint(), "cos[.][a-z0-9-]+[.]myqcloud[.]com", rules);
+        }
+    }
+
+    private static void sts(String endpoint, Authentication rules) {
+        if (!present(endpoint)) return;
+        custom(endpoint, rules);
+        require(rules.getAllowedStsEndpoints().contains(endpoint), "STS endpoint not authorized");
+    }
+
     public static void check(StorageConfigInfo c, RestServerProperties p) {
+        checkEndpoints(c, p);
         var rules = p.getStorage().getAuthentication();
         if (c instanceof TencentCosStorageConfigInfo cos && !"CAM_ROLE".equals(c.authMethod())) {
             require(cos.roleArn() == null, "Unexpected CAM role");
@@ -349,6 +365,12 @@ public final class StorageAuthentication {
         if (!present(endpoint)) return;
         String url = endpoint.contains("://") ? endpoint : "https://" + endpoint;
         StorageConfigs.requireEndpoint(url);
+        var realm = RequestContext.boundRealm().orElse(null);
+        if (!rules.getRealmEndpoints().isEmpty() || (realm != null && realm.managed())) {
+            require(realm != null && rules.getRealmEndpoints().getOrDefault(
+                    realm.instanceId() + "-" + realm.realmId(), List.of()).contains(url),
+                    "Endpoint not authorized for this realm");
+        }
         require(rules.isAllowCustomEndpoint() && rules.getAllowedEndpoints().contains(url)
                 && (rules.isAllowHttpEndpoint() || url.startsWith("https://")), "Endpoint not authorized");
     }

@@ -428,11 +428,33 @@ lakehouse:
         allow-custom-endpoint: false
         allowed-endpoints:
           - https://minio.example.org
+        allowed-sts-endpoints:
+          - https://minio.example.org
+        realm-endpoints:
+          "[实例UUID-域ID]":
+            - https://minio.example.org
         allow-http-endpoint: false
         require-session-policy: true
 ```
 
 平台身份需启用 s3-token、允许平台签名、配置角色及以斜线结束的授权前缀。受管域还要配置域授权与已有 realm-roots。未配置 tenant-roles 时，默认域可使用部署清单，受管域不能继承。配置映射后，每个域都要显式授权。workload-provider 只允许 EKS_POD_IDENTITY、IRSA、EC2，须在相应运行环境验证后开放。角色链会话上限按一小时处理。MinIO 等端点需同时开启自定义端点及精确地址白名单。服务端无法签发角色凭据时拒绝请求，旧版本可能在此情况下转发长期密钥。
+
+**自定义端点升级提示**。启用前先盘点现有 Catalog 的 endpoint、endpointInternal 和 stsEndpoint。部署清单中的地址包含协议、主机及端口，须与目录逐字匹配，不支持通配符。使用自定义 STS 时必须同时加入 allowed-endpoints 与 allowed-sts-endpoints。受管域还需要在 realm-endpoints 下列出相同地址。配置了域映射时默认域也需明确列出，后台任务缺失域上下文时拒绝使用自定义端点。官方 AWS S3 默认地址不需要自定义授权。云平台身份的原有限制继续生效。
+
+单域内网 MinIO 或 RustFS 的示例如下。仅对隔离内网显式启用 HTTP，线上优先使用 HTTPS。这里假定 S3 与 STS 共用端口。若签发器不同，分别填写两个来源，第二份清单只列签发器。保留现有会话降权策略。
+
+```yaml
+lakehouse:
+  rest:
+    storage:
+      authentication:
+        allow-custom-endpoint: true
+        allow-http-endpoint: true
+        allowed-endpoints: ["http://s3.internal:9000"]
+        allowed-sts-endpoints: ["http://s3.internal:9000"]
+```
+
+先更新各实例配置再启用对应目录。撤销授权后，使用旧配置取票、打开文件以及仅修改目录属性均会受限，管理员仍可将存储配置改为已授权地址。已签发的云端票据遵循云端有效期。应用只校验来源，DNS、代理及实际网络出口仍需部署方限制。
 
 默认拒绝通过旧 API 新建或切换到既无显式认证方式又无凭据的云存储类型。仅在受控导入历史配置时临时启用 lakehouse.rest.storage.authentication.allow-legacy-identity-import，导入完成立即关闭。此开关不授予角色，也不改写已有记录。
 

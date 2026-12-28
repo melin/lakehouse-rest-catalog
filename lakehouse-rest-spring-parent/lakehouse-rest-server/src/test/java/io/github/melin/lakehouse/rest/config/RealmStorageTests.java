@@ -19,6 +19,7 @@ import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.AuthenticatedToken;
 import io.github.melin.lakehouse.rest.support.CredentialCipher;
 import io.github.melin.lakehouse.rest.support.Json;
+import io.github.melin.lakehouse.rest.support.StorageAuthentication;
 import io.github.melin.lakehouse.rest.support.RoleScope;
 import java.time.Instant;
 import java.util.List;
@@ -44,6 +45,31 @@ class RealmStorageTests {
         properties.getCredential().setProviders(List.of("s3-token"));
         properties.getCredential().setRealmRoots(Map.of(
                 a.instanceId() + "-1", List.of(root), b.instanceId() + "-1", List.of("s3://bucket/b")));
+    }
+
+    @Test
+    void legacyEndpointRequiresBothRealmAndStsPermission() {
+        var rules = properties.getStorage().getAuthentication();
+        var realm = new RealmContext(UUID.randomUUID(), 3, 1, "BLUE");
+        RequestContext.bindRealm(realm);
+        String origin = "http://rustfs.internal:9000";
+        var config = Json.read("""
+                {"storageType":"S3","endpoint":"%s","stsEndpoint":"%s"}
+                """.formatted(origin, origin), AwsStorageConfigInfo.class);
+        rules.setAllowCustomEndpoint(true);
+        rules.setAllowedEndpoints(List.of(origin));
+        rules.setAllowHttpEndpoint(true);
+        assertThrows(ApiException.class, () -> StorageAuthentication.check(config, properties));
+        rules.setRealmEndpoints(Map.of(realm.instanceId() + "-3", List.of(origin)));
+        assertThrows(ApiException.class, () -> StorageAuthentication.check(config, properties));
+        rules.setAllowedStsEndpoints(List.of(origin));
+        StorageAuthentication.check(config, properties);
+        rules.setAllowHttpEndpoint(false);
+        assertThrows(ApiException.class, () -> StorageAuthentication.check(config, properties));
+        rules.setAllowHttpEndpoint(true);
+        RequestContext.clear();
+        RequestContext.bindRealm(new RealmContext(realm.instanceId(), 4, 1, "GREEN"));
+        assertThrows(ApiException.class, () -> StorageAuthentication.check(config, properties));
     }
 
     @AfterEach
@@ -190,6 +216,11 @@ class RealmStorageTests {
     @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "REALM_TEST_MINIO", matches = ".+")
     void sameRoleOnTwoInstancesGetsDisjointMinioSessions() throws Exception {
         var endpoint = RealmMinioProbe.endpoint();
+        var policy = properties.getStorage().getAuthentication();
+        policy.setAllowHttpEndpoint(true);
+        policy.setAllowCustomEndpoint(true);
+        policy.setAllowedEndpoints(List.of(endpoint));
+        policy.setAllowedStsEndpoints(List.of(endpoint));
         var sts = new AwsSdkAssumeRoleClient();
         String key = "t/check-" + UUID.randomUUID();
         for (var realm : List.of(a, b)) {

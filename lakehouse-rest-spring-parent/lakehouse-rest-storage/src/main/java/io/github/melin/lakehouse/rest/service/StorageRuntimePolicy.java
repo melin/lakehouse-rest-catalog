@@ -55,6 +55,7 @@ public class StorageRuntimePolicy {
     /** 查缓存前和签发后均校验，防止其他实例复用旧配置或返回跨越停用窗口的票。 */
     public void requireCurrent(CatalogEntity catalog) {
         var config = StorageConfigs.of(catalog);
+        StorageAuthentication.checkEndpoints(config, properties);
         boolean platform = config != null && StorageAuthentication.workload(config);
         // 仅检查签发器会漏掉命中缓存的请求。平台角色撤权和目录版本变化也要即时生效。
         if (platform) StorageAuthentication.check(config, properties);
