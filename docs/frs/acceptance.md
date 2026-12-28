@@ -466,6 +466,8 @@ FRS-0039 通过
 
 ## FRS-0040
 
+[存储与提交安全复验](storage-commit-safety.md) · 表路径与既有表目录冲突时拒绝注册。
+
 **P1 · 通过**　[第一批验收记录](p1-catalog-acceptance.md#frs-0040)。
 
 [paimon · 表类型与位置](../../openspec/specs/paimon/spec.md#requirement-表类型与位置) · [原始范围](../../docs/catalog-api-endpoints.md) · 区分原生表、格式表、对象表和 Paimon 下的 Lance 表，校验托管与外部路径。
@@ -477,6 +479,8 @@ FRS-0039 通过
 FRS-0040 通过
 
 ## FRS-0041
+
+[存储与提交安全复验](storage-commit-safety.md) · 双库快照提交重试回读原结果。
 
 **P1 · 通过**　[第一批验收记录](p1-catalog-acceptance.md#frs-0041)。
 
@@ -575,6 +579,7 @@ FRS-0048 通过
 
 - 实现与配置 · [IcebergTableService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergTableService.java)
 - 场景验收 FRS-0049 · 注册已有元数据并卸载，另尝试越界位置 · 通过 · 只变更目录条目并保留文件，拒绝越界位置。[IcebergRestCatalogApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/IcebergRestCatalogApiTests.java) `registerAndUnregisterOnlyTouchTheCatalogEntry`、`locationsOutsideTheAllowedLocationsAreRejected`
+- 场景验收 FRS-0049 · 托管表延迟清理与位置复用 · 通过 · IcebergRestCatalogApiTests.guardedCommitAndDeferredPurge。[存储与提交安全](storage-commit-safety.md)
 
 FRS-0049 通过
 
@@ -584,10 +589,14 @@ FRS-0049 通过
 
 - 实现与配置 · [IcebergTableService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergTableService.java)
 - 场景验收 FRS-0050 · 带提交条件更新表并加载元数据 · 通过 · 执行条件检查，拒绝不满足的更新，快照记录反映提交摘要。[IcebergRestCatalogApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/IcebergRestCatalogApiTests.java) `tableLifecycleWritesMetadataIntoTheWarehouse`、`commitAppliesUpdatesAndEnforcesRequirements`、`commitSummaryIsProjectedIntoSnapshotRows`
+- 场景验收 FRS-0050 · 按引用加载带有历史统计的元数据 · 通过 · IcebergRestCatalogApiTests.refsFiltersBothKindsOfHistoricalStatisticsWithoutChangingStoredDocument。[存储与提交安全](storage-commit-safety.md)
+- 场景验收 FRS-0050 · 确认提交结果与重试 · 通过 · SideEffectOutboxTests.lostCommitResponseReadsTheReceiptWithoutRepeatingTheAction 与 IcebergRestCatalogApiTests.guardedCommitAndDeferredPurge。[存储与提交安全](storage-commit-safety.md)
 
 FRS-0050 通过
 
 ## FRS-0051
+
+[存储与提交安全复验](storage-commit-safety.md) · 同一事务重发后两张表的元数据指针均未再次前进。
 
 [iceberg · 多表事务](../../openspec/specs/iceberg/spec.md#requirement-多表事务) · [原始范围](../../docs/iceberg-rest-catalog-design.md) · 验证多个更新的前置条件和提交失败时的可见性边界。
 
@@ -597,6 +606,8 @@ FRS-0050 通过
 FRS-0051 通过
 
 ## FRS-0052
+
+[存储与提交安全复验](storage-commit-safety.md) · 拒绝重复占用现有视图目录。
 
 **P1 · 通过**　[第一批验收记录](p1-catalog-acceptance.md#frs-0052)。
 
@@ -631,6 +642,8 @@ FRS-0054 通过
 
 ## FRS-0055
 
+[存储与提交安全复验](storage-commit-safety.md) · 双库 Spark 三格式真实表回归。
+
 **P1 · 通过**　[第三批验收记录](p1-warehouse-acceptance.md#frs-0055)。
 
 [lance · 表声明与客户端建表](../../openspec/specs/lance/spec.md#requirement-表声明与客户端建表) · [原始范围](../../docs/lance-rest-catalog-design.md) · 声明返回合法位置，客户端落盘后详细描述能读到实际元数据。
@@ -647,6 +660,7 @@ FRS-0055 通过
 
 - 实现与配置 · [LanceVersionService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-lance/src/main/java/io/github/melin/lakehouse/rest/lance/service/LanceVersionService.java)
 - 场景验收 FRS-0056 · 列举并定位指定版本或读取不可解析的清单 · 通过 · 可按顺序列举版本，缺失或损坏时明确报错，删除记录保留文件。[LanceVersionApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/lance/LanceVersionApiTests.java) `listsNativeVersionsInBothDirections`、`describesOneVersionAndReportsMissingOnes`、`createVersionRecordsTheManifestAndRefusesDuplicates`、`deletingVersionRecordsLeavesTheFilesAlone` [LanceManifestReaderTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/lance/LanceManifestReaderTests.java) `malformedBytesAreReportedAsUnreadable`
+- 场景验收 FRS-0056 · 清单归属与建版重试 · 通过 · LanceVersionApiTests.createVersionRecordsTheManifestAndRefusesDuplicates。[存储与提交安全](storage-commit-safety.md)
 
 FRS-0056 通过
 
@@ -777,6 +791,9 @@ FRS-0070 通过
 
 - 实现与配置 · [Paths.java](../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/support/Paths.java)
 - 场景验收 FRS-0071 · 为目录选用存储类型并请求与允许位置同名前缀的路径 · 通过 · 校验 FileIO 兼容性，按完整路径段匹配，拒绝相邻同名前缀。[AllowedLocationTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AllowedLocationTests.java) `acceptsThePrefixItselfAndAnythingUnderIt`、`rejectsASiblingThatOnlySharesACharacterPrefix`、`lowercasesSchemeAndAuthorityButNotThePath`、`matchesAnyEntryOfTheList` [StoragePolicyApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StoragePolicyApiTests.java) `storageTypesOutsideFileIoAreRejected`、`fileIoTypeAcceptsItsOwnStorageTypeAndLocal`
+- 场景验收 FRS-0071 · 拒绝重叠目录和越界改址 · 通过 · IcebergRestCatalogApiTests.overlappingAllocationsHaveOnlyOneWinner、viewLifecycle 与 PaimonRestCatalogApiTests.nonPaimonTableHonoursClientPathAsItsLocation。[存储与提交安全](storage-commit-safety.md)
+- 场景验收 FRS-0071 · 校验存储端点 · 通过 · StorageConfigDtosTests.endpointsMustBeOriginsAndMustNotEchoSecrets。[存储与提交安全](storage-commit-safety.md)
+- 场景验收 FRS-0071 · 双库与双 Spark 三格式回归 · 通过 · MySQL 8.0.46 与 PostgreSQL 16.16 上 Spark 3.5.9 和 4.1.2 共 12 组通过。[存储与提交安全](storage-commit-safety.md)
 
 FRS-0071 通过
 
