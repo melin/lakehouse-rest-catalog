@@ -12,9 +12,10 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import java.util.stream.LongStream;
 import org.apache.flink.api.common.eventtime.WatermarkStrategy;
-import org.apache.flink.api.common.functions.RichMapFunction;
+import org.apache.flink.api.common.functions.RichFlatMapFunction;
 import org.apache.flink.api.common.state.CheckpointListener;
 import org.apache.flink.api.common.state.ListState;
 import org.apache.flink.api.common.state.ListStateDescriptor;
@@ -30,6 +31,7 @@ import org.apache.flink.streaming.api.checkpoint.CheckpointedFunction;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 import org.apache.flink.table.api.TableEnvironment;
 import org.apache.flink.table.api.bridge.java.StreamTableEnvironment;
+import org.apache.flink.util.Collector;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
@@ -52,7 +54,7 @@ public class CloudCheckpointTests {
     }
 
     // 文件源自身管理 split。另存下一行 ID，恢复后同时校验算子状态与源的实际重放位置。
-    public static final class Progress extends RichMapFunction<String, Long>
+    public static final class Progress extends RichFlatMapFunction<String, Long>
             implements CheckpointedFunction, CheckpointListener {
         private final String directory;
         private final boolean restart;
@@ -77,16 +79,21 @@ public class CloudCheckpointTests {
         }
 
         @Override
-        public Long map(String line) throws Exception {
-            long id = Long.parseLong(line);
-            assertEquals(next++, id);
-            if (!restart && id == BATCH + 499) {
-                // 在第二批尚未完成 Checkpoint 时停住，等待父进程终止这个本地 MiniCluster。
-                Files.createFile(Path.of(directory, "in-flight"));
-                Thread.sleep(120000);
-                throw new IOException("Expected child process termination");
+        public void flatMap(String batch, Collector<Long> output) throws Exception {
+            // 每批作为一条源记录交给算子，避免慢机器的定时屏障将同一批拆成多个快照。
+            String[] lines = batch.split(",", -1);
+            assertEquals(BATCH, lines.length);
+            for (String line : lines) {
+                long id = Long.parseLong(line);
+                assertEquals(next++, id);
+                if (!restart && id == BATCH + 499) {
+                    // 已发出第二批的部分行，尚未完成 Checkpoint，等待父进程终止 MiniCluster。
+                    Files.createFile(Path.of(directory, "in-flight"));
+                    Thread.sleep(120000);
+                    throw new IOException("Expected child process termination");
+                }
+                output.collect(id);
             }
-            return id;
         }
 
         @Override
@@ -125,7 +132,7 @@ public class CloudCheckpointTests {
                     new org.apache.flink.core.fs.Path(Path.of(directory, "input").toUri()))
                     .monitorContinuously(Duration.ofMillis(200)).build();
             var ids = env.fromSource(source, WatermarkStrategy.noWatermarks(), "files").uid("files")
-                    .map(new Progress(directory, restart)).uid("progress");
+                    .flatMap(new Progress(directory, restart)).uid("progress");
             sql.createTemporaryView("incoming", sql.fromDataStream(ids).as("id"));
             var job = sql.executeSql(CloudProbe.insert(name + ".db.orders", "incoming")).getJobClient().orElseThrow();
             var result = job.getJobExecutionResult();
@@ -153,8 +160,8 @@ public class CloudCheckpointTests {
     }
 
     private static void feed(Path dir, long first) throws IOException {
-        var input = Files.write(dir.resolve("incoming"), LongStream.range(first, first + BATCH)
-                .mapToObj(Long::toString).toList());
+        var input = Files.writeString(dir.resolve("incoming"), LongStream.range(first, first + BATCH)
+                .mapToObj(Long::toString).collect(Collectors.joining(",")));
         Files.move(input, dir.resolve("input/" + first + ".txt"));
     }
 
