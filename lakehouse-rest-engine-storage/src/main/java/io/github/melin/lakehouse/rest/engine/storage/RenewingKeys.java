@@ -26,10 +26,18 @@ final class RenewingKeys {
     private Ticket ticket;
     private long refreshAt;
 
+    static String regionKey(String scheme) {
+        return switch (scheme) {
+            case "obs" -> "fs.obs.endpoint";
+            case "cosn" -> "fs.cosn.bucket.region";
+            default -> throw new IllegalArgumentException("Unsupported storage scheme");
+        };
+    }
+
     private RenewingKeys(String scheme, Configuration conf, long expires, Source source) {
         this.scheme = scheme;
         this.source = source;
-        regionKey = scheme.equals("obs") ? "fs.obs.endpoint" : "fs.cosn.bucket.region";
+        regionKey = regionKey(scheme);
         region = conf.get(regionKey);
         install(conf, expires);
     }

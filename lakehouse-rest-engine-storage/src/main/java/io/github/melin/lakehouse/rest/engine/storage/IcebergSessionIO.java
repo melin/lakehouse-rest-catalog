@@ -27,6 +27,8 @@ public final class IcebergSessionIO implements FileIO, SupportsStorageCredential
     private Map<String, String> properties = Map.of();
     private List<StorageCredential> credentials = List.of();
     private String delegatedPrefix;
+    // 规划器关闭后仍需保留委派区域，任务重新取票时不能只比较表前缀。
+    private String delegatedRegion;
     private long refreshAt;
     private transient CloudSession current;
     private transient boolean closed;
@@ -44,10 +46,21 @@ public final class IcebergSessionIO implements FileIO, SupportsStorageCredential
     @Override
     public synchronized void setCredentials(List<StorageCredential> supplied) {
         if (supplied.size() > 1) throw new IllegalArgumentException("Expected one table prefix");
-        credentials = List.copyOf(supplied);
-        delegatedPrefix = credentials.isEmpty() ? null : credentials.get(0).prefix();
+        var next = List.copyOf(supplied);
+        var entry = next.isEmpty() ? null : next.get(0);
+        String region = null;
+        long deadline = 0;
+        if (entry != null) {
+            var config = new java.util.TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER);
+            config.putAll(entry.config());
+            region = CloudSession.required(config, RenewingKeys.regionKey(URI.create(entry.prefix()).getScheme()));
+            deadline = refreshTime(CloudSession.expiry(config));
+        }
+        credentials = next;
+        delegatedPrefix = entry == null ? null : entry.prefix();
+        delegatedRegion = region;
+        refreshAt = deadline;
         current = null;
-        if (!credentials.isEmpty()) refreshAt = refreshTime(CloudSession.expiry(credentials.get(0).config()));
     }
 
     @Override
@@ -100,6 +113,9 @@ public final class IcebergSessionIO implements FileIO, SupportsStorageCredential
                 entry = credentials.get(0);
             }
             var conf = CloudSession.configuration(uri.getScheme(), entry.config());
+            if (!conf.getRaw(RenewingKeys.regionKey(uri.getScheme())).equals(delegatedRegion)) {
+                throw new IOException("Storage region changed");
+            }
             long expiry = CloudSession.expiry(entry.config());
             CloudSession next = CloudSession.open(uri, conf, expiry, () -> renew(prefix).config());
             // 全部校验成功后才发布新会话。失败时不回退，也不覆盖原刷新时刻。

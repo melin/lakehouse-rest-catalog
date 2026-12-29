@@ -14,8 +14,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.fs.RawLocalFileSystem;
 import org.apache.iceberg.io.StorageCredential;
+import org.apache.iceberg.rest.credentials.ImmutableCredential;
+import org.apache.iceberg.rest.responses.ImmutableLoadCredentialsResponse;
+import org.apache.iceberg.rest.responses.LoadCredentialsResponseParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -27,6 +32,61 @@ class CloudSessionTests {
         return Map.of("fs.obs.access.key", "id", "fs.obs.secret.key", "secret",
                 "fs.obs.session.token", "new-token", "fs.obs.endpoint", endpoint,
                 "lakehouse.session.expires-at-ms", Long.toString(System.currentTimeMillis() + 60_000));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"obs", "cosn"})
+    void refreshedInputCannotMoveToAnotherRegion(String scheme) throws Exception {
+        boolean obs = scheme.equals("obs");
+        String prefix = scheme + "://warehouse/orders";
+        var original = obs ? options(REGION) : Map.of(
+                "fs.cosn.userinfo.secretId", "id", "fs.cosn.userinfo.secretKey", "secret",
+                "fs.cosn.userinfo.sessionToken", "token", "fs.cosn.bucket.region", "ap-guangzhou",
+                "fs.cosn.upload.buffer", "non_direct_memory", "fs.cosn.upload.buffer.size", "33554432",
+                "lakehouse.session.expires-at-ms", Long.toString(System.currentTimeMillis() + 60_000));
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        var requests = new AtomicInteger();
+        String route = "/v1/db/tables/orders/credentials";
+        server.createContext(route, exchange -> {
+            try (exchange) {
+                var config = new java.util.HashMap<>(original);
+                if (requests.incrementAndGet() == 1) {
+                    if (obs) config.put("fs.obs.endpoint", "obs.cn-east-3.myhuaweicloud.com");
+                    else config.put("fs.cosn.bucket.region", "ap-shanghai");
+                }
+                var entry = ImmutableCredential.builder().prefix(prefix).config(config).build();
+                byte[] response = LoadCredentialsResponseParser.toJson(
+                        ImmutableLoadCredentialsResponse.builder().addCredentials(entry).build())
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, response.length);
+                exchange.getResponseBody().write(response);
+            }
+        });
+        server.start();
+        var opens = new AtomicInteger();
+        CloudSession.FACTORY.set((uri, conf) -> {
+            opens.incrementAndGet();
+            throw new IOException("test client");
+        });
+        try (var io = new IcebergSessionIO()) {
+            io.initialize(Map.of("uri", "http://127.0.0.1:" + server.getAddress().getPort(),
+                    "client.refresh-credentials-endpoint", route));
+            var expired = new java.util.HashMap<>(original);
+            expired.put("lakehouse.session.expires-at-ms", "1");
+            io.setCredentials(List.of(StorageCredential.create(prefix, expired)));
+            var file = io.newInputFile(prefix + "/data");
+            var denied = assertThrows(UncheckedIOException.class, file::newStream);
+            assertEquals("Storage region changed", denied.getCause().getMessage());
+            assertEquals(0, opens.get());
+            var retry = assertThrows(UncheckedIOException.class, file::newStream);
+            assertEquals("test client", retry.getCause().getMessage());
+            assertEquals(1, opens.get());
+            assertEquals(2, requests.get());
+        } finally {
+            CloudSession.FACTORY.remove();
+            server.stop(0);
+        }
     }
 
     @Test
