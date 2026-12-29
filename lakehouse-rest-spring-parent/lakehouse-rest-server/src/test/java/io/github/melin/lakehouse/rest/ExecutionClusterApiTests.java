@@ -127,6 +127,28 @@ class ExecutionClusterApiTests {
     @Autowired
     private CredentialCipher cipher;
 
+    @Autowired
+    private io.github.melin.lakehouse.rest.service.exec.ExecutionClusterService clusterService;
+
+    @Test
+    void staleProbeCannotValidateReconfiguredCluster() throws Exception {
+        createCatalog(CATALOG);
+        json(200, "PUT", path(), selfHostedBody("before"));
+        var original = stored();
+        var result = new io.github.melin.lakehouse.rest.dto.ExecutionClusterDtos.ProbeResult(
+                "PASS", null, null, List.of(), 1L, 123L);
+        json(200, "PUT", path(), """
+                {"clusterType":"SELF_HOSTED","entityVersion":%d,"namespace":"after",
+                 "image":"registry.example.com/lakehouse-rest-optimizer:1.0.0",
+                 "callbackBaseUrl":"http://lakehouse-rest-server.lakehouse-rest.svc.cluster.local:8080"}
+                """.formatted(original.getEntityVersion()));
+        clusterService.recordProbe(original, result);
+        assertNull(stored().getProbeConfigHash());
+        var current = stored();
+        clusterService.recordProbe(current, result);
+        assertEquals(current.getConfigHash(), stored().getProbeConfigHash());
+    }
+
     private final JsonMapper mapper = JsonMapper.builder().build();
 
     private final List<String> created = new ArrayList<>();

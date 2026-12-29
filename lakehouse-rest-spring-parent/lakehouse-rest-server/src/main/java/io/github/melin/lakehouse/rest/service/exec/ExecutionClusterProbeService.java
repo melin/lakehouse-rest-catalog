@@ -111,7 +111,7 @@ public class ExecutionClusterProbeService {
                     {"2", "TLS 与身份"}, {"3", "权限"}, {"4", "准入预演"}, {"5", "回调地址"}}) {
                 steps.add(new ProbeStep(step[0], step[1], "SKIP", "凭据不可用，未执行", "先修好第 1 步", null));
             }
-            return finish(catalog.getId(), steps, started);
+            return finish(entity, steps, started);
         }
         steps.add(identityStep(client, cluster));
         steps.add(rbacStep(client, cluster));
@@ -119,7 +119,7 @@ public class ExecutionClusterProbeService {
             steps.add(admissionStep(client, cluster));
             steps.add(callbackStep(cluster));
         }
-        return finish(catalog.getId(), steps, started);
+        return finish(entity, steps, started);
     }
 
     // ------------------------------------------------------------------ 第 1 步：凭据
@@ -358,7 +358,8 @@ public class ExecutionClusterProbeService {
     // ------------------------------------------------------------------ 汇总与回写
 
     /** 汇总五步：有 FAIL 即 FAIL（原因取第一个 FAIL），有 WARN 即 WARN，否则 PASS。 */
-    private ProbeResult finish(String catalogId, List<ProbeStep> steps, long startedNanos) {
+    private ProbeResult finish(CatalogExecutionClusterEntity entity, List<ProbeStep> steps, long startedNanos) {
+        String catalogId = entity.getCatalogId();
         String status = "PASS";
         ProbeStep firstFailure = null;
         for (ProbeStep step : steps) {
@@ -379,7 +380,7 @@ public class ExecutionClusterProbeService {
         // 它不该阻止调度，因此记 PASS，而把隐患留在 message 里
         ProbeResult result = new ProbeResult("FAIL".equals(status) ? "FAIL" : "PASS",
                 "FAIL".equals(status) ? reason : null, message, steps, elapsedMillis, probedAt);
-        clusterService.recordProbe(catalogId, result);
+        clusterService.recordProbe(entity, result);
         log.info("execution cluster probe of catalog {}: {}（{} ms）", catalogId, status, elapsedMillis);
         // 返回值里的 status 是**这一屏的结论**（含 WARN），落库的是可调度判据
         return new ProbeResult(status, result.reason(), message, steps, elapsedMillis, probedAt);

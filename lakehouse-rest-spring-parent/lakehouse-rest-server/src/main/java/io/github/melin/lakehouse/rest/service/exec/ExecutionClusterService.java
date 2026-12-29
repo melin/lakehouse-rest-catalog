@@ -397,17 +397,9 @@ public class ExecutionClusterService {
 
     /** 探活结果回写（只记结论与原因码，不记原始响应体）。 */
     @Transactional
-    public void recordProbe(String catalogId, ProbeResult result) {
-        CatalogExecutionClusterEntity entity = repository.findByCatalogId(catalogId).orElse(null);
-        if (entity == null) {
-            return;
-        }
-        entity.setProbeStatus(result.status());
-        entity.setProbeReason(result.reason());
-        entity.setProbeMessage(truncate(result.message(), 500));
-        entity.setProbeConfigHash(entity.getConfigHash());
-        entity.setProbedAt(result.probedAt());
-        repository.save(entity);
+    public void recordProbe(CatalogExecutionClusterEntity snapshot, ProbeResult result) {
+        repository.recordProbe(snapshot.getId(), snapshot.getEntityVersion(), snapshot.getConfigHash(),
+                result.status(), result.reason(), truncate(result.message(), 500), result.probedAt());
     }
 
     // ------------------------------------------------------------------ 校验与落值
