@@ -76,6 +76,12 @@ public class AuthorizationInterceptor implements HandlerInterceptor {
             // 由控制器拿着解析后的 PermissionResource 调 requireGrantOn 判定
             return true;
         }
+        // 先确认端点有规则。已认证的非受限管理员取票时，复用 allows 的管理员判定，
+        // 避免为一个完全不访问数据库的判断开启读事务。受限令牌仍须逐项判权。
+        if (requirement.access() == io.github.melin.lakehouse.rest.dto.PermissionDtos.Access.USE_CREDENTIAL
+                && RequestContext.authenticated() && authorizationService.isServiceAdmin(RequestContext.principal())) {
+            return true;
+        }
         authorizationService.require(requirement.catalog(), requirement.resourceType(),
                 requirement.namespace(), requirement.objectName(), requirement.access(), action);
         return true;

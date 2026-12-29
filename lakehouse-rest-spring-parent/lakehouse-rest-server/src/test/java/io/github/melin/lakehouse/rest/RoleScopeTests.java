@@ -287,6 +287,20 @@ class RoleScopeTests {
     }
 
     @Test
+    void scopedAdminStillNeedsCredentialPermission(
+            @Autowired io.github.melin.lakehouse.rest.config.RestServerProperties settings) throws Exception {
+        String token = expect(login(read), 200).get("access_token").asString();
+        var authorization = settings.getAuthorization();
+        var original = authorization.getServiceAdmins();
+        try {
+            authorization.setServiceAdmins(List.of("root", "user-" + id));
+            expect(bearer(get(DATA + "/sales/tables/orders/token"), token), 403);
+        } finally {
+            authorization.setServiceAdmins(original);
+        }
+    }
+
+    @Test
     void scopedTokenCannotRotateOrResetEvenWhenAdminCheckIsDisabled(
             @Autowired io.github.melin.lakehouse.rest.config.RestServerProperties settings) throws Exception {
         String token = expect(login(read), 200).get("access_token").asString();
