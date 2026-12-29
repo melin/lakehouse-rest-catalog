@@ -79,7 +79,7 @@ public class CredentialService {
                 });
         dataPolicyService.requireRawCredentialsAllowed(prefix, database, table);
         CatalogEntity catalog = target.catalog();
-        storagePolicy.requireCurrent(catalog);
+        storagePolicy.requireCacheAccess(catalog);
         StorageConfigInfo storage = StorageConfigs.of(catalog);
         String issue = StorageConfigs.tableCredentialIssue(storage, target.path(), CatalogFormat.PAIMON);
         if (issue != null) {
@@ -95,9 +95,12 @@ public class CredentialService {
         String key = StorageCredentialCache.key(StorageCredentialCache.scope(catalog), storage,
                 target.path(), allowWrite);
         // singleflight：一批引擎同时启动时，同一张表只会打一次 AssumeRole
-        StorageCredentialCache.Cached cached = cache.resolve(key,
-                () -> storagePolicy.credentialManager()
-                        .vend(storage, target.tableId(), target.path(), allowWrite));
+        StorageCredentialCache.Cached cached = cache.resolve(key, () -> {
+            // 只有实际签发者会把配置用于外部调用，必须在调用前确认版本仍有效。
+            storagePolicy.requireCurrent(catalog);
+            return storagePolicy.credentialManager().vend(storage, target.tableId(), target.path(), allowWrite);
+        });
+        // 命中缓存和等待其他线程签发的请求也必须独立复查，拒绝跨实例作废前的票。
         storagePolicy.requireCurrent(catalog);
 
         // 端点本身要求 USE_CREDENTIAL（能取票）；票里若有**没有时限的那对长期密钥**，

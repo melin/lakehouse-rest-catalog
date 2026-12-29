@@ -64,20 +64,30 @@ public class StorageRuntimePolicy {
         logEffective(properties);
     }
 
-    /** 查缓存前和签发后均校验，防止其他实例复用旧配置或返回跨越停用窗口的票。 */
+    /** 仅供先读取进程内缓存的路径使用。签发前及返回前仍须调用 requireCurrent。 */
+    public void requireCacheAccess(CatalogEntity catalog) {
+        checkAccess(catalog);
+    }
+
     public void requireCurrent(CatalogEntity catalog) {
+        if (checkAccess(catalog) && !catalogs.activeCredentialVersion(catalog.getId(),
+                catalog.getEntityVersion(), catalog.getCredentialEpoch())) {
+            throw ApiException.forbidden("Static credentials are disabled or catalog configuration has changed");
+        }
+    }
+
+    // 返回是否还需从业务库校验目录版本和作废代数。
+    private boolean checkAccess(CatalogEntity catalog) {
         realmGuard.requireActiveRealm();
         var config = StorageConfigs.of(catalog);
         StorageAuthentication.checkEndpoints(config, properties);
         boolean platform = config != null && StorageAuthentication.workload(config);
         // 仅检查签发器会漏掉命中缓存的请求。平台角色撤权和目录版本变化也要即时生效。
         if (platform) StorageAuthentication.check(config, properties);
-        if (catalog.isStaticCredentialsDisabled()
-                || ((platform || StorageConfigs.hasCredentials(config))
-                && !catalogs.activeCredentialVersion(catalog.getId(), catalog.getEntityVersion(),
-                        catalog.getCredentialEpoch()))) {
+        if (catalog.isStaticCredentialsDisabled()) {
             throw ApiException.forbidden("Static credentials are disabled or catalog configuration has changed");
         }
+        return platform || StorageConfigs.hasCredentials(config);
     }
 
     /** 本部署接入的存储实现。 */

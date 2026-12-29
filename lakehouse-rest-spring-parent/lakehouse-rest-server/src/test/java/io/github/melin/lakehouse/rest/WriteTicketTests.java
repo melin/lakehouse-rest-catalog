@@ -1,13 +1,17 @@
 package io.github.melin.lakehouse.rest;
 
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -33,6 +37,7 @@ import io.github.melin.lakehouse.rest.service.StorageCredentialManager;
 import io.github.melin.lakehouse.rest.service.StorageFileAccess;
 import io.github.melin.lakehouse.rest.service.StorageRuntimePolicy;
 import io.github.melin.lakehouse.rest.support.VendedStorageCredential;
+import io.github.melin.lakehouse.rest.support.ApiException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -198,6 +203,42 @@ class WriteTicketTests {
         StorageRuntimePolicy policy = mock(StorageRuntimePolicy.class);
         when(policy.credentialManager()).thenReturn(manager);
         return policy;
+    }
+
+    @Test
+    void paimonCacheHitRechecksRevocationAndPermissionsWithoutDuplicateVersionRead() {
+        givenCallerMayWrite(false);
+        var policy = storagePolicy();
+        var owner = catalog();
+        var catalogs = mock(CatalogRepository.class);
+        var data = mock(DataPolicyService.class);
+        when(catalogs.findPaimonCredentialTarget(CATALOG, DATABASE, TABLE))
+                .thenReturn(Optional.of(new CatalogRepository.CredentialTarget(owner, TABLE_ID, PATH)));
+        var service = new CredentialService(mock(TableLookup.class), catalogs, policy,
+                new StorageCredentialCache(new RestServerProperties()), authorization, data);
+        service.token(CATALOG, DATABASE, TABLE);
+        var order = inOrder(policy, manager);
+        order.verify(policy).requireCurrent(owner);
+        order.verify(manager).vend(any(), eq(TABLE_ID), eq(PATH), eq(false));
+        order.verify(policy).requireCurrent(owner);
+
+        service.token(CATALOG, DATABASE, TABLE);
+        verify(policy, times(3)).requireCurrent(owner);
+        doThrow(ApiException.forbidden("revoked"))
+                .when(policy).requireCurrent(owner);
+        assertThrows(ApiException.class,
+                () -> service.token(CATALOG, DATABASE, TABLE));
+        verify(policy, times(3)).requireCacheAccess(owner);
+        verify(data, times(3)).requireRawCredentialsAllowed(CATALOG, DATABASE, TABLE);
+        verify(authorization, times(3)).allows(CATALOG, ResourceType.TABLE,
+                List.of(DATABASE), TABLE, Access.UPDATE);
+        verify(manager).vend(any(), eq(TABLE_ID), eq(PATH), eq(false));
+
+        // 即使缓存已空，失效配置也不能触发新的外部签发。
+        var cold = new CredentialService(mock(TableLookup.class), catalogs, policy,
+                new StorageCredentialCache(new RestServerProperties()), authorization, data);
+        assertThrows(ApiException.class, () -> cold.token(CATALOG, DATABASE, TABLE));
+        verify(manager).vend(any(), eq(TABLE_ID), eq(PATH), eq(false));
     }
 
     @Test
