@@ -13,7 +13,7 @@
 | ID | 能力 | 需求与验收场景 | 状态 | 任务数 | 验收证据 |
 | --- | --- | --- | --- | ---: | --- |
 | FRS-0001 | authorization | [令牌验证](openspec/specs/authorization/spec.md#requirement-令牌验证) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0001) |
-| FRS-0002 | authorization | [授权范围](openspec/specs/authorization/spec.md#requirement-授权范围) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0002) |
+| FRS-0002 | authorization | [授权范围](openspec/specs/authorization/spec.md#requirement-授权范围) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0002) |
 | FRS-0003 | authorization | [目录接口授权](openspec/specs/authorization/spec.md#requirement-目录接口授权) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0003) |
 | FRS-0004 | catalog | [协议与目录匹配](openspec/specs/catalog/spec.md#requirement-协议与目录匹配) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0004) |
 | FRS-0005 | catalog | [重命名保留位置](openspec/specs/catalog/spec.md#requirement-重命名保留位置) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0005) |

@@ -98,6 +98,7 @@ FRS-0001 通过
 
 - 场景验收 FRS-0002 · 主体只有某列的访问授权 · 通过 · 整表访问被拒绝。 [AuthorizationTests.columnGrantDoesNotAuthorizeTheWholeTable](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/AuthorizationTests.java)
 - 场景验收 FRS-0002 · 主体通过角色获得某表权限，随后该授权被撤销且无其他授权 · 通过 · 后续判权拒绝该操作。
+- 场景验收 FRS-0002 · 按数据库范围授予和撤销对象元数据权限 · 通过 · AuthorizationTests.databaseAllDescribeCoversExistingAndFutureTablesUntilRevoked 验证直接授权、已有和新表、下级命名空间、视图与函数判权、404、撤销及取票等越权拒绝。角色传递与过期过滤分别由 principalRoleForwardsItsGrantsToMembers、expiredAssignmentIsIgnored 验证，未组合为同一端到端用例。
 
 FRS-0002 通过
 
