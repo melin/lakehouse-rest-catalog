@@ -48,6 +48,7 @@ class RoleScopeTests {
     @Autowired DatabaseService databaseService;
     @Autowired TableService tableService;
     @Autowired PrincipalRepository principals;
+    @Autowired OAuthBindingRepository bindings;
     @Autowired PrincipalRoleRepository roles;
     @Autowired PrincipalRoleAssignmentRepository assignments;
     @Autowired PermissionAssignmentRepository permissions;
@@ -221,6 +222,26 @@ class RoleScopeTests {
         expect(bearer(policy(0, true), ADMIN), 200);
         expect(bearer(get(DATA), plain), 401);
         expect(exchange(plain), 400);
+    }
+
+    @Test
+    void unrelatedBindingDoesNotAuthorizeAStalePrincipalOrBlockTheCurrentOne() throws Exception {
+        String plain = expect(login(null), 200).get("access_token").asString();
+        String name = "user-" + id;
+        var other = new OAuthBindingEntity();
+        other.setKey(Paging.newId());
+        other.setPayload("{}");
+        bindings.saveAndFlush(other);
+        assertTrue(principals.findTokenStateByName(name).orElseThrow().hasBindings());
+        expect(bearer(get(DATA), plain), 200);
+        assertFalse(principals.activeWithoutPolicy(name, Paging.newId(), "missing"));
+        assertFalse(principals.activeWithoutPolicy(name, id, other.getKey()));
+        assertFalse(principals.activeWithoutPolicy("other-" + id, id, "missing"));
+        var principal = principals.findById(id).orElseThrow();
+        principal.setDisabled(true);
+        principals.saveAndFlush(principal);
+        assertFalse(principals.activeWithoutPolicy(name, id, "missing"));
+        expect(bearer(get(DATA), plain), 401);
     }
 
     @Test

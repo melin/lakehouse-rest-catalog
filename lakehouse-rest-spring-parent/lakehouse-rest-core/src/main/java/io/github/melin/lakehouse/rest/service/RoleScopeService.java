@@ -137,11 +137,11 @@ public class RoleScopeService {
                 old.policyRevision(), old.delegationId(), old.deadline(), old.instanceId(), old.realmId(), old.realmRevision());
     }
 
-    // 主体状态与按主体 ID 查询的授权上限必须来自同一快照，避免拼接停用前与策略变化后的状态。
-    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    // 每条放行路径都在单条语句内检查主体和策略，不必为每次认证切换连接隔离级别。
     public boolean validUnscoped(String principal) {
         return principals.findTokenStateByName(principal)
-                .map(state -> !state.disabled() && policies.policyFor(state.id()) == null)
+                .map(state -> !state.disabled() && (!state.hasBindings()
+                        || principals.activeWithoutPolicy(principal, state.id(), policies.policyKey(state.id()))))
                 .orElse(true);
     }
 

@@ -82,8 +82,12 @@ public class OAuthPolicyService {
         bindings.save(entity);
     }
 
+    String policyKey(String principalId) {
+        return key("policy", principalId);
+    }
+
     Policy policyFor(String principalId) {
-        return read(key("policy", principalId), Policy.class);
+        return read(policyKey(principalId), Policy.class);
     }
 
     public Policy getPolicy(String clientId) {
@@ -129,7 +133,7 @@ public class OAuthPolicyService {
             checkRevision(input.expectedRevision(), revision);
             String digest = input.enabled() ? snapshots.approve(owner.getId(), input.roleIds()) : "";
             var policy = new Policy(clientId, input, revision + 1, digest);
-            write(key("policy", owner.getId()), policy);
+            write(policyKey(owner.getId()), policy);
             return policy;
         });
     }

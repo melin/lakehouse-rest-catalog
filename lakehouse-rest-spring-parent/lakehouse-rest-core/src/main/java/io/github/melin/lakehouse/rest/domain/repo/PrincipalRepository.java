@@ -5,6 +5,8 @@ import io.github.melin.lakehouse.rest.domain.entity.PrincipalSource;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 /** 管理主体仓储。 */
 public interface PrincipalRepository extends JpaRepository<PrincipalEntity, String> {
@@ -12,9 +14,18 @@ public interface PrincipalRepository extends JpaRepository<PrincipalEntity, Stri
     Optional<PrincipalEntity> findByName(String name);
 
     // 认证只需要当前状态，不把密钥、属性或持久化上下文中的旧实体带入判定。
-    record TokenState(String id, boolean disabled) {}
+    record TokenState(String id, boolean disabled, boolean hasBindings) {}
 
-    Optional<TokenState> findTokenStateByName(String name);
+    // 未设置过任何授权绑定时，主体状态和绑定表为空在同一条语句中确认。
+    @Query("select new io.github.melin.lakehouse.rest.domain.repo.PrincipalRepository$TokenState("
+            + "p.id, p.disabled, case when exists (select b.key from OAuthBindingEntity b) then true else false end) "
+            + "from PrincipalEntity p where p.name = :name")
+    Optional<TokenState> findTokenStateByName(@Param("name") String name);
+
+    // 绑定键按主体 ID 计算。第二次查询必须同时确认身份及停用状态，禁止用旧 ID 放行同名重建的主体。
+    @Query("select count(p) > 0 from PrincipalEntity p where p.id = :id and p.name = :name "
+            + "and p.disabled = false and not exists (select b.key from OAuthBindingEntity b where b.key = :key)")
+    boolean activeWithoutPolicy(@Param("name") String name, @Param("id") String id, @Param("key") String key);
 
     boolean existsByNameAndDisabledTrue(String name);
 
