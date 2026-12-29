@@ -74,3 +74,31 @@ LC_K8S_CLIENT_SOAK=true LC_K8S_SOAK_SECONDS=1800 LC_K8S_TEST_KEY="$(openssl rand
   bash scripts/test-server.sh -Dsurefire.failIfNoSpecifiedTests=false \
   -Dtest=ExecutionClientSoakLiveTests
 ```
+
+## 容量与空闲回收
+
+FRS-0025、FRS-0142。本轮沿用上文 ExecutionClientKubernetesLiveTests 的环境变量和隔离方式。
+JDK 17 本地 Spring Boot 测试上下文使用 H2，Fabric8 直连 172.88.0.153:6443（Kubernetes v1.33.4）。
+独立命名空间 `lc-client-e2e-s6nnes` 的两个短期身份分别只能操作各自的标记 ConfigMap。
+测试覆盖自建集群，未在集群部署 Catalog 服务，未复验 EKS、AKS 或重复上轮 30 分钟压测。
+
+测试覆盖 12 路并发复用、切换身份时原 Watch 收到更新、删除配置后拒绝借用。
+随后用同一份解析结果和三个独立缓存键，验证启动参数 `max-entries=2`、`idle-timeout=3s`。
+
+| 检查点 | 断言 |
+| --- | --- |
+| 第三个键借出 | capacity=2，cached=2，open=3，leases=2，容量淘汰一次 |
+| 后台扫描 | 无借用的客户端 HTTP 已关闭，保留的客户端和被淘汰但尚未归还的客户端仍能读取 marker-b |
+| 归还并停载 | 旧客户端关闭，其余条目自动过期。空闲淘汰两次，cached、leases、open 均为零 |
+
+通过带独立令牌的 MockMvc 请求抓取 Prometheus 文本，核对上述计数、进程资源指标和标签边界。
+ExecutionClientFactoryTests 用手动时钟验证最后一次归还、超时边界和再次借用，模拟构建与关闭失败。
+
+最终结果为远端集群实测 1 项通过，执行集群、指标和架构定向回归 40 项通过，均无跳过。
+已核对命名空间 UID，删除后再次查询确认为空。这里的归零仅指客户端和借用计数，
+进程线程数和文件描述符检查覆盖指标可见性。
+
+```bash
+bash scripts/test-server.sh -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dtest=QualityAlertMetricsTests,LayerArchitectureTests,GovernanceArchitectureTests,CatalogMetricsTests,ExecutionClientFactoryTests,ExecutionClusterApiTests,ExecutionClientRotationTests,ExecutionCatalogAuthTests,ExecutionClusterProbeServiceTests
+```

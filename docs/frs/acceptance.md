@@ -323,6 +323,7 @@ FRS-0024 通过
 - 场景验收 FRS-0025 · 只请求解析多上下文配置 · 通过 · 返回各上下文解析结果且不保存集群配置。 [ExecutionClusterApiTests.parsesKubeconfigForEveryContextWithoutPersistingIt](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ExecutionClusterApiTests.java)
 - 场景验收 FRS-0025 · 并发借用与作业参数变更 · 通过 · 同目录并发构建合并，其他目录可独立构建。仅改变作业设置复用客户端，读取新镜像及扫描参数。连接凭据仅在构建时解密。[ExecutionClientFactoryTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/service/exec/ExecutionClientFactoryTests.java)
 - 场景验收 FRS-0025 · 连接轮换及在途请求保护 · 通过 · 真实 Fabric8 客户端在两个回环 HTTP 端点间切换，新请求先收到新端点响应，旧请求随后成功返回。另覆盖失败不回退、提交与回滚、LRU 淘汰、关闭及过期探活回写。[ExecutionClientRotationTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/service/exec/ExecutionClientRotationTests.java)、[ExecutionClientFactoryTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/service/exec/ExecutionClientFactoryTests.java)、[ExecutionClusterApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ExecutionClusterApiTests.java)
+- 场景验收 FRS-0025 · 客户端容量与空闲回收 · 通过 · 手动时钟覆盖到期边界，远端实测容量淘汰、在途读取和无流量自动关闭。 [客户端回收验收](kubernetes-client-cache.md#容量与空闲回收)
 
 JDK 17 定向回归共 66 项通过，覆盖执行集群、任务优化、敏感扫描与架构约束。回环测试不涉及真实云集群，FRS-0130 的 EKS、AKS 仍待验收。
 
@@ -1662,6 +1663,7 @@ FRS-0141 通过
 - 场景验收 FRS-0142 · 关闭指标与拒绝匿名抓取 · 通过 · 默认上下文无指标组件。授权与拒绝见同批 QualityAlertMetricsTests，重复回写不增加计数。 [QualityScheduleTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/web/QualityScheduleTests.java) `metricsAreDisabledByDefault`
 - 场景验收 FRS-0142 · 采集业务和基础指标 · 通过 · 核对导出名称、分桶及未命中增量，StorageCredentialCacheTests 另核对一次命中和一次未命中。 [CatalogMetricsTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/CatalogMetricsTests.java) `fixedLabelSetAndBuckets`
 - 场景验收 FRS-0142 · 租约失效诊断 · 通过 · 验证租约失效计数器，非登记通道名没有进入导出文本。 [可靠性复验](reliability-checks.md)
+- 场景验收 FRS-0142 · 执行客户端资源监控 · 通过 · 核对授权抓取的缓存、借用、未关闭数量与淘汰原因，单测另覆盖构建和关闭异常。 [客户端回收验收](kubernetes-client-cache.md#容量与空闲回收)
 
 FRS-0142 通过
 

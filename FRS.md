@@ -36,7 +36,7 @@
 | FRS-0022 | data-quality | [三格式表级巡检计划](openspec/specs/data-quality/spec.md#requirement-三格式表级巡检计划) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0022) |
 | FRS-0023 | data-quality | [定时巡检](openspec/specs/data-quality/spec.md#requirement-定时巡检) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0023) |
 | FRS-0024 | execution-cluster | [配置读写](openspec/specs/execution-cluster/spec.md#requirement-配置读写) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0024) |
-| FRS-0025 | execution-cluster | [并发与解析](openspec/specs/execution-cluster/spec.md#requirement-并发与解析) | 已完成 | 4/4 | [核对](docs/frs/acceptance.md#frs-0025) |
+| FRS-0025 | execution-cluster | [并发与解析](openspec/specs/execution-cluster/spec.md#requirement-并发与解析) | 已完成 | 5/5 | [核对](docs/frs/acceptance.md#frs-0025) |
 | FRS-0026 | lineage | [上报幂等](openspec/specs/lineage/spec.md#requirement-上报幂等) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0026) |
 | FRS-0027 | lineage | [运行快照](openspec/specs/lineage/spec.md#requirement-运行快照) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0027) |
 | FRS-0028 | lineage | [来源授权](openspec/specs/lineage/spec.md#requirement-来源授权) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0028) |
@@ -150,7 +150,7 @@
 | FRS-0139 | audit | [领域事件与监听](openspec/specs/audit/spec.md#requirement-领域事件与监听) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0139) |
 | FRS-0140 | audit | [审计字段及敏感信息](openspec/specs/audit/spec.md#requirement-审计字段及敏感信息) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0140) |
 | FRS-0141 | audit | [增量读取和分页](openspec/specs/audit/spec.md#requirement-增量读取和分页) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0141) |
-| FRS-0142 | metrics | [指标采集与暴露](openspec/specs/metrics/spec.md#requirement-指标采集与暴露) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0142) |
+| FRS-0142 | metrics | [指标采集与暴露](openspec/specs/metrics/spec.md#requirement-指标采集与暴露) | 已完成 | 4/4 | [核对](docs/frs/acceptance.md#frs-0142) |
 | FRS-0143 | metrics | [标签基数与运维告警](openspec/specs/metrics/spec.md#requirement-标签基数与运维告警) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0143) |
 | FRS-0160 | persistence | [实体映射与唯一性](openspec/specs/persistence/spec.md#requirement-实体映射与唯一性) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0160) |
 | FRS-0161 | engineering | [模块与架构约束](openspec/specs/engineering/spec.md#requirement-模块与架构约束) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0161) |

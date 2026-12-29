@@ -670,8 +670,28 @@ vert.x 5，7.x 是 OkHttp）、Watch 的线程池。每次提交新建
 缓存 key   = catalogId
 连接指纹   = 配置行 ID、集群类型、context、API Server、CA、连接密文、namespace、启用状态的摘要
 缓存 value = 同一代的构建结果、连接指纹、在途计数、淘汰标记
-上限       = 每实例 32 个可借用条目，按 LRU 淘汰
+上限       = 每实例默认 32 个可借用条目，按 LRU 淘汰
 ```
+
+启动时读取 `lakehouse.rest.execution-client-cache` 下的 `max-entries`（正整数）和
+`idle-timeout`（默认 10m，最小 1ms）。调整后重启实例。最后一个借用者归还后开始计时。
+借用时检查过期，首次借用后启动单个后台线程，按空闲超时和 1 分钟中的较短间隔扫描，关闭耗时另计。
+
+启用现有指标后，通过受令牌保护的 `/actuator/prometheus` 查看 `lakehouse_execution_client_` 指标。
+
+| 后缀 | 含义 |
+| --- | --- |
+| `capacity`、`cached` | 配置上限和当前条目数，包含构建中的条目 |
+| `leases`、`open` | 在途借用数（含等待者）和已构建但尚未成功关闭的客户端数 |
+| `lookups_total` | 按 result 区分 hit 和 miss，同代等待算命中 |
+| `evictions_total` | 按 reason 区分 capacity、idle、config，不含服务停机 |
+| `errors_total` | 按 phase 区分 build 和 close，构建包含配置解析 |
+
+旧代仍有借用时，open 可短时超过 capacity。若 leases 归零且超过一次完整空闲回收周期后
+open 仍高，先检查 close 错误和关闭阻塞。关闭异常会保留未确认释放的计数。
+
+指标开启时还可对照 `jvm_threads_live`，支持 Unix MXBean 的系统另有
+`process_files_open`、`process_files_max`。这些数值覆盖整个进程，需结合客户端计数判断变化来源。
 
 每次操作从数据库读取一次执行集群配置。提交从同一行获取客户端和作业参数，只在构造客户端时解密连接凭据。查询和取消无需解析作业令牌。主动探活仍重新验证凭据。工厂不缓存解密后的 ResolvedCluster。镜像、回调地址、执行器 Catalog 令牌以及 Spark 和批次设置不参与连接指纹，探活仍使用原有 configHash。
 
