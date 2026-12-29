@@ -27,6 +27,7 @@ public class RealmTasks implements io.github.melin.lakehouse.rest.service.Storag
     private final RealmContext local;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
+    private final RealmTraceWriter traces;
     private final ObjectProvider<CatalogMetrics> metrics;
     private final RestServerProperties properties;
 
@@ -37,6 +38,7 @@ public class RealmTasks implements io.github.melin.lakehouse.rest.service.Storag
         this.directory = directory;
         this.local = local;
         this.jdbc = jdbc;
+        this.traces = new RealmTraceWriter(jdbc);
         this.tx = new TransactionTemplate(transactions);
         this.metrics = metrics;
         this.properties = properties;
@@ -189,9 +191,14 @@ public class RealmTasks implements io.github.melin.lakehouse.rest.service.Storag
 
     void record(RealmContext realm, String trace, String actor, String operation, int status) {
         metric(status < 400 ? "success" : "rejected", operation);
-        jdbc.update("insert into lakehouse_realm_trace(trace_id,instance_id,realm_id,revision,occurred_at,actor,"
-                + "operation_name,http_status) values(?,?,?,?,?,?,?,?)", trace, realm.instanceId().toString(),
-                realm.realmId(), realm.realmRevision(), System.currentTimeMillis(), actor, operation, status);
+        if (!settings.isBatchAudit()) {
+            jdbc.update("insert into lakehouse_realm_trace(trace_id,instance_id,realm_id,revision,occurred_at,actor,"
+                    + "operation_name,http_status) values(?,?,?,?,?,?,?,?)", trace, realm.instanceId().toString(),
+                    realm.realmId(), realm.realmRevision(), System.currentTimeMillis(), actor, operation, status);
+            return;
+        }
+        traces.write(realm, new Trace(trace, realm.realmId(), realm.realmRevision(), System.currentTimeMillis(),
+                actor, operation, status));
     }
 
     public List<Trace> timeline(UUID trace) {

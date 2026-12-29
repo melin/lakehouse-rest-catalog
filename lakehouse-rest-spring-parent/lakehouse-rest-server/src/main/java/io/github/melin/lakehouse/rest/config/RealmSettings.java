@@ -10,6 +10,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class RealmSettings {
     public enum Mode { SINGLE, CONTROL, MEMBER }
 
+    /** 仅对 MEMBER 请求审计启用同步合并，默认保留逐行写入。 */
+    private boolean batchAudit;
     private Mode mode = Mode.SINGLE;
     private java.util.Set<String> memberTargets = java.util.Set.of();
     private String key;
