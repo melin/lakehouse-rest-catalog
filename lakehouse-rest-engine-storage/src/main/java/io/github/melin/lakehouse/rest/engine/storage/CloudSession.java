@@ -182,6 +182,12 @@ final class CloudSession implements AutoCloseable {
         return conf;
     }
 
+    static final class ExpiredDuringOpen extends IOException {
+        ExpiredDuringOpen() {
+            super("Storage session expired during initialization");
+        }
+    }
+
     static CloudSession open(URI path, Configuration conf, long expires, RenewingKeys.Source source) throws IOException {
         if (expires <= System.currentTimeMillis()) throw new IOException("Expired storage session");
         Factory factory = FACTORY.get();
@@ -191,7 +197,7 @@ final class CloudSession implements AutoCloseable {
         long remaining = expires - System.currentTimeMillis();
         if (remaining <= 0) {
             fs.close();
-            throw new IOException("Storage session expired during initialization");
+            throw new ExpiredDuringOpen();
         }
         CloudSession session = new CloudSession(fs);
         CompletableFuture.delayedExecutor(remaining, TimeUnit.MILLISECONDS).execute(() -> {

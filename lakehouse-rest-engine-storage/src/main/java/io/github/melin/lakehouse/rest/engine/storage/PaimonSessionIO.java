@@ -1,7 +1,9 @@
 package io.github.melin.lakehouse.rest.engine.storage;
 
 import java.io.IOException;
+import java.net.URI;
 import java.util.Map;
+import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.paimon.catalog.CatalogContext;
 import org.apache.paimon.catalog.Identifier;
@@ -61,7 +63,7 @@ public final class PaimonSessionIO extends HadoopFileIO {
         if (session == null) {
             var id = Identifier.create(binding.get("lakehouse.session.database"), binding.get("lakehouse.session.table"));
             var api = new RESTApi(catalog, false);
-            session = CloudSession.open(path.toUri(), hadoopConf(), expires, () -> {
+            session = openSession(path.toUri(), hadoopConf(), expires, () -> {
                 var fresh = api.loadTableToken(id).getToken();
                 if (!fresh.entrySet().containsAll(binding.entrySet())) {
                     throw new IOException("Storage session identity or table changed");
@@ -70,6 +72,21 @@ public final class PaimonSessionIO extends HadoopFileIO {
             });
         }
         return session.client();
+    }
+
+    static CloudSession openSession(URI path, Configuration conf, long expires, RenewingKeys.Source source)
+            throws IOException {
+        try {
+            return CloudSession.open(path, conf, expires, source);
+        } catch (CloudSession.ExpiredDuringOpen expired) {
+            // 冷启动可能耗尽短票剩余寿命。原客户端已经关闭，仅按原表绑定重取一次。
+            var fresh = source.renew();
+            String scheme = path.getScheme();
+            var replacement = CloudSession.configuration(scheme, fresh);
+            String key = RenewingKeys.regionKey(scheme);
+            if (!conf.getRaw(key).equals(replacement.getRaw(key))) throw new IOException("Storage region changed");
+            return CloudSession.open(path, replacement, CloudSession.expiry(fresh), source);
+        }
     }
 
     @Override

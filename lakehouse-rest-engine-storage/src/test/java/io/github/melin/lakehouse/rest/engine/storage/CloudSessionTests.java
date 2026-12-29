@@ -89,6 +89,47 @@ class CloudSessionTests {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"success", "denied", "moved", "expired"})
+    void paimonColdStartRenewsOnlyOnce(String result) throws Exception {
+        var opens = new AtomicInteger();
+        var closes = new AtomicInteger();
+        var renewals = new AtomicInteger();
+        var initial = CloudSession.configuration("obs", options(REGION));
+        long deadline = System.currentTimeMillis() + 500;
+        CloudSession.FACTORY.set((uri, conf) -> {
+            int attempt = opens.incrementAndGet();
+            if (attempt == 1) {
+                while (System.currentTimeMillis() <= deadline) java.util.concurrent.locks.LockSupport.parkNanos(1_000_000);
+            }
+            return new RawLocalFileSystem() {
+                @Override public void close() { closes.incrementAndGet(); }
+            };
+        });
+        try {
+            RenewingKeys.Source source = () -> {
+                assertEquals(1, renewals.incrementAndGet());
+                assertEquals(1, closes.get());
+                if (result.equals("denied")) throw new IOException("Denied");
+                if (result.equals("expired")) return Map.of("lakehouse.session.expires-at-ms", "1");
+                return options(result.equals("moved") ? "obs.cn-east-3.myhuaweicloud.com" : REGION);
+            };
+            if (result.equals("success")) {
+                try (var session = PaimonSessionIO.openSession(BUCKET, initial, deadline, source)) {
+                    assertNotNull(session.client());
+                }
+            } else {
+                Class<? extends Exception> expected = result.equals("expired") ? IllegalStateException.class : IOException.class;
+                assertThrows(expected, () -> PaimonSessionIO.openSession(BUCKET, initial, deadline, source));
+            }
+            assertEquals(1, renewals.get());
+            assertEquals(result.equals("success") ? 2 : 1, opens.get());
+            assertEquals(opens.get(), closes.get());
+        } finally {
+            CloudSession.FACTORY.remove();
+        }
+    }
+
     @Test
     void retireAfterLastStream(@TempDir java.nio.file.Path dir) throws Exception {
         var closes = new AtomicInteger();
