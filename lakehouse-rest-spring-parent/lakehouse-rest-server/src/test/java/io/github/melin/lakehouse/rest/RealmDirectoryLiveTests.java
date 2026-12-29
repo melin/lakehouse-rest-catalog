@@ -721,6 +721,34 @@ class RealmDirectoryLiveTests {
         }
     }
 
+    // 在计时窗口外检查重新借出的每条业务连接，避免把读事务状态遗留给后续写请求。
+    private void verifyRestored(Node node) throws Exception {
+        var source = node.app.getBean(com.zaxxer.hikari.HikariDataSource.class);
+        var connections = new java.util.ArrayList<java.sql.Connection>();
+        try {
+            for (int i = 0; i < source.getMaximumPoolSize(); i++) {
+                var c = source.getConnection();
+                connections.add(c);
+                assertTrue(c.getAutoCommit());
+                assertFalse(c.isReadOnly());
+                assertEquals(mysql ? java.sql.Connection.TRANSACTION_REPEATABLE_READ
+                        : java.sql.Connection.TRANSACTION_READ_COMMITTED, c.getTransactionIsolation());
+                try (var stmt = c.createStatement();
+                     var rs = stmt.executeQuery(mysql
+                             ? "select @@session.transaction_read_only, @@session.transaction_isolation, @@session.autocommit"
+                             : "select current_setting('transaction_read_only')::boolean, current_setting('transaction_isolation')")) {
+                    assertTrue(rs.next());
+                    if (mysql) assertTrue(rs.getBoolean(3));
+                    assertFalse(rs.getBoolean(1));
+                    assertTrue((mysql ? "REPEATABLE-READ" : "read committed").equalsIgnoreCase(rs.getString(2)));
+                }
+            }
+        } finally {
+            for (var c : connections) c.close();
+        }
+        System.out.printf("RESTORED %s connections=%d%n", admin.vendor(), connections.size());
+    }
+
     private void verifyRefresh(Node a, Node replica, String alice, String bob) throws Exception {
         assertEquals(401, a.send("GET", TICKET, bob, null).statusCode());
         var old = replica.call(200, "GET", TICKET, alice, null).get("token");
@@ -744,6 +772,7 @@ class RealmDirectoryLiveTests {
             String rate = System.getenv("FRS_LOAD_RPS");
             if (rate != null) {
                 fixedRate(a, replica, b, alice, bob, metrics, seconds, Integer.parseInt(rate));
+                for (var member : java.util.List.of(a, replica, b)) verifyRestored(member);
                 // 在计时窗口外覆盖已存在其他授权绑定时的判定及跨副本作废。
                 String key = UUID.randomUUID().toString();
                 a.store.sql.update("insert into lakehouse_oauth_binding(binding_key,payload_json,lock_version) "

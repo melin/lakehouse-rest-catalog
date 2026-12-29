@@ -76,7 +76,26 @@ final class RequestJdbcTrace {
         return match.find() ? match.group().toLowerCase(Locale.ROOT) : "other";
     }
 
+    enum Control {
+        AUTO_OFF, AUTO_ON, READ_ONLY, READ_WRITE, GET_ISOLATION, SET_ISOLATION, COMMIT, ROLLBACK, CLOSE;
+
+        static Control operation(String method, Object[] args) {
+            return switch (method) {
+                case "setAutoCommit" -> Boolean.TRUE.equals(args[0]) ? AUTO_ON : AUTO_OFF;
+                case "setReadOnly" -> Boolean.TRUE.equals(args[0]) ? READ_ONLY : READ_WRITE;
+                case "getTransactionIsolation" -> GET_ISOLATION;
+                case "setTransactionIsolation" -> SET_ISOLATION;
+                case "commit" -> COMMIT;
+                case "rollback" -> ROLLBACK;
+                case "close" -> CLOSE;
+                default -> null;
+            };
+        }
+    }
+
     static final class Lease {
+        final long[] elapsed = new long[Control.values().length];
+        final int[] calls = new int[Control.values().length];
         final long requested;
         final long acquired = System.nanoTime();
         long released, txStart, tx, sql, control, longest;
@@ -93,10 +112,11 @@ final class RequestJdbcTrace {
                 value = invoke(source, method, args);
             } finally {
                 long end = System.nanoTime();
-                switch (name) {
-                    case "setAutoCommit", "setReadOnly", "setTransactionIsolation", "getTransactionIsolation",
-                            "commit", "rollback", "close" -> control += end - before;
-                    default -> { }
+                Control op = Control.operation(name, args);
+                if (op != null) {
+                    control += end - before;
+                    elapsed[op.ordinal()] += end - before;
+                    calls[op.ordinal()]++;
                 }
                 if (name.equals("close") && released == 0) released = end;
                 if (txStart != 0 && (name.equals("close") || name.equals("commit")
@@ -157,6 +177,14 @@ final class RequestJdbcTrace {
                     group.stream().mapToLong(Row::tx).sum() / 1000000,
                     group.stream().mapToLong(Row::sql).sum() / 1000000,
                     group.stream().mapToLong(Row::control).sum() / 1000000);
+        }
+        for (Control op : Control.values()) {
+            var leases = rows.stream().flatMap(row -> row.trace.leases.stream());
+            var totals = leases.mapToLong(l -> l.elapsed[op.ordinal()]).summaryStatistics();
+            int calls = rows.stream().flatMap(row -> row.trace.leases.stream())
+                    .mapToInt(l -> l.calls[op.ordinal()]).sum();
+            System.out.printf("CONTROL %s op=%s calls=%d totalUs=%d maxLeaseUs=%d%n",
+                    vendor, op, calls, totals.getSum() / 1000, totals.getMax() / 1000);
         }
         for (Row row : rows.subList(0, Math.min(5, rows.size()))) {
             var s = row.sample;
