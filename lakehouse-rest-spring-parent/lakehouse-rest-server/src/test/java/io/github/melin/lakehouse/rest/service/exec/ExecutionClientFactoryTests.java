@@ -1,14 +1,18 @@
 package io.github.melin.lakehouse.rest.service.exec;
 
 import io.fabric8.kubernetes.client.KubernetesClient;
+import io.github.melin.lakehouse.rest.config.RestServerProperties.ExecutionClientCache;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogExecutionClusterEntity;
 import io.github.melin.lakehouse.rest.domain.repo.CatalogExecutionClusterRepository;
 import io.github.melin.lakehouse.rest.support.CredentialCipher;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionSynchronizationUtils;
@@ -164,5 +168,82 @@ class ExecutionClientFactoryTests {
             assertEquals(commit ? 0 : 1, factory.cachedClients());
         }
         verify(client).close();
+        factory.closeAll();
+    }
+
+    @Test
+    void rejectsInvalidLimits() {
+        var settings = new ExecutionClientCache();
+        settings.setMaxEntries(0);
+        assertThrows(IllegalArgumentException.class, () -> new ExecutionClientFactory(settings, System::nanoTime));
+        settings.setMaxEntries(1);
+        settings.setIdleTimeout(Duration.ZERO);
+        assertThrows(IllegalArgumentException.class, () -> new ExecutionClientFactory(settings, System::nanoTime));
+    }
+
+    @Test
+    void idleClockStartsAtLastReleaseAndExpiredHitRebuilds() {
+        var clock = new AtomicLong();
+        var settings = new ExecutionClientCache();
+        settings.setIdleTimeout(Duration.ofSeconds(60));
+        long ttl = settings.getIdleTimeout().toNanos();
+        var factory = spy(new ExecutionClientFactory(settings, clock::get));
+        var first = mock(KubernetesClient.class);
+        var second = mock(KubernetesClient.class);
+        doReturn(first, second).when(factory).build(any());
+        var registry = new SimpleMeterRegistry();
+        try {
+            factory.bindTo(registry);
+            var held = factory.borrow("a", "1", () -> null);
+            factory.borrow("a", "1", () -> fail()).close();
+            clock.set(ttl);
+            factory.evictIdle();
+            verifyNoInteractions(first);
+            held.close();
+            held.close();
+            clock.set(2 * ttl - 1);
+            factory.evictIdle();
+            assertEquals(1, factory.cachedClients());
+            clock.incrementAndGet();
+            try (var next = factory.borrow("a", "1", () -> null)) {
+                assertSame(second, next.client());
+                verify(first).close();
+            }
+            clock.addAndGet(ttl);
+            factory.evictIdle();
+            verify(second).close();
+            assertEquals(0, factory.cachedClients());
+            assertEquals(2, registry.get("lakehouse.execution.client.evictions").tag("reason", "idle").functionCounter().count());
+            assertEquals(0, registry.get("lakehouse.execution.client.open").gauge().value());
+            assertEquals(0, registry.get("lakehouse.execution.client.leases").gauge().value());
+        } finally {
+            factory.closeAll();
+            registry.close();
+        }
+    }
+
+    @Test
+    void failedBuildAndCloseAreVisible() {
+        var factory = spy(new ExecutionClientFactory());
+        var client = mock(KubernetesClient.class);
+        doReturn(client).when(factory).build(any());
+        doThrow(new IllegalStateException()).when(client).close();
+        var registry = new SimpleMeterRegistry();
+        try {
+            factory.bindTo(registry);
+            assertThrows(IllegalArgumentException.class, () -> factory.borrow("a", "1", () -> {
+                throw new IllegalArgumentException();
+            }));
+            factory.borrow("a", "2", () -> null).close();
+            factory.invalidate("a", "2");
+            for (String phase : new String[]{"build", "close"}) {
+                assertEquals(1, registry.get("lakehouse.execution.client.errors").tag("phase", phase).functionCounter().count());
+            }
+            assertEquals(1, registry.get("lakehouse.execution.client.open").gauge().value());
+            assertEquals(0, registry.get("lakehouse.execution.client.leases").gauge().value());
+        } finally {
+            factory.closeAll();
+            registry.close();
+        }
     }
 }

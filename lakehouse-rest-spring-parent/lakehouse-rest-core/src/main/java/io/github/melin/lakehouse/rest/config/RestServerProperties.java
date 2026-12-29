@@ -70,6 +70,16 @@ public class RestServerProperties {
 
     private final Storage storage = new Storage();
 
+    private final ExecutionClientCache executionClientCache = new ExecutionClientCache();
+
+    @Getter
+    @Setter
+    public static class ExecutionClientCache {
+        @Min(1)
+        private int maxEntries = 32;
+        private Duration idleTimeout = Duration.ofMinutes(10);
+    }
+
     private final StorageCredentialCache storageCredentialCache = new StorageCredentialCache();
 
     private final CredentialManager credentialManager = new CredentialManager();

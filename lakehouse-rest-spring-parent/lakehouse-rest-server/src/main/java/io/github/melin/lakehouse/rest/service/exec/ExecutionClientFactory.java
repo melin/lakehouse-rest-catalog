@@ -4,8 +4,11 @@ import io.fabric8.kubernetes.client.Config;
 import io.fabric8.kubernetes.client.ConfigBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientBuilder;
+import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.support.ClusterType;
 import io.github.melin.lakehouse.rest.support.ProbeReason;
+import io.micrometer.core.instrument.FunctionCounter;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PreDestroy;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -14,10 +17,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -37,8 +46,86 @@ public class ExecutionClientFactory {
 
     private static final Logger log = LoggerFactory.getLogger(ExecutionClientFactory.class);
 
-    /** 同时缓存几个客户端。一个 catalog 一个，32 个已经覆盖绝大多数部署。 */
-    private static final int MAX_CLIENTS = 32;
+    private final int capacity;
+    private final long timeoutNanos;
+    private final LongSupplier ticker;
+    private ScheduledExecutorService cleaner;
+    private final AtomicLong leases = new AtomicLong();
+    private final AtomicLong open = new AtomicLong();
+    private final AtomicLong hits = new AtomicLong();
+    private final AtomicLong misses = new AtomicLong();
+    private final AtomicLong buildErrors = new AtomicLong();
+    private final AtomicLong closeErrors = new AtomicLong();
+    private final AtomicLong idleEvictions = new AtomicLong();
+    private final AtomicLong capacityEvictions = new AtomicLong();
+    private final AtomicLong configEvictions = new AtomicLong();
+
+    public ExecutionClientFactory() {
+        this(new RestServerProperties());
+    }
+
+    @Autowired
+    public ExecutionClientFactory(RestServerProperties properties) {
+        this(properties.getExecutionClientCache(), System::nanoTime);
+    }
+
+    ExecutionClientFactory(RestServerProperties.ExecutionClientCache settings, LongSupplier ticker) {
+        capacity = settings.getMaxEntries();
+        var timeout = settings.getIdleTimeout();
+        if (capacity < 1 || timeout == null || timeout.toMillis() < 1) {
+            throw new IllegalArgumentException("execution-client-cache 要求 max-entries >= 1 且 idle-timeout >= 1ms");
+        }
+        timeoutNanos = timeout.toNanos();
+        this.ticker = ticker;
+    }
+
+    public void bindTo(MeterRegistry registry) {
+        String prefix = "lakehouse.execution.client.";
+        registry.gauge(prefix + "capacity", this, f -> f.capacity);
+        registry.gauge(prefix + "cached", this, ExecutionClientFactory::cachedClients);
+        registry.gauge(prefix + "leases", leases);
+        registry.gauge(prefix + "open", open);
+        FunctionCounter.builder(prefix + "lookups", hits, AtomicLong::get).tag("result", "hit").register(registry);
+        FunctionCounter.builder(prefix + "lookups", misses, AtomicLong::get).tag("result", "miss").register(registry);
+        FunctionCounter.builder(prefix + "errors", buildErrors, AtomicLong::get).tag("phase", "build").register(registry);
+        FunctionCounter.builder(prefix + "errors", closeErrors, AtomicLong::get).tag("phase", "close").register(registry);
+        FunctionCounter.builder(prefix + "evictions", idleEvictions, AtomicLong::get).tag("reason", "idle").register(registry);
+        FunctionCounter.builder(prefix + "evictions", capacityEvictions, AtomicLong::get).tag("reason", "capacity").register(registry);
+        FunctionCounter.builder(prefix + "evictions", configEvictions, AtomicLong::get).tag("reason", "config").register(registry);
+    }
+
+    // 首次借用才启动，独立于可关闭的业务调度器。仅在 cache 锁内调用。
+    private void startCleaner() {
+        if (cleaner != null) return;
+        cleaner = Executors.newSingleThreadScheduledExecutor(task -> {
+            Thread thread = new Thread(task, "execution-client-cleaner");
+            thread.setDaemon(true);
+            return thread;
+        });
+        long period = Math.min(timeoutNanos, TimeUnit.MINUTES.toNanos(1));
+        cleaner.scheduleWithFixedDelay(this::evictIdle, period, period, TimeUnit.NANOSECONDS);
+    }
+
+    private boolean expired(Cached entry, long now) {
+        return entry.users == 0 && now - entry.idleSince >= timeoutNanos;
+    }
+
+    void evictIdle() {
+        List<Cached> idle = new ArrayList<>();
+        synchronized (cache) {
+            long now = ticker.getAsLong();
+            var entries = cache.values().iterator();
+            while (entries.hasNext()) {
+                Cached entry = entries.next();
+                if (expired(entry, now)) {
+                    entries.remove();
+                    idleEvictions.incrementAndGet();
+                    idle.add(retire(entry));
+                }
+            }
+        }
+        idle.forEach(this::dispose);
+    }
 
     /**
      * 请求与连接超时。
@@ -58,7 +145,8 @@ public class ExecutionClientFactory {
         final String catalogId;
         final String fingerprint;
         final CompletableFuture<KubernetesClient> ready = new CompletableFuture<>();
-        // 以下两项只在 cache 锁内访问。构建者和等待者都算在途请求。
+        // 以下字段只在 cache 锁内访问。构建者和等待者都算在途请求。
+        long idleSince;
         int users;
         boolean retired;
 
@@ -85,7 +173,12 @@ public class ExecutionClientFactory {
         public void close() {
             if (!released.compareAndSet(false, true)) return;
             synchronized (cache) {
-                if (--entry.users != 0 || !entry.retired) return;
+                leases.decrementAndGet();
+                if (--entry.users != 0) return;
+                if (!entry.retired) {
+                    entry.idleSince = ticker.getAsLong();
+                    return;
+                }
             }
             dispose(entry);
         }
@@ -97,23 +190,34 @@ public class ExecutionClientFactory {
         boolean creator;
         synchronized (cache) {
             if (stopped) throw new IllegalStateException("执行客户端工厂已关闭");
+            startCleaner();
             entry = cache.get(catalogId);
-            creator = entry == null || !entry.fingerprint.equals(fingerprint);
+            boolean stale = entry != null && expired(entry, ticker.getAsLong());
+            creator = entry == null || stale || !entry.fingerprint.equals(fingerprint);
             if (creator) {
                 entry = new Cached(catalogId, fingerprint);
                 removed = cache.put(catalogId, entry);
-                if (cache.size() > MAX_CLIENTS) {
+                misses.incrementAndGet();
+                if (removed != null) {
+                    (stale ? idleEvictions : configEvictions).incrementAndGet();
+                } else if (cache.size() > capacity) {
+                    capacityEvictions.incrementAndGet();
                     removed = cache.remove(cache.keySet().iterator().next());
                 }
                 removed = retire(removed);
+            } else {
+                hits.incrementAndGet();
             }
+            leases.incrementAndGet();
             entry.users++;
         }
         dispose(removed);
         Lease lease = new Lease(entry);
         try {
             if (creator) {
-                entry.ready.complete(build(resolver.get()));
+                KubernetesClient client = build(resolver.get());
+                open.incrementAndGet();
+                entry.ready.complete(client);
             } else {
                 try {
                     entry.ready.join();
@@ -126,6 +230,7 @@ public class ExecutionClientFactory {
         } catch (RuntimeException | Error failure) {
             if (creator) {
                 synchronized (cache) {
+                    buildErrors.incrementAndGet();
                     cache.remove(catalogId, entry);
                     entry.retired = true;
                 }
@@ -142,6 +247,7 @@ public class ExecutionClientFactory {
         synchronized (cache) {
             Cached current = cache.get(catalogId);
             if (current == null || !current.fingerprint.equals(fingerprint)) return;
+            configEvictions.incrementAndGet();
             removed = retire(cache.remove(catalogId));
         }
         dispose(removed);
@@ -170,6 +276,7 @@ public class ExecutionClientFactory {
         List<Cached> idle = new ArrayList<>();
         synchronized (cache) {
             stopped = true;
+            if (cleaner != null) cleaner.shutdown();
             for (Cached entry : cache.values()) {
                 if (retire(entry) != null) idle.add(entry);
             }
@@ -283,7 +390,9 @@ public class ExecutionClientFactory {
     private void closeQuietly(KubernetesClient client, String catalogId) {
         try {
             client.close();
+            open.decrementAndGet();
         } catch (RuntimeException failure) {
+            closeErrors.incrementAndGet();
             log.warn("cannot close the execution client of catalog {}: {}", catalogId, failure.getMessage());
         }
     }

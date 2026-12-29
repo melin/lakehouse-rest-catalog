@@ -345,6 +345,10 @@ lakehouse:
       # ③ 确认日志不再出现之后再删掉这一项、重启。
       # 配了它却没有 credential-secret-key、或两把填成一样，启动即失败。
       credential-secret-key-previous: ""
+    execution-client-cache:
+      # 每个服务实例的执行集群客户端上限。最后一次归还后开始计时。
+      max-entries: 32
+      idle-timeout: 10m
     storage-credential-cache:
       # 已下发凭据的复用上限；条目按各自过期时间失效，这个值只兜住内存占用
       max-entries: 10000
