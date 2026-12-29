@@ -65,6 +65,9 @@ class CredentialRevokeApiTests {
     @Autowired
     private CatalogRepository catalogRepository;
 
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactions;
+
     private final List<String> created = new ArrayList<>();
 
     @AfterEach
@@ -75,6 +78,27 @@ class CredentialRevokeApiTests {
             }
         }
         created.clear();
+    }
+
+    @Test
+    void credentialCheckNeverTrustsUncommittedRevocation() throws Exception {
+        String prefix = "revoke-uncommitted";
+        json(201, "POST", M, """
+                {"catalog":{"type":"INTERNAL","name":"%s",
+                 "storageConfigInfo":{"storageType":"FILE",
+                                      "allowedLocations":["file:///tmp/lakehouse-cred-revoke/%s"]}}}
+                """.formatted(prefix, prefix));
+        created.add(prefix);
+        var tx = new org.springframework.transaction.support.TransactionTemplate(transactions);
+        tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+        tx.executeWithoutResult(status -> {
+            var catalog = catalogRepository.lockByPrefix(prefix).orElseThrow();
+            catalog.setCredentialEpoch(1);
+            catalogRepository.flush();
+            assertTrue(catalogRepository.activeCredentialVersion(catalog.getId(), catalog.getEntityVersion(), 0));
+            assertFalse(catalogRepository.activeCredentialVersion(catalog.getId(), catalog.getEntityVersion(), 1));
+            status.setRollbackOnly();
+        });
     }
 
     @Test

@@ -157,6 +157,7 @@ FRS-0008 通过
 
 - 场景验收 FRS-0009 · 作废前开始的签发在作废后完成 · 通过 · 其结果不写回缓存，其他目录已有缓存仍可使用。 [StorageCredentialCacheTests.aMintThatFinishesAfterARevokeIsNotStored](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StorageCredentialCacheTests.java)、[StorageCredentialCacheTests.revokeDropsBothTableAndCatalogKeysOfOneCatalogOnly](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StorageCredentialCacheTests.java)
 - 场景验收 FRS-0009 · 跨实例作废与在途签发 · 通过 · 两个 JVM 共享元数据库。作废后旧票不可复用，三种协议在 STS 响应返回前遇到作废均拒绝旧请求，随后可重新取票。 [双库真实进程恢复](storage-commit-safety.md#双库真实进程恢复)
+- 场景验收 FRS-0009 · 小连接池下并发作废与签发 · 通过 · 双库、三协议共 192 次并发作废，无丢失、500 或连接池超时，稳定期 192 次取票均成功。 [双库升级与并发取票](v24-realm-pressure.md)
 
 FRS-0009 通过
 

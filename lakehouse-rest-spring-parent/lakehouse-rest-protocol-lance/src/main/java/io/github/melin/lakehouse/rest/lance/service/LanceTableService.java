@@ -106,7 +106,7 @@ public class LanceTableService {
      * @param withTableUri         {@code true} 时把 location 规范化成合法 URI 填 {@code table_uri}
      * @param vendCredentials      {@code true} 时在 {@code storage_options} 里下发临时凭据
      */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
     public LanceDtos.DescribeTableResponse describe(String id, String delimiter,
                                                      boolean loadDetailedMetadata, boolean checkDeclared,
                                                      boolean withTableUri, boolean vendCredentials) {

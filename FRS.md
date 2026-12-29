@@ -20,7 +20,7 @@
 | FRS-0006 | catalog | [Lance 注册生命周期](openspec/specs/catalog/spec.md#requirement-lance-注册生命周期) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0006) |
 | FRS-0007 | credential-vending | [按凭据类型授权](openspec/specs/credential-vending/spec.md#requirement-按凭据类型授权) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0007) |
 | FRS-0008 | credential-vending | [缓存隔离与并发](openspec/specs/credential-vending/spec.md#requirement-缓存隔离与并发) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0008) |
-| FRS-0009 | credential-vending | [按目录作废](openspec/specs/credential-vending/spec.md#requirement-按目录作废) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0009) |
+| FRS-0009 | credential-vending | [按目录作废](openspec/specs/credential-vending/spec.md#requirement-按目录作废) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0009) |
 | FRS-0010 | data-policy | [表达式与版本](openspec/specs/data-policy/spec.md#requirement-表达式与版本) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0010) |
 | FRS-0011 | data-policy | [标签脱敏决策](openspec/specs/data-policy/spec.md#requirement-标签脱敏决策) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0011) |
 | FRS-0012 | data-policy | [Spark 求值顺序](openspec/specs/data-policy/spec.md#requirement-spark-求值顺序) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0012) |

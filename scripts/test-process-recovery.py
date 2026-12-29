@@ -3,6 +3,7 @@
 import argparse
 import base64
 import contextlib
+import http.client
 import importlib.util
 import json
 import os
@@ -85,6 +86,7 @@ class Link:
     def __init__(self, target):
         self.target = target
         self.clients = set()
+        self.peak = 0
         self.lock = threading.Lock()
         self.offline = False
         self.listener = socket.socket()
@@ -108,6 +110,7 @@ class Link:
                 if self.offline:
                     return
                 self.clients.add(client)
+                self.peak = max(self.peak, len(self.clients))
             try:
                 with socket.create_connection((HOST, self.target)) as upstream:
                     while True:
@@ -130,7 +133,7 @@ class Link:
                     client.shutdown(socket.SHUT_RDWR)
 
 
-def verify(sql, env, target, previous):
+def verify(sql, env, target, previous, pressure):
     spec = importlib.util.spec_from_file_location("fixture", ROOT / "scripts/test-storage-refresh.py")
     fx = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(fx)
@@ -192,10 +195,15 @@ def verify(sql, env, target, previous):
                     "--lakehouse.rest.default-warehouse=" + Path(root).as_uri()]
             child = subprocess.Popen(args, cwd=root, env=dict(env, SPRING_DATASOURCE_URL=jdbc),
                                      stdout=log, stderr=subprocess.STDOUT)
-            def stop():
+            def stop(child=child, log=log):
                 if child.poll() is None:
                     child.kill()
                 child.wait(timeout=20)
+                if pressure:
+                    log.seek(0)
+                    count = sum(b"Connection is not available" in line for line in log)
+                    print("POOL_TIMEOUT_LOG_LINES", child.pid, count, flush=True)
+                    assert count == 0, "Hikari pool timeout"
             stack.callback(stop)
             nodes[child.pid] = (child, port, link)
             fx.port = port
@@ -219,6 +227,8 @@ def verify(sql, env, target, previous):
             old.terminate()
             old.wait(timeout=60)
             old_link.cut()
+        if pressure:
+            env["SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE"] = "4"
         first = boot()
         if not previous:
             fx.seed()
@@ -298,6 +308,10 @@ def verify(sql, env, target, previous):
                 future.result(timeout=40)
                 ticket(second, name)
                 print("IN_FLIGHT_OK", name, flush=True)
+
+        if pressure:
+            stress(first, second, paths, fx, sql, nodes, signing, release, intercept)
+            return
 
         # 先用独立的控制对象验证删除前缀。Lance 注销仅删登记，不排物理清理。
         def path(name):
@@ -383,17 +397,122 @@ def verify(sql, env, target, previous):
                    "and status='CONFIRMED' and attempt=2") == "2"
 
 
+def stress(first, second, paths, fx, sql, nodes, signing, release, intercept):
+    from concurrent.futures import ThreadPoolExecutor
+    from collections import Counter
+
+    def request(port, method, path, root=False, body=None):
+        conn = http.client.HTTPConnection(HOST, port, timeout=40)
+        try:
+            conn.request(method, path, json.dumps(body) if body is not None else None,
+                         {"Authorization": "Bearer " + ("root" if root else "reader"),
+                          "Content-Type": "application/json"})
+            reply = conn.getresponse()
+            return reply.status, reply.read()
+        finally:
+            conn.close()
+
+    def read(port, name):
+        if name == "la":
+            return request(port, "POST", paths[name], body={"vend_credentials": True})
+        return request(port, "GET", paths[name])
+
+    def version(name):
+        return tuple(map(int, sql("select entity_version,credential_epoch from lakehouse_catalog "
+                                  f"where prefix_value='{name}'").split()))
+
+    with ThreadPoolExecutor(max_workers=32) as pool:
+        for name in paths:
+            route = "/api/management/v1/catalogs/" + name
+
+            def revoke(port):
+                return request(port, "POST", route + "/credentials/revoke", True, {})[0]
+
+            # 确保 B 正在签发旧配置的票，A 切换角色，放行后旧请求必须被拒绝。
+            assert revoke(first) == 200
+            before, epoch = version(name)
+            signing.clear()
+            release.clear()
+            intercept.set()
+            pending = pool.submit(read, second, name)
+            try:
+                assert signing.wait(20)
+                storage = dict(storageType="S3", storageVendor="AWS", authMethod="ASSUME_ROLE",
+                               credentialSource="ACCESS_KEY", allowedLocations=[f"s3://matrix/{name}"],
+                               region="us-east-1", endpoint=fx.endpoint, stsEndpoint=fx.issuer,
+                               pathStyleAccess=True, roleArn=f"arn:aws:iam::123456789012:role/updated-{name}")
+                status, _ = request(first, "PUT", route, True,
+                                    {"currentEntityVersion": before, "storageConfigInfo": storage})
+                assert status == 200, status
+            finally:
+                release.set()
+            assert pending.result()[0] == 403
+            assert version(name) == (before + 1, epoch)
+            def check_role(data):
+                issued = [t for t in list(fx.sessions) if t.encode() in data]
+                assert len(issued) == 1 and fx.session_roles[issued[0]] == storage["roleArn"], name
+
+            status, data = read(second, name)
+            assert status == 200
+            check_role(data)
+            print("CONFIG_OK", name, flush=True)
+            elapsed = []
+            counts = Counter()
+            for _ in range(4):
+                gate = threading.Barrier(32, timeout=20)
+                old = tuple(t.encode() for t in fx.sessions)
+
+                def work(i):
+                    port = first if i % 2 else second
+                    gate.wait()
+                    start = time.monotonic()
+                    if i < 8:
+                        result = ("write", revoke(port))
+                    else:
+                        status, payload = read(port, name)
+                        if status == 200:
+                            check_role(payload)
+                        result = ("read", status)
+                    return result, time.monotonic() - start
+
+                for key, duration in pool.map(work, range(32)):
+                    counts[key] += 1
+                    elapsed.append(duration)
+                epoch += 8
+                assert version(name) == (before + 1, epoch), counts
+                for port in (first, second):
+                    status, data = read(port, name)
+                    assert status == 200 and not any(token in data for token in old)
+                    check_role(data)
+            # 作废停止后再发一整轮，不允许用 403 掩盖持续不可用。
+            def steady(i):
+                status, data = read(first if i % 2 else second, name)
+                assert status == 200, status
+                check_role(data)
+
+            list(pool.map(steady, range(32)))
+            peaks = [link.peak for _, _, link in nodes.values()]
+            print("PRESSURE", name, counts, "peak", peaks, "p99_ms", round(sorted(elapsed)[-2]*1000),
+                  "max_ms", round(max(elapsed)*1000), flush=True)
+            assert counts["write", 200] == 32
+            assert counts["read", 200] + counts["read", 403] == 96
+            assert max(peaks) <= 4
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Do not disable assertions")
     parser = argparse.ArgumentParser()
     parser.add_argument("--vendor", choices=["mysql", "postgresql"], required=True)
+    parser.add_argument("--pressure", action="store_true", help="双实例各 4 个池连接，32 个并发客户端")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--maintenance", action="store_true")
     mode.add_argument("--from-v23", type=Path, help="用指定的本地 V23 服务端 JAR 写入旧目录再升级")
     args = parser.parse_args()
+    if args.pressure and args.maintenance:
+        parser.error("--pressure requires SINGLE mode")
     with database(args.vendor) as (query, settings, target):
         if args.maintenance:
             maintenance(query, settings)
         else:
-            verify(query, settings, target, args.from_v23)
+            verify(query, settings, target, args.from_v23, args.pressure)

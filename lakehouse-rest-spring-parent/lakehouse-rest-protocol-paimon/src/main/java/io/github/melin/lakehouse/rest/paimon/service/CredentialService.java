@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -66,7 +67,7 @@ public class CredentialService {
     private final DataPolicyService dataPolicyService;
 
     /** {@code GET .../tables/{table}/token}：签发数据访问凭据。 */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
     public TableDtos.GetTableDataTokenResponse token(String prefix, String database, String table) {
         TableEntity target = tableLookup.requireTable(prefix, database, table);
         dataPolicyService.requireRawCredentialsAllowed(prefix, database, table);

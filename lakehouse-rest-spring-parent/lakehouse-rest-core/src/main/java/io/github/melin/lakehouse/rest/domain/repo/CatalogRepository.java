@@ -8,6 +8,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 public interface CatalogRepository extends JpaRepository<CatalogEntity, String> {
 
@@ -17,13 +19,29 @@ public interface CatalogRepository extends JpaRepository<CatalogEntity, String> 
     @Query("select c from CatalogEntity c where c.prefix = :prefix")
     Optional<CatalogEntity> lockByPrefix(@Param("prefix") String prefix);
 
-    // 取票可能跨越停用和恢复。独立读取已提交版本，避开调用事务的旧快照和一级缓存。
+    // 只读 READ_COMMITTED 每条语句都能看到最新提交。复用当前连接，避免池满后所有请求互等第二条连接。
+    // 写事务、默认或更高隔离级别仍使用独立事务，避免读到未提交修改或旧快照。
+    default boolean activeCredentialVersion(String id, int version, long epoch) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()
+                && TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                && Integer.valueOf(Isolation.READ_COMMITTED.value()).equals(
+                        TransactionSynchronizationManager.getCurrentTransactionIsolationLevel())) {
+            return matchesCredentialVersion(id, version, epoch);
+        }
+        return committedCredentialVersion(id, version, epoch);
+    }
+
     @org.springframework.transaction.annotation.Transactional(readOnly = true,
             propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    default boolean committedCredentialVersion(String id, int version, long epoch) {
+        return matchesCredentialVersion(id, version, epoch);
+    }
+
+    // 标量查询绕开持久化上下文中可能已经过期的目录实体。
     @Query("select count(c) > 0 from CatalogEntity c where c.id = :id and c.staticCredentialsDisabled = false"
             + " and c.entityVersion = :version and c.credentialEpoch = :epoch")
-    boolean activeCredentialVersion(@Param("id") String id, @Param("version") int version,
-                                    @Param("epoch") long epoch);
+    boolean matchesCredentialVersion(@Param("id") String id, @Param("version") int version,
+                                     @Param("epoch") long epoch);
 
     List<CatalogEntity> findAllByOrderByPrefixAsc();
 

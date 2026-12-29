@@ -27,6 +27,7 @@ logging.getLogger("werkzeug").setLevel(logging.ERROR)
 iceberg_refresh = False
 fail_sts = False
 sessions = {}
+session_roles = {}
 delivered = {}
 reads = {}
 calls = {}
@@ -50,6 +51,7 @@ def sts(request):
     # Iceberg 会提前五分钟刷新，续票需覆盖这个窗口。
     renewing = iceberg_refresh and request.form["RoleArn"].endswith("/fixture-ic")
     expires = int(time.time()) + (900 if renewing else TTL)
+    session_roles[token] = request.form["RoleArn"]
     sessions[token] = expires
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(expires))
     return Response(f"""<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">

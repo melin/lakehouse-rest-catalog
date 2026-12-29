@@ -152,7 +152,7 @@ public class IcebergTableService {
      *
      * @param delegation {@code X-Iceberg-Access-Delegation} 请求头的原值，可为 {@code null}
      */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
     public IcebergDtos.LoadTableResponse load(String prefix, List<String> levels, String tableName,
                                               String snapshotsMode, String delegation) {
         CatalogEntity catalog = resolve(prefix);
@@ -684,7 +684,7 @@ public class IcebergTableService {
      * （格式、404 的形状、报错消息）都是本类的事。控制器里再写一遍就会有两份，
      * 而两份的偏差只会表现为「同一个不存在的表，两个端点给出的错不一样」。
      */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
     public IcebergDtos.LoadCredentialsResponse credentials(String prefix, List<String> levels,
                                                           String tableName) {
         CatalogEntity catalog = resolve(prefix);
