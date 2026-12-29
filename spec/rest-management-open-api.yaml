@@ -733,7 +733,11 @@ components:
     DatabaseAllResource:
       type: object
       additionalProperties: false
-      description: Explicit scope covering table, view, and function descendants of one database.
+      description: >-
+        Explicit scope covering table, view, and function descendants of one database.
+        This server supports DESCRIBE on this scope for existing and future objects,
+        including nested namespaces. It does not grant access to the database itself,
+        enumeration, creation, data access, or credentials.
       required: [type, database]
       properties:
         type:
