@@ -36,7 +36,7 @@
 | FRS-0022 | data-quality | [三格式表级巡检计划](openspec/specs/data-quality/spec.md#requirement-三格式表级巡检计划) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0022) |
 | FRS-0023 | data-quality | [定时巡检](openspec/specs/data-quality/spec.md#requirement-定时巡检) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0023) |
 | FRS-0024 | execution-cluster | [配置读写](openspec/specs/execution-cluster/spec.md#requirement-配置读写) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0024) |
-| FRS-0025 | execution-cluster | [并发与解析](openspec/specs/execution-cluster/spec.md#requirement-并发与解析) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0025) |
+| FRS-0025 | execution-cluster | [并发与解析](openspec/specs/execution-cluster/spec.md#requirement-并发与解析) | 已完成 | 4/4 | [核对](docs/frs/acceptance.md#frs-0025) |
 | FRS-0026 | lineage | [上报幂等](openspec/specs/lineage/spec.md#requirement-上报幂等) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0026) |
 | FRS-0027 | lineage | [运行快照](openspec/specs/lineage/spec.md#requirement-运行快照) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0027) |
 | FRS-0028 | lineage | [来源授权](openspec/specs/lineage/spec.md#requirement-来源授权) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0028) |

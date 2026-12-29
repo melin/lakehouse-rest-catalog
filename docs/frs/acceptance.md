@@ -321,6 +321,10 @@ FRS-0024 通过
 
 - 场景验收 FRS-0025 · 提交过期实体版本 · 通过 · 拒绝覆盖新配置。 [ExecutionClusterApiTests.staleEntityVersionIsRejected](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ExecutionClusterApiTests.java)
 - 场景验收 FRS-0025 · 只请求解析多上下文配置 · 通过 · 返回各上下文解析结果且不保存集群配置。 [ExecutionClusterApiTests.parsesKubeconfigForEveryContextWithoutPersistingIt](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ExecutionClusterApiTests.java)
+- 场景验收 FRS-0025 · 并发借用与作业参数变更 · 通过 · 同目录并发构建合并，其他目录可独立构建。仅改变作业设置复用客户端，读取新镜像及扫描参数。连接凭据仅在构建时解密。[ExecutionClientFactoryTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/service/exec/ExecutionClientFactoryTests.java)
+- 场景验收 FRS-0025 · 连接轮换及在途请求保护 · 通过 · 真实 Fabric8 客户端在两个回环 HTTP 端点间切换，新请求先收到新端点响应，旧请求随后成功返回。另覆盖失败不回退、提交与回滚、LRU 淘汰、关闭及过期探活回写。[ExecutionClientRotationTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/service/exec/ExecutionClientRotationTests.java)、[ExecutionClientFactoryTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/service/exec/ExecutionClientFactoryTests.java)、[ExecutionClusterApiTests](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/ExecutionClusterApiTests.java)
+
+JDK 17 定向回归共 66 项通过，覆盖执行集群、任务优化、敏感扫描与架构约束。回环测试不涉及真实云集群，FRS-0130 的 EKS、AKS 仍待验收。
 
 FRS-0025 通过
 
