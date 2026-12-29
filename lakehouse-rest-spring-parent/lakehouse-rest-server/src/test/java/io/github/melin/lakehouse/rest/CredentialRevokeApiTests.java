@@ -113,6 +113,12 @@ class CredentialRevokeApiTests {
         seedTable(prefix);
 
         var before = catalogRepository.findByPrefix(prefix).orElseThrow();
+        var target = catalogRepository.findPaimonCredentialTarget(prefix, "cred_db", TABLE).orElseThrow();
+        assertEquals(before.getId(), target.catalog().getId());
+        assertFalse(target.tableId().isBlank());
+        assertTrue(target.path().contains(prefix));
+        assertTrue(catalogRepository.findPaimonCredentialTarget(prefix, "other", TABLE).isEmpty());
+        assertTrue(catalogRepository.findPaimonCredentialTarget(prefix, "cred_db", "missing").isEmpty());
         JsonNode first = token(prefix);
         JsonNode second = token(prefix);
         assertEquals(first.get("accessKeySecret").asString(), second.get("accessKeySecret").asString(),

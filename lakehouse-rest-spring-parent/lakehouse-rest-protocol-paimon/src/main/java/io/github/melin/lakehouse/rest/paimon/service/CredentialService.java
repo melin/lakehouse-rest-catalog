@@ -69,13 +69,19 @@ public class CredentialService {
     /** {@code GET .../tables/{table}/token}：签发数据访问凭据。 */
     @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
     public TableDtos.GetTableDataTokenResponse token(String prefix, String database, String table) {
-        TableEntity target = tableLookup.requireTable(prefix, database, table);
+        var target = catalogRepository.findPaimonCredentialTarget(prefix, database, table)
+                .orElseGet(() -> {
+                    // 保留缺失资源、格式不匹配与旧格式目录的原始解析和错误语义。
+                    var found = tableLookup.requireTable(prefix, database, table);
+                    var owner = catalogRepository.findById(found.getCatalogId())
+                            .orElseThrow(() -> ApiException.managementNotExist(ResourceType.CATALOG, prefix));
+                    return new CatalogRepository.CredentialTarget(owner, found.getId(), found.getPath());
+                });
         dataPolicyService.requireRawCredentialsAllowed(prefix, database, table);
-        CatalogEntity catalog = catalogRepository.findById(target.getCatalogId())
-                .orElseThrow(() -> ApiException.managementNotExist(ResourceType.CATALOG, prefix));
+        CatalogEntity catalog = target.catalog();
         storagePolicy.requireCurrent(catalog);
         StorageConfigInfo storage = StorageConfigs.of(catalog);
-        String issue = StorageConfigs.tableCredentialIssue(storage, target.getPath(), CatalogFormat.PAIMON);
+        String issue = StorageConfigs.tableCredentialIssue(storage, target.path(), CatalogFormat.PAIMON);
         if (issue != null) {
             throw ApiException.notImplemented(issue);
         }
@@ -87,11 +93,11 @@ public class CredentialService {
         boolean allowWrite = authorization.allows(prefix, PermissionDtos.ResourceType.TABLE,
                 List.of(database), table, Access.UPDATE);
         String key = StorageCredentialCache.key(StorageCredentialCache.scope(catalog), storage,
-                target.getPath(), allowWrite);
+                target.path(), allowWrite);
         // singleflight：一批引擎同时启动时，同一张表只会打一次 AssumeRole
         StorageCredentialCache.Cached cached = cache.resolve(key,
                 () -> storagePolicy.credentialManager()
-                        .vend(storage, target.getId(), target.getPath(), allowWrite));
+                        .vend(storage, target.tableId(), target.path(), allowWrite));
         storagePolicy.requireCurrent(catalog);
 
         // 端点本身要求 USE_CREDENTIAL（能取票）；票里若有**没有时限的那对长期密钥**，
@@ -120,8 +126,8 @@ public class CredentialService {
             token.put("lakehouse.session.prefix", prefix);
             token.put("lakehouse.session.database", database);
             token.put("lakehouse.session.table", table);
-            token.put("lakehouse.session.id", String.valueOf(target.getId()));
-            token.put("lakehouse.session.root", target.getPath());
+            token.put("lakehouse.session.id", String.valueOf(target.tableId()));
+            token.put("lakehouse.session.root", target.path());
             token.put("lakehouse.session.principal", RequestContext.principal());
             var scope = RequestContext.roleScope();
             if (scope != null) token.put("lakehouse.session.delegation", scope.delegationId());

@@ -15,6 +15,17 @@ public interface CatalogRepository extends JpaRepository<CatalogEntity, String> 
 
     Optional<CatalogEntity> findByPrefix(String prefix);
 
+    record CredentialTarget(CatalogEntity catalog, String tableId, String path) {}
+
+    // 同一条语句确定目录、库和表的归属，避免在取票时读取整份 schema 和快照。
+    @Query("select new io.github.melin.lakehouse.rest.domain.repo.CatalogRepository$CredentialTarget(c,t.id,t.path) "
+            + "from CatalogEntity c join DatabaseEntity d on d.catalogId=c.id "
+            + "join TableEntity t on t.catalogId=c.id and t.databaseId=d.id "
+            + "where c.prefix=:prefix and c.catalogFormat='PAIMON' and d.name=:db and t.name=:tableName")
+    Optional<CredentialTarget> findPaimonCredentialTarget(@Param("prefix") String prefix,
+                                                         @Param("db") String database,
+                                                         @Param("tableName") String tableName);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from CatalogEntity c where c.prefix = :prefix")
     Optional<CatalogEntity> lockByPrefix(@Param("prefix") String prefix);

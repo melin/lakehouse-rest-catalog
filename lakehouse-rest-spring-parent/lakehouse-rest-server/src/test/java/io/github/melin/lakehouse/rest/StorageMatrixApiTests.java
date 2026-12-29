@@ -168,11 +168,14 @@ class StorageMatrixApiTests {
         table.setId("id");
         table.setName("t");
         table.setPath(location);
-        when(lookup.requireTable(catalog.getPrefix(), "db", "t")).thenReturn(table);
+        // checkHttp 已验证真实库。路径矩阵使用本次传入的路径，不能回读同名测试表的正常路径。
+        var targets = mock(CatalogRepository.class);
+        when(targets.findPaimonCredentialTarget(catalog.getPrefix(), "db", "t"))
+                .thenReturn(java.util.Optional.of(new CatalogRepository.CredentialTarget(catalog, table.getId(), location)));
         var auth = mock(AuthorizationService.class);
         var data = mock(DataPolicyService.class);
         var cache = new StorageCredentialCache(properties);
-        var paimon = new CredentialService(lookup, catalogs, policy, cache, auth, data);
+        var paimon = new CredentialService(lookup, targets, policy, cache, auth, data);
         var iceberg = new IcebergCredentialService(policy, cache, auth, data);
         if (!relay) {
             unsupported(() -> paimon.token(catalog.getPrefix(), "db", "t"));
