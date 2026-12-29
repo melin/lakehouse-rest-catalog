@@ -60,6 +60,10 @@ def table(name):
 class Handler(fixture["Handler"]):
     def send(self, data=b"", status=200, span=None, crc=None, tag=None):
         self.send_response(status)
+        if status == 204:
+            # 指标上报和删除成功后客户端可立即关闭连接，204 无正文。
+            self.end_headers()
+            return
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Last-Modified", "Thu, 01 Jan 2026 00:00:00 GMT")
         self.send_header("Content-Type", "application/xml" if data.startswith(b"<") else "application/octet-stream")
