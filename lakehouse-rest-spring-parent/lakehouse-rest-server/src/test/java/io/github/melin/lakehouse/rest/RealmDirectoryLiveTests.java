@@ -54,6 +54,7 @@ class RealmDirectoryLiveTests {
     private final HttpClient http = HttpClient.newHttpClient();
     private CoordinationLiveTests.Store admin;
     private boolean mysql;
+    private final BorrowTimes metrics = new BorrowTimes();
     @TempDir Path warehouse;
 
     private static String secret() {
@@ -198,7 +199,35 @@ class RealmDirectoryLiveTests {
         }
     }
 
+    // 仅记录压力窗口内的取票和作废。过滤器包含同步审计，响应可能在过滤器退出前已发送。
+    private static final class TimingFilter implements jakarta.servlet.Filter, org.springframework.core.Ordered {
+        final Map<String, RequestJdbcTrace> durations = new java.util.concurrent.ConcurrentHashMap<>();
+        final boolean profile = Boolean.parseBoolean(System.getenv("FRS_SQL_PROFILE"));
+        volatile boolean enabled;
+
+        @Override public int getOrder() { return HIGHEST_PRECEDENCE; }
+
+        @Override public void doFilter(jakarta.servlet.ServletRequest request, jakarta.servlet.ServletResponse response,
+                                       jakarta.servlet.FilterChain chain)
+                throws java.io.IOException, jakarta.servlet.ServletException {
+            String path = ((jakarta.servlet.http.HttpServletRequest) request).getRequestURI();
+            if (!enabled || !(TICKET.equals(path) || REVOKE.equals(path))) {
+                chain.doFilter(request, response);
+                return;
+            }
+            var cost = RequestJdbcTrace.begin(profile);
+            try {
+                chain.doFilter(request, response);
+            } finally {
+                cost.finish();
+                String trace = ((jakarta.servlet.http.HttpServletResponse) response).getHeader("X-Realm-Trace");
+                if (trace != null) durations.put(trace, cost);
+            }
+        }
+    }
+
     private class Node implements AutoCloseable {
+        final TimingFilter timing = new TimingFilter();
         final ConfigurableApplicationContext app;
         final Store store;
         final String base;
@@ -264,6 +293,22 @@ class RealmDirectoryLiveTests {
             }
             boot.addInitializers(context -> context.getEnvironment().getPropertySources()
                     .addFirst(new MapPropertySource("fixture", config)));
+            if (registry != null && System.getenv("FRS_LOAD_SECONDS") != null) {
+                // 首次借连接前安装。中途切换跟踪器会把已借出的连接从零时刻开始计算占用。
+                boot.addInitializers(ctx -> ctx.getBeanFactory().addBeanPostProcessor(
+                        new org.springframework.beans.factory.config.BeanPostProcessor() {
+                            @Override public Object postProcessBeforeInitialization(Object bean, String name) {
+                                if (bean instanceof com.zaxxer.hikari.HikariDataSource source) {
+                                    source.setMetricsTrackerFactory((poolName, stats) -> metrics);
+                                }
+                                return bean;
+                            }
+                        }));
+            }
+            if (registry != null && System.getenv("FRS_LOAD_RPS") != null) {
+                if (timing.profile) boot.addPrimarySources(java.util.List.of(RequestJdbcTrace.Config.class));
+                boot.addInitializers(ctx -> ctx.getBeanFactory().registerSingleton("loadTiming", timing));
+            }
             app = boot.run("--spring.profiles.active=test", "--server.port=0", "--server.address=127.0.0.1",
                     "--spring.jpa.hibernate.ddl-auto=validate", "--spring.flyway.enabled=false",
                     "--logging.level.root=WARN");
@@ -403,7 +448,11 @@ class RealmDirectoryLiveTests {
         long max;
 
         synchronized void record(long start) {
-            long time = (System.nanoTime() - start) / 1_000_000;
+            add(System.nanoTime() - start);
+        }
+
+        void add(long nanos) {
+            long time = nanos / 1_000_000;
             ms[(int) Math.min(time, ms.length - 1)]++;
             max = Math.max(max, time);
             count++;
@@ -433,6 +482,16 @@ class RealmDirectoryLiveTests {
         final java.util.concurrent.atomic.LongAdder borrows = new java.util.concurrent.atomic.LongAdder();
         final java.util.concurrent.atomic.LongAdder waitNanos = new java.util.concurrent.atomic.LongAdder();
         final java.util.concurrent.atomic.LongAdder heldMillis = new java.util.concurrent.atomic.LongAdder();
+
+        void reset() {
+            failures.set(0);
+            acquire.set(0);
+            usage.set(0);
+            borrows.reset();
+            waitNanos.reset();
+            heldMillis.reset();
+            delayed.reset();
+        }
 
         @Override public void recordConnectionAcquiredNanos(long nanos) {
             borrows.increment();
@@ -541,7 +600,14 @@ class RealmDirectoryLiveTests {
                 while (rows.next()) {
                     String sql = rows.getString(1);
                     if (sql == null) continue;
-                    var match = table.matcher(sql.toLowerCase(java.util.Locale.ROOT));
+                    String normalized = sql.stripLeading().toLowerCase(java.util.Locale.ROOT);
+                    if ((normalized.startsWith("set ") || normalized.startsWith("show "))
+                            && normalized.contains("isolation")) {
+                        result.merge("transaction_isolation", new SqlCost(rows.getLong(2), rows.getDouble(3)),
+                                SqlCost::plus);
+                        continue;
+                    }
+                    var match = table.matcher(normalized);
                     if (match.find()) {
                         result.merge(match.group(), new SqlCost(rows.getLong(2), rows.getDouble(3)), SqlCost::plus);
                     }
@@ -551,63 +617,80 @@ class RealmDirectoryLiveTests {
         return result;
     }
 
-    // 固定到达率，客户端积压也计入分位数。过载时明确失败，不丢弃慢请求。
+    private RealmLoadClient.Target target(Node n, String token) {
+        return new RealmLoadClient.Target(n.base, n.store.key, n.store.gatewayKey, n.store.host, n.store.db, token);
+    }
+
+    // 每窗启动独立 JVM，所有耗时都在各自进程内用单调时钟测量，通过回执关联。
     private void fixedRate(Node a, Node replica, Node b, String alice, String bob,
-                           java.util.concurrent.ExecutorService pool, BorrowTimes metrics, int seconds, int rate)
+                           BorrowTimes metrics, int seconds, int rate)
             throws Exception {
         assertTrue(rate >= 8 && rate <= 2000 && seconds > 0);
         for (int offset = 0; offset < seconds; offset += 60) {
             int total = rate * Math.min(60, seconds - offset);
             Times reads = new Times(), control = new Times(), writes = new Times(), rejected = new Times();
             Times queue = new Times();
-            var first = new java.util.concurrent.ConcurrentHashMap<String, Receipt>();
-            var other = new java.util.concurrent.ConcurrentHashMap<String, Receipt>();
-            var jobs = new java.util.concurrent.ExecutorCompletionService<Void>(pool);
-            int outstanding = 0;
+            var first = new HashMap<String, Receipt>();
+            var other = new HashMap<String, Receipt>();
+            var nodes = new Node[]{a, replica, b};
+            var targets = new RealmLoadClient.Target[]{target(a, alice), target(replica, alice), target(b, bob)};
+            Times schedule = new Times(), workers = new Times(), httpTime = new Times(), server = new Times();
+            int[] distribution = new int[3];
+            metrics.reset();
             long initial = epoch(a);
             boolean profiling = Boolean.parseBoolean(System.getenv("FRS_SQL_PROFILE"));
             var before = profiling ? profile(a, b) : Map.<String, SqlCost>of();
-            long start = System.nanoTime();
-            for (int i = 0; i < total; i++) {
-                long due = start + i * 1_000_000_000L / rate;
-                while (System.nanoTime() < due) {
-                    java.util.concurrent.locks.LockSupport.parkNanos(due - System.nanoTime());
-                    if (Thread.interrupted()) throw new InterruptedException();
-                }
-                // 按完成顺序回收，避免一条慢请求使已完成的任务也被计为积压。
-                for (var done = jobs.poll(); done != null; done = jobs.poll()) {
-                    done.get();
-                    outstanding--;
-                }
-                assertTrue(outstanding < 512, "固定速率请求积压超过 512");
-                boolean write = i % rate == 0;
-                Node n = write ? ((i / rate) % 2 == 0 ? a : replica) : (i % 4 == 3 ? b : (i % 2 == 0 ? a : replica));
-                jobs.submit(() -> {
-                    queue.record(due);
-                    var reply = n.send(write ? "POST" : "GET", write ? REVOKE : TICKET, n == b ? bob : alice,
-                            write ? Map.of() : null);
-                    var receipt = new Receipt(write ? "REVOKE" : "REQUEST", reply.statusCode());
-                    String trace = reply.headers().firstValue("X-Realm-Trace").orElseThrow();
-                    assertNull((n == b ? other : first).putIfAbsent(trace, receipt));
-                    if (!write && n != b && reply.statusCode() == 403) {
-                        rejected.record(due);
-                    } else {
-                        assertEquals(200, reply.statusCode());
-                        if (!write) verifyTicket(n, Json.readTree(reply.body()).path("token"));
-                        (write ? writes : n == b ? control : reads).record(due);
-                    }
-                    return null;
-                });
-                outstanding++;
+            RealmLoadClient.Sample[] samples;
+            try {
+                for (Node node : nodes) node.timing.enabled = true;
+                samples = RealmLoadClient.launch(new RealmLoadClient.Plan(targets, TICKET, REVOKE, rate, total));
+            } finally {
+                for (Node node : nodes) node.timing.enabled = false;
             }
-            while (outstanding-- > 0) jobs.take().get();
+
+            long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            var requests = new java.util.ArrayList<RequestJdbcTrace.Row>();
+            for (var sample : samples) {
+                var n = nodes[sample.node()];
+                var receipt = new Receipt(sample.write() ? "REVOKE" : "REQUEST", sample.status());
+                assertNull((n == b ? other : first).putIfAbsent(sample.trace(), receipt));
+                var durations = n.timing.durations;
+                while (!durations.containsKey(sample.trace())) {
+                    assertTrue(System.nanoTime() < deadline, "未找到对应的服务端耗时");
+                    Thread.sleep(5);
+                }
+                var cost = durations.remove(sample.trace());
+                if (!sample.write()) distribution[sample.node()]++;
+                queue.add(sample.schedule() + sample.queue());
+                if (!sample.write() && n != b && sample.status() == 403) {
+                    rejected.add(sample.elapsed());
+                } else {
+                    assertEquals(200, sample.status());
+                    (sample.write() ? writes : n == b ? control : reads).add(sample.elapsed());
+                    if (!sample.write() && n != b) {
+                        schedule.add(sample.schedule());
+                        workers.add(sample.queue());
+                        httpTime.add(sample.http());
+                        server.add(cost.service);
+                        if (profiling) requests.add(new RequestJdbcTrace.Row(sample, cost));
+                    }
+                }
+            }
+            assertTrue(Math.abs(distribution[0] - distribution[1]) <= 1);
+            System.out.printf("TIMING %s reads=%d/%d/%d scheduleP99=%d workerP99=%d httpP99=%d serverP99=%d%n",
+                    admin.vendor(), distribution[0], distribution[1], distribution[2], schedule.p99(), workers.p99(),
+                    httpTime.p99(), server.p99());
             if (profiling) {
                 var costs = profile(a, b);
+                RequestJdbcTrace.report(admin.vendor(), requests);
                 costs.replaceAll((name, cost) -> {
                     var old = before.getOrDefault(name, new SqlCost(0, 0));
                     return new SqlCost(cost.calls - old.calls, cost.millis - old.millis);
                 });
                 assertTrue(costs.get("lakehouse_realm_trace").calls > 0);
+                var isolation = costs.remove("transaction_isolation");
+                System.out.printf("ISOLATION %s statements=%d%n", admin.vendor(),
+                        isolation == null ? 0 : isolation.calls());
                 System.out.printf("POOL %s borrows=%d waitMs=%d heldMs=%d%n", admin.vendor(),
                         metrics.borrows.sumThenReset(), metrics.waitNanos.sumThenReset() / 1_000_000,
                         metrics.heldMillis.sumThenReset());
@@ -617,6 +700,7 @@ class RealmDirectoryLiveTests {
                         .forEach(e -> System.out.printf(java.util.Locale.ROOT, "SQL %s %s calls=%d ms=%.2f%n",
                                 admin.vendor(), e.getKey(), e.getValue().calls, e.getValue().millis));
             }
+            assertEquals(total, samples.length, "固定速率窗口未完成，检查积压保护日志");
             assertEquals(total, first.size() + other.size());
             assertEquals(total / rate, writes.count);
             assertTrue(reads.count > 0 && control.count > 0);
@@ -625,6 +709,7 @@ class RealmDirectoryLiveTests {
             assertEquals(0, metrics.failures.get());
             long acquire = metrics.acquire.getAndSet(0);
             long usage = metrics.usage.getAndSet(0);
+            assertTrue(usage < 86_400_000, "连接占用计时异常");
             long delayed = metrics.delayed.sumThenReset();
             verifyTraces(a, first);
             verifyTraces(b, other);
@@ -636,24 +721,40 @@ class RealmDirectoryLiveTests {
         }
     }
 
+    private void verifyRefresh(Node a, Node replica, String alice, String bob) throws Exception {
+        assertEquals(401, a.send("GET", TICKET, bob, null).statusCode());
+        var old = replica.call(200, "GET", TICKET, alice, null).get("token");
+        a.call(200, "POST", REVOKE, alice, Map.of());
+        var next = replica.call(200, "GET", TICKET, alice, null).get("token");
+        assertFalse(old.path("s3.session-token").equals(next.path("s3.session-token")), "作废后仍在复用旧票");
+        verifyTicket(replica, next);
+    }
+
     private void pressure(Node a, Node replica, Node b, String alice, String bob) throws Exception {
         setupLoad(a, alice);
         setupLoad(b, bob);
         compareLookup(a);
         assertEquals(401, b.send("GET", TICKET, alice, null).statusCode());
         int seconds = Integer.parseInt(System.getenv("FRS_LOAD_SECONDS"));
-        var metrics = new BorrowTimes();
-        for (Node node : java.util.List.of(a, replica, b)) {
-            node.app.getBean(com.zaxxer.hikari.HikariDataSource.class)
-                    .setMetricsTrackerFactory((name, stats) -> metrics);
-        }
+        metrics.reset();
         var pool = java.util.concurrent.Executors.newFixedThreadPool(32);
         var sources = java.util.List.of(a, replica, b).stream().map(node ->
                 node.app.getBean(com.zaxxer.hikari.HikariDataSource.class).getHikariPoolMXBean()).toList();
         try {
             String rate = System.getenv("FRS_LOAD_RPS");
             if (rate != null) {
-                fixedRate(a, replica, b, alice, bob, pool, metrics, seconds, Integer.parseInt(rate));
+                fixedRate(a, replica, b, alice, bob, metrics, seconds, Integer.parseInt(rate));
+                // 在计时窗口外覆盖已存在其他授权绑定时的判定及跨副本作废。
+                String key = UUID.randomUUID().toString();
+                a.store.sql.update("insert into lakehouse_oauth_binding(binding_key,payload_json,lock_version) "
+                        + "values (?, ?, 0)", key, "{}");
+                try {
+                    verifyRefresh(a, replica, alice, bob);
+                    assertEquals(0, epoch(b));
+                    assertEquals(0, metrics.failures.get());
+                } finally {
+                    a.store.sql.update("delete from lakehouse_oauth_binding where binding_key=?", key);
+                }
                 return;
             }
             for (int elapsed = 0; elapsed < seconds; elapsed += 60) {
@@ -701,12 +802,7 @@ class RealmDirectoryLiveTests {
                 assertEquals(initial + writes.count, epoch(a));
                 assertEquals(0, epoch(b));
                 assertTrue(reads.count > 0 && control.count > 0 && writes.count > 0);
-                assertEquals(401, a.send("GET", TICKET, bob, null).statusCode());
-                var old = replica.call(200, "GET", TICKET, alice, null).get("token");
-                a.call(200, "POST", REVOKE, alice, Map.of());
-                var next = replica.call(200, "GET", TICKET, alice, null).get("token");
-                assertFalse(old.path("s3.session-token").equals(next.path("s3.session-token")), "作废后仍在复用旧票");
-                verifyTicket(replica, next);
+                verifyRefresh(a, replica, alice, bob);
                 assertEquals(0, metrics.failures.get());
                 System.out.printf("LOAD %s sec=%d reads=%d p99=%d max=%d control=%d p99=%d max=%d "
                                 + "writes=%d p99=%d rejected=%d waiting=%d acquireMax=%d usageMax=%d%n",
