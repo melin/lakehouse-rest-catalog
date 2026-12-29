@@ -29,17 +29,18 @@ def wait_for(predicate, timeout=120):
 
 
 @contextlib.contextmanager
-def database(vendor, memory=False):
+def database(vendor, memory=False, profile=False):
     mysql = vendor == "mysql"
     image, internal, user, variable = (("mysql:8.0", 3306, "root", "MYSQL_ROOT_PASSWORD") if mysql
                                        else ("postgres:16", 5432, "postgres", "POSTGRES_PASSWORD"))
     password = secrets.token_hex(20)
     mount = "/var/lib/mysql" if mysql else "/var/lib/postgresql/data"
     ephemeral = ["--tmpfs", mount + ":rw,size=1024m"] if memory else []
+    options = ["-c", "shared_preload_libraries=pg_stat_statements"] if profile and not mysql else []
     container = subprocess.check_output([
         "docker", "run", "-d", "--pull=never", *ephemeral, "--label", "lakehouse.test=process-recovery",
         "-p", f"{HOST}::{internal}", "-e", variable, "-e", ("MYSQL_DATABASE" if mysql else "POSTGRES_DB")
-        + "=recovery", image], env=dict(os.environ, **{variable: password}), text=True).strip()
+        + "=recovery", image, *options], env=dict(os.environ, **{variable: password}), text=True).strip()
     try:
         port = int(subprocess.check_output(["docker", "port", container, str(internal)],
                                            text=True).strip().split(":")[-1])
@@ -534,6 +535,7 @@ if __name__ == "__main__":
     parser.add_argument("--vendor", choices=["mysql", "postgresql"])
     parser.add_argument("--pressure", action="store_true", help="双实例各 4 个池连接，32 个并发客户端")
     parser.add_argument("--batch-audit", action="store_true", help="在托管域压测中启用同步合并审计")
+    parser.add_argument("--sql-profile", action="store_true", help="在临时双库对比业务 SQL 和连接池耗时")
     parser.add_argument("--managed-rps", type=int, help="固定每秒总请求数，含一次作废，范围 8 至 2000")
     parser.add_argument("--managed-seconds", type=int, default=0,
                         help="在 --realms 下为每种数据库追加双域并发取票，单位秒")
@@ -545,6 +547,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.pressure and (args.realms or args.maintenance):
         parser.error("--pressure requires SINGLE mode")
+    if args.sql_profile and (not args.managed_rps or args.postgres_bin):
+        parser.error("--sql-profile requires --managed-rps and temporary Docker databases")
     if args.batch_audit and not args.managed_seconds:
         parser.error("--batch-audit requires --managed-seconds")
     if args.managed_rps is not None and (not args.managed_seconds or not 8 <= args.managed_rps <= 2000):
@@ -562,13 +566,17 @@ if __name__ == "__main__":
                 if vendor == "postgresql" and args.postgres_bin:
                     port, password = resources.enter_context(native_postgres(args.postgres_bin.resolve()))
                 else:
-                    sql, settings, port = resources.enter_context(database(vendor, bool(args.managed_seconds)))
+                    sql, settings, port = resources.enter_context(database(vendor, bool(args.managed_seconds), args.sql_profile))
                     sql("create database realmops")
+                    if args.sql_profile and vendor == "postgresql":
+                        sql("create extension pg_stat_statements")
                     password = settings["SPRING_DATASOURCE_PASSWORD"]
                 if vendor == "mysql":
                     clean.update(FRS_MYSQL_PORT=str(port), MYSQL_ROOT_PASSWORD=password)
                 else:
                     clean.update(FRS_POSTGRES_PORT=str(port), POSTGRES_PASSWORD=password)
+            if args.sql_profile:
+                clean["FRS_SQL_PROFILE"] = "true"
             if args.batch_audit:
                 clean["FRS_LOAD_BATCH_AUDIT"] = "true"
             if args.managed_rps:

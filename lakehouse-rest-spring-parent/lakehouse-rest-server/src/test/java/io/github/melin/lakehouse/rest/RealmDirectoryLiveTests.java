@@ -430,11 +430,18 @@ class RealmDirectoryLiveTests {
 
         final java.util.concurrent.atomic.LongAdder delayed = new java.util.concurrent.atomic.LongAdder();
 
+        final java.util.concurrent.atomic.LongAdder borrows = new java.util.concurrent.atomic.LongAdder();
+        final java.util.concurrent.atomic.LongAdder waitNanos = new java.util.concurrent.atomic.LongAdder();
+        final java.util.concurrent.atomic.LongAdder heldMillis = new java.util.concurrent.atomic.LongAdder();
+
         @Override public void recordConnectionAcquiredNanos(long nanos) {
+            borrows.increment();
+            waitNanos.add(nanos);
             if (nanos >= 1_000_000L) delayed.increment();
             acquire.accumulateAndGet(nanos / 1_000_000, Math::max);
         }
         @Override public void recordConnectionUsageMillis(long ms) {
+            heldMillis.add(ms);
             usage.accumulateAndGet(ms, Math::max);
         }
         @Override public void recordConnectionTimeout() { failures.incrementAndGet(); }
@@ -512,6 +519,38 @@ class RealmDirectoryLiveTests {
         }
     }
 
+    private record SqlCost(long calls, double millis) {
+        SqlCost plus(SqlCost other) {
+            return new SqlCost(calls + other.calls, millis + other.millis);
+        }
+    }
+
+    // 只读两个临时 MEMBER 库的累计值，按窗口差分。不清空实例统计，不输出 SQL 和参数。
+    private Map<String, SqlCost> profile(Node a, Node b) throws Exception {
+        String query = mysql
+                ? "select digest_text,count_star,sum_timer_wait/1000000000 from "
+                    + "performance_schema.events_statements_summary_by_digest where schema_name in (?,?)"
+                : "select query,calls,total_exec_time from pg_stat_statements where dbid in "
+                    + "(select oid from pg_database where datname in (?,?))";
+        var table = java.util.regex.Pattern.compile("lakehouse_[a-z0-9_]+");
+        var result = new java.util.HashMap<String, SqlCost>();
+        try (var conn = admin.connect("recovery"); var stmt = conn.prepareStatement(query)) {
+            stmt.setString(1, a.store.db);
+            stmt.setString(2, b.store.db);
+            try (var rows = stmt.executeQuery()) {
+                while (rows.next()) {
+                    String sql = rows.getString(1);
+                    if (sql == null) continue;
+                    var match = table.matcher(sql.toLowerCase(java.util.Locale.ROOT));
+                    if (match.find()) {
+                        result.merge(match.group(), new SqlCost(rows.getLong(2), rows.getDouble(3)), SqlCost::plus);
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
     // 固定到达率，客户端积压也计入分位数。过载时明确失败，不丢弃慢请求。
     private void fixedRate(Node a, Node replica, Node b, String alice, String bob,
                            java.util.concurrent.ExecutorService pool, BorrowTimes metrics, int seconds, int rate)
@@ -526,6 +565,8 @@ class RealmDirectoryLiveTests {
             var jobs = new java.util.concurrent.ExecutorCompletionService<Void>(pool);
             int outstanding = 0;
             long initial = epoch(a);
+            boolean profiling = Boolean.parseBoolean(System.getenv("FRS_SQL_PROFILE"));
+            var before = profiling ? profile(a, b) : Map.<String, SqlCost>of();
             long start = System.nanoTime();
             for (int i = 0; i < total; i++) {
                 long due = start + i * 1_000_000_000L / rate;
@@ -560,6 +601,22 @@ class RealmDirectoryLiveTests {
                 outstanding++;
             }
             while (outstanding-- > 0) jobs.take().get();
+            if (profiling) {
+                var costs = profile(a, b);
+                costs.replaceAll((name, cost) -> {
+                    var old = before.getOrDefault(name, new SqlCost(0, 0));
+                    return new SqlCost(cost.calls - old.calls, cost.millis - old.millis);
+                });
+                assertTrue(costs.get("lakehouse_realm_trace").calls > 0);
+                System.out.printf("POOL %s borrows=%d waitMs=%d heldMs=%d%n", admin.vendor(),
+                        metrics.borrows.sumThenReset(), metrics.waitNanos.sumThenReset() / 1_000_000,
+                        metrics.heldMillis.sumThenReset());
+                costs.entrySet().stream().filter(e -> e.getValue().calls > 0)
+                        .sorted(java.util.Comparator.comparingDouble((Map.Entry<String, SqlCost> e) ->
+                                e.getValue().millis).reversed()).limit(12)
+                        .forEach(e -> System.out.printf(java.util.Locale.ROOT, "SQL %s %s calls=%d ms=%.2f%n",
+                                admin.vendor(), e.getKey(), e.getValue().calls, e.getValue().millis));
+            }
             assertEquals(total, first.size() + other.size());
             assertEquals(total / rate, writes.count);
             assertTrue(reads.count > 0 && control.count > 0);
