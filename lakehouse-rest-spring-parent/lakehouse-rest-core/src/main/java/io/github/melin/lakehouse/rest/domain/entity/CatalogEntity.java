@@ -130,4 +130,8 @@ public class CatalogEntity extends AuditedEntity {
     @Column(name = "entity_version", nullable = false,
             comment = "乐观并发版本号，对应管理 API 的 entityVersion")
     private int entityVersion;
+
+    // 仅作废凭据时递增，不影响管理 API 的乐观锁及待清理任务绑定的目录版本。
+    @Column(name = "credential_epoch", nullable = false, columnDefinition = "bigint default 0")
+    private long credentialEpoch;
 }

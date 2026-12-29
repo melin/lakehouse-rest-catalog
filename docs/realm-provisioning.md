@@ -20,7 +20,7 @@ python3 scripts/realm.py init --jar "$JAR" --mode MEMBER \
   --database catalog_team_a --legacy retired_team_a
 ```
 
-脚本校验目标库名后执行 Flyway 至 V23，MEMBER 再执行 realm-member.sql 和 realm-work.sql，最后通过对应方言的切换脚本进入 CONTROL_V2 或 MEMBER_V2。输出 JSON 中的 storeId 是该物理库 UUID。对已完成的同模式库重跑会校验并返回原 UUID。拒绝直接接管已有 DEFAULT 库、转换模式或修复不完整迁移。若 DDL 部分成功或门禁失败，先由 DBA 核实状态，按切换手册处理，不得跳过门禁手工改标记。初始化后及时移除运维环境的 DBA 凭据。
+脚本校验目标库名后执行 Flyway 至 V24，MEMBER 再执行 realm-member.sql 和 realm-work.sql，最后通过对应方言的切换脚本进入 CONTROL_V2 或 MEMBER_V2。输出 JSON 中的 storeId 是该物理库 UUID。对已完成的同模式库重跑会校验并返回原 UUID。拒绝直接接管已有 DEFAULT 库、转换模式或修复不完整迁移。若 DDL 部分成功或门禁失败，先由 DBA 核实状态，按切换手册处理，不得跳过门禁手工改标记。初始化后及时移除运维环境的 DBA 凭据。
 
 ## 注册和首次激活
 

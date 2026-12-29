@@ -59,6 +59,7 @@ USE `lakehouse_catalog`;
 
     create table lakehouse_catalog (
         entity_version integer not null comment '乐观并发版本号，对应管理 API 的 entityVersion',
+        credential_epoch bigint default 0 not null,
         static_credentials_disabled bit default false not null comment '停用目录静态凭据，保留密文',
         created_at bigint comment '创建时刻（epoch 毫秒）',
         updated_at bigint comment '最后更新时刻（epoch 毫秒）',

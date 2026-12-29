@@ -13,7 +13,7 @@ helm upgrade --install lc deploy/helm/lakehouse-catalog -n "$NS" \
 
 ## 新建 CONTROL 和 MEMBER
 
-只使用 V23 且包含任务隔离功能的服务端 JAR 与同版本镜像。先按[初始化和注册步骤](../../../docs/realm-provisioning.md)切换独立空库。不要把存量 DEFAULT 库或既有 SINGLE Release 直接改成托管模式。以下示例在仓库根目录执行。
+只使用 V24 且包含任务隔离功能的服务端 JAR 与同版本镜像。先按[初始化和注册步骤](../../../docs/realm-provisioning.md)切换独立空库。不要把存量 DEFAULT 库或既有 SINGLE Release 直接改成托管模式。以下示例在仓库根目录执行。
 
 每个 Release 有自己的 prod Secret，提供以下环境变量。密码和令牌不要写进 values、命令行或仓库。
 

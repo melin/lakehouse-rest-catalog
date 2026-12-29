@@ -121,7 +121,7 @@ public final class RealmStore {
                 .locations("classpath:db/migration/" + vendor).load();
         if (fresh) flyway.migrate();
         flyway.validate();
-        require("23".equals(flyway.info().current().getVersion().getVersion()), "expected V23");
+        require("24".equals(flyway.info().current().getVersion().getVersion()), "expected V24");
         try (var c = DriverManager.getConnection(url, user, password)) {
             id = UUID.fromString(scalar(c, "select instance_id" + MARKER)).toString();
             if (member && fresh) {

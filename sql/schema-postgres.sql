@@ -124,6 +124,7 @@
 
     create table lakehouse_catalog (
         entity_version integer not null,
+        credential_epoch bigint default 0 not null,
         static_credentials_disabled boolean default false not null,
         created_at bigint,
         updated_at bigint,

@@ -53,7 +53,7 @@ def init(args):
         # JDBC 异常可能回显连接信息，限制诊断为类名和本工具的固定错误。
         errors = re.findall(r"(?:Exception in thread \"main\" |Caused by: )([\w.]+)", result.stderr)
         reason = next((x for x in ["not an empty store", "separate accounts required", "cutover refused",
-                                   "guard mismatch", "quota mismatch", "catalog exists", "expected V23"]
+                                   "guard mismatch", "quota mismatch", "catalog exists", "expected V23", "expected V24"]
                        if x in result.stderr), errors[-1] if errors else "JDK/JAR")
         raise ValueError(f"初始化失败 ({reason})，请检查目标库、迁移历史和门禁。不会自动重建或清理")
     identity = re.search(r"^STORE=([0-9a-f-]{36})$", result.stdout, re.M)
