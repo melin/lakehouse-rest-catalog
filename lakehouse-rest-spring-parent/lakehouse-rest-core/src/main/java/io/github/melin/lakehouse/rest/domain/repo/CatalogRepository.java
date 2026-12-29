@@ -20,8 +20,10 @@ public interface CatalogRepository extends JpaRepository<CatalogEntity, String> 
     // 取票可能跨越停用和恢复。独立读取已提交版本，避开调用事务的旧快照和一级缓存。
     @org.springframework.transaction.annotation.Transactional(readOnly = true,
             propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
-    @Query("select c.entityVersion from CatalogEntity c where c.id = :id and c.staticCredentialsDisabled = false")
-    Optional<Integer> activeCredentialVersion(@Param("id") String id);
+    @Query("select count(c) > 0 from CatalogEntity c where c.id = :id and c.staticCredentialsDisabled = false"
+            + " and c.entityVersion = :version and c.credentialEpoch = :epoch")
+    boolean activeCredentialVersion(@Param("id") String id, @Param("version") int version,
+                                    @Param("epoch") long epoch);
 
     List<CatalogEntity> findAllByOrderByPrefixAsc();
 

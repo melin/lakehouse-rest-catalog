@@ -74,7 +74,8 @@ public class StorageRuntimePolicy {
         if (platform) StorageAuthentication.check(config, properties);
         if (catalog.isStaticCredentialsDisabled()
                 || ((platform || StorageConfigs.hasCredentials(config))
-                && catalogs.activeCredentialVersion(catalog.getId()).orElse(-1) != catalog.getEntityVersion())) {
+                && !catalogs.activeCredentialVersion(catalog.getId(), catalog.getEntityVersion(),
+                        catalog.getCredentialEpoch()))) {
             throw ApiException.forbidden("Static credentials are disabled or catalog configuration has changed");
         }
     }

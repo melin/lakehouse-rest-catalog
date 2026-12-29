@@ -63,9 +63,9 @@ public class StorageCredentialCache {
 
     private final RestServerProperties properties;
 
-    /** 目录 ID 保留在首段供批量失效使用，版本隔开其他实例在停用前缓存的票。 */
+    /** 目录 ID 保留在首段供批量失效使用，配置版本隔离停用前的票，凭据代数隔离跨实例作废前的票。 */
     public static String scope(CatalogEntity catalog) {
-        return catalog.getId() + "|" + catalog.getEntityVersion();
+        return catalog.getId() + "|" + catalog.getEntityVersion() + "|" + catalog.getCredentialEpoch();
     }
 
     /** 访问序映射，容量由 {@code maxEntries} 约束。 */

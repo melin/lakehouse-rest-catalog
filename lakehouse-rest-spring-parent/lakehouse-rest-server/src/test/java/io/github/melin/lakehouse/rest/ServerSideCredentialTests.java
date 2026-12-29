@@ -305,8 +305,8 @@ class ServerSideCredentialTests {
 
     private static CatalogRepository activeCatalogs() {
         CatalogRepository repository = org.mockito.Mockito.mock(CatalogRepository.class);
-        org.mockito.Mockito.when(repository.activeCredentialVersion(org.mockito.Mockito.anyString()))
-                .thenReturn(java.util.Optional.of(0));
+        org.mockito.Mockito.when(repository.activeCredentialVersion(org.mockito.Mockito.anyString(),
+                        org.mockito.Mockito.eq(0), org.mockito.Mockito.eq(0L))).thenReturn(true);
         return repository;
     }
 

@@ -491,14 +491,18 @@ public class ManagementCatalogService {
      * <p>并发地，若此刻正好有一次签发在途，它的结果不会写回缓存（缓存里的作废代数
      * 会把它挡掉）——也就是说这里之后的下一次读表一定重新签发。
      */
+    @Transactional
     public CachedCredentialRevocation revokeCachedCredentials(String catalogName) {
-        CatalogEntity entity = require(catalogName);
+        CatalogEntity entity = lockForUpdate(catalogName);
+        // 通过目录行锁串行化多实例作废。其他进程在下一次取票时读取已提交的代数。
+        entity.setCredentialEpoch(Math.incrementExact(entity.getCredentialEpoch()));
+        catalogRepository.flush();
         int cleared = credentialCache.invalidateCatalog(entity.getId());
         log.info("revoked {} cached credentials for catalog {}", cleared, catalogName);
         return new CachedCredentialRevocation(catalogName, cleared, true,
-                "cached credentials dropped; the next table read mints a new one. Tokens already"
-                        + " handed out stay valid until their own expiry (no cloud offers per-token"
-                        + " revocation) — to cut that window, lower lakehouse.rest.credential.ttl-seconds,"
+                "local cache cleared and catalog credential epoch advanced. Tokens already"
+                        + " handed out stay valid until their own expiry unless revoked by the provider."
+                        + " To cut that window, lower lakehouse.rest.credential.ttl-seconds,"
                         + " rotate the key pair stored on the catalog, or deny at the cloud side"
                         + " (time window / source identity / VPC endpoint)");
     }

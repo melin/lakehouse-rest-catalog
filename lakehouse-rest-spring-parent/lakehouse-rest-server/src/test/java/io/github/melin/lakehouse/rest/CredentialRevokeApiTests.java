@@ -1,6 +1,7 @@
 package io.github.melin.lakehouse.rest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -87,6 +88,7 @@ class CredentialRevokeApiTests {
         created.add(prefix);
         seedTable(prefix);
 
+        var before = catalogRepository.findByPrefix(prefix).orElseThrow();
         JsonNode first = token(prefix);
         JsonNode second = token(prefix);
         assertEquals(first.get("accessKeySecret").asString(), second.get("accessKeySecret").asString(),
@@ -101,12 +103,20 @@ class CredentialRevokeApiTests {
         assertTrue(receipt.get("note").asString().contains("stay valid"),
                 receipt.get("note").asString());
 
+        var after = catalogRepository.findByPrefix(prefix).orElseThrow();
+        assertEquals(before.getCredentialEpoch() + 1, after.getCredentialEpoch());
+        assertEquals(before.getEntityVersion(), after.getEntityVersion());
+        assertFalse(catalogRepository.activeCredentialVersion(before.getId(), before.getEntityVersion(),
+                before.getCredentialEpoch()));
+        assertTrue(catalogRepository.activeCredentialVersion(after.getId(), after.getEntityVersion(),
+                after.getCredentialEpoch()));
         JsonNode third = token(prefix);
         assertNotEquals(second.get("accessKeySecret").asString(),
                 third.get("accessKeySecret").asString(),
                 "作废之后下一次读表必须重新签发");
 
         JsonNode again = json(200, "POST", M + "/" + prefix + "/credentials/revoke", null);
+        assertEquals(after.getCredentialEpoch() + 1, catalogRepository.findByPrefix(prefix).orElseThrow().getCredentialEpoch());
         assertEquals(1, again.get("invalidatedEntries").asInt(),
                 "第二次作废清掉的是刚刚那张新票；清到 0 也是正常的，接口照常 200");
     }
