@@ -421,13 +421,20 @@ ManagementSqlException: table grants require a qualified name of the form
 | `CATALOG` | `ALL`、`ALTER`、`DROP`、`GRANT`、`CREATEDATABASE` |
 | `CATALOG_ALL` | `ALL`、`DESCRIBE`、`ALTER`、`DROP`、`GRANT`、`CREATETABLE`、`CREATEVIEW`、`CREATEFUNCTION`、`LIST`、`SELECT`、`UPDATE`、`USE_CREDENTIAL`、`USE_SECRET` |
 | `DATABASE` | `ALL`、`DESCRIBE`、`ALTER`、`DROP`、`GRANT`、`CREATETABLE`、`CREATEVIEW`、`CREATEFUNCTION`、`LIST` |
-| `DATABASE_ALL` | `ALL`、`SELECT`、`UPDATE`、`ALTER`、`DROP`、`GRANT`、`USE_CREDENTIAL`、`USE_SECRET` |
+| `DATABASE_ALL` | `ALL`、`DESCRIBE`、`SELECT`、`UPDATE`、`ALTER`、`DROP`、`GRANT`、`USE_CREDENTIAL`、`USE_SECRET` |
 | `TABLE` | `ALL`、`SELECT`、`UPDATE`、`ALTER`、`DROP`、`GRANT`、`DESCRIBE`、`USE_CREDENTIAL`、`USE_SECRET` |
 | `VIEW` | `ALL`、`SELECT`、`ALTER`、`DROP`、`GRANT`、`DESCRIBE` |
 | `FUNCTION` | `ALL`、`SELECT`、`ALTER`、`DROP`、`GRANT`、`DESCRIBE` |
 | `COLUMN` | `SELECT` |
 
 `ALL` 是该资源类型允许的全部 access 的并集。
+
+本平台支持对已有和新建的库内对象统一授予元数据查看权限。查看库本身、列举对象和访问数据需要另行授权。
+
+```sql
+GRANT DESCRIBE ON DATABASE_ALL sales IN CATALOG paimon TO ROLE sales_reader;
+REVOKE DESCRIBE ON DATABASE_ALL sales IN CATALOG paimon FROM ROLE sales_reader;
+```
 
 其中 `USE_CREDENTIAL` / `USE_SECRET` 是本服务端的两个扩展词（官方 12 项 + 2）：
 前者是「能取票」，后者是「票里可以含目录里存的长期密钥」，两者并列、互不蕴含。

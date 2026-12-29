@@ -159,7 +159,8 @@ class ManagementSqlParsingTests {
     assertEquals("role:sales_writer", database.principal)
 
     val wholeDatabase = parseAs[GrantPermissionsCommand](
-      "GRANT SELECT ON DATABASE_ALL sales IN CATALOG paimon TO ROLE sales_reader")
+      "GRANT SELECT, DESCRIBE ON DATABASE_ALL sales IN CATALOG paimon TO ROLE sales_reader")
+    assertEquals(Seq("SELECT", "DESCRIBE"), wholeDatabase.accesses)
     assertEquals("DATABASE_ALL", wholeDatabase.resource.`type`())
     assertEquals("sales", wholeDatabase.resource.database())
   }
