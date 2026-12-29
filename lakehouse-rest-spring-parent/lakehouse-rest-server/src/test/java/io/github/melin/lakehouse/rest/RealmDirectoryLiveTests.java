@@ -95,6 +95,41 @@ class RealmDirectoryLiveTests {
                 new ResourceDatabasePopulator(new ClassPathResource("realm-member.sql"), new ClassPathResource("realm-work.sql")).execute(source);
             }
             fenceLegacyAccess();
+            // 在已完成模式切换的旧库上升级，两个成员刻意复用相同目录 ID 和名称。
+            String legacyStore = secretUuid();
+            if (key.equals("OPS")) {
+                new ResourceDatabasePopulator(new ClassPathResource("realm-control.sql")).execute(source);
+                sql.update("insert into lakehouse_realm_directory "
+                        + "(realm_id,instance_id,realm_key,store_id,state_value,realm_revision) "
+                        + "values (7,?,'LEGACY',?,'PAUSED',9)", storeId, legacyStore);
+                sql.update("insert into lakehouse_realm_route(realm_id,gateway_host) values (7,'legacy.catalog.test')");
+            } else {
+                sql.update("insert into lakehouse_catalog(id,prefix_value,entity_version,warehouse,catalog_type) "
+                        + "values ('legacy','legacy',7,?,'INTERNAL')", warehouse.resolve(db).resolve("legacy").toUri().toString());
+            }
+            var upgrade = local.migration(db, 24);
+            assertEquals(1, upgrade.migrate().migrationsExecuted);
+            assertEquals(0, upgrade.migrate().migrationsExecuted);
+            upgrade.validate();
+            assertEquals(storeId, sql.queryForObject("select instance_id from lakehouse_realm", String.class));
+            assertEquals(key.equals("OPS") ? "CONTROL_V2" : "MEMBER_V2",
+                    sql.queryForObject("select state_value from lakehouse_realm", String.class));
+            if (key.equals("OPS")) {
+                assertEquals(legacyStore, sql.queryForObject("select d.store_id from lakehouse_realm_directory d "
+                        + "join lakehouse_realm_route r on d.realm_id=r.realm_id where d.realm_id=7 "
+                        + "and d.instance_id=? and d.realm_key='LEGACY' and d.state_value='PAUSED' "
+                        + "and d.realm_revision=9 and r.gateway_host='legacy.catalog.test'", String.class, storeId));
+                // 移除升级夹具，继续执行原有空注册库、创建和分页断言。
+                assertEquals(1, sql.update("delete from lakehouse_realm_route where realm_id=7"));
+                assertEquals(1, sql.update("delete from lakehouse_realm_directory where realm_id=7"));
+            } else {
+                assertEquals(0L, legacyEpoch());
+            }
+        }
+
+        long legacyEpoch() {
+            return sql.queryForObject("select credential_epoch from lakehouse_catalog "
+                    + "where id='legacy' and entity_version=7", Long.class);
         }
 
         private void fenceLegacyAccess() throws Exception {
@@ -479,6 +514,12 @@ class RealmDirectoryLiveTests {
                 first.call(404, "GET", "/console/realm/index.html", alice, null);
                 ops.call(403, "GET", list, alice, null);
                 String bob = other.login();
+                String revoke = MGMT + "catalogs/legacy/credentials/revoke";
+                first.call(200, "POST", revoke, alice, Map.of());
+                assertEquals(1L, a.legacyEpoch());
+                assertEquals(0L, b.legacyEpoch());
+                other.call(401, "POST", revoke, alice, Map.of());
+                assertEquals(0L, b.legacyEpoch());
                 var info = first.call(200, "GET", INFO, alice, null);
                 assertEquals(a.key, info.get("realmKey").asString());
                 assertEquals(2, info.get("realmRevision").asLong());

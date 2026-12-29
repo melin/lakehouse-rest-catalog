@@ -1939,6 +1939,7 @@ FRS-0184 通过
 
 - 场景验收 FRS-0186 · FRS-0186-01 同名对象 · 通过 · RealmDirectoryLiveTests 验证同名主体、角色、目录和表，比较分页总数、跨域页令牌、独立数据预览和脱敏。ManagedRealmTests 验证预览游标拒绝跨域和旧修订。[部署回归](realm-deployment.md)确认 CONTROL 不写入业务初始数据。
 - 场景验收 FRS-0186 · FRS-0186-02 越界引用 · 通过 · 双库验证外域表 ID 预览返回 404，外域主体授权被外键拒绝，未解析内部血缘被拒绝且无运行记录。
+- 场景验收 FRS-0186 · FRS-0186-03 V24 存量库隔离 · 通过 · MySQL、PostgreSQL 分别核对注册库路由与修订、双成员独立代数、SINGLE 三协议存量表及取票。 [双库升级与并发取票](v24-realm-pressure.md)
 
 FRS-0186 通过
 

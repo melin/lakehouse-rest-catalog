@@ -503,14 +503,31 @@ if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Do not disable assertions")
     parser = argparse.ArgumentParser()
-    parser.add_argument("--vendor", choices=["mysql", "postgresql"], required=True)
+    parser.add_argument("--vendor", choices=["mysql", "postgresql"])
     parser.add_argument("--pressure", action="store_true", help="双实例各 4 个池连接，32 个并发客户端")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--realms", action="store_true", help="双库 CONTROL、MEMBER 升级及跨域隔离")
     mode.add_argument("--maintenance", action="store_true")
     mode.add_argument("--from-v23", type=Path, help="用指定的本地 V23 服务端 JAR 写入旧目录再升级")
     args = parser.parse_args()
-    if args.pressure and args.maintenance:
+    if args.pressure and (args.realms or args.maintenance):
         parser.error("--pressure requires SINGLE mode")
+    if args.realms:
+        if args.vendor:
+            parser.error("--realms always runs both databases")
+        with database("mysql") as (my, env, port), database("postgresql") as (pg, settings, pgport):
+            my("create database realmops")
+            pg("create database realmops")
+            clean = {k: v for k, v in os.environ.items() if not k.startswith(("SPRING_", "LAKEHOUSE_", "FRS_"))}
+            clean.update(FRS_MYSQL_PORT=str(port), FRS_POSTGRES_PORT=str(pgport),
+                         MYSQL_ROOT_PASSWORD=env["SPRING_DATASOURCE_PASSWORD"],
+                         POSTGRES_PASSWORD=settings["SPRING_DATASOURCE_PASSWORD"])
+            subprocess.run(["mvn", "-o", "-B", "-ntp", "-pl", ":lakehouse-rest-server", "-am", "test",
+                            "-Dfrontend.skip=true", "-Dsurefire.failIfNoSpecifiedTests=false",
+                            "-Dtest=RealmDirectoryLiveTests", "-Dfrs.directory=true"], cwd=ROOT, env=clean, check=True)
+        raise SystemExit(0)
+    if not args.vendor:
+        parser.error("specify --vendor or --realms")
     with database(args.vendor) as (query, settings, target):
         if args.maintenance:
             maintenance(query, settings)

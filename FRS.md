@@ -173,7 +173,7 @@
 | FRS-0183 | sensitive-data | [Spark 远程敏感数据扫描](openspec/specs/sensitive-data/spec.md#requirement-spark-远程敏感数据扫描) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0183) |
 | FRS-0184 | realm | [Realm 生命周期](openspec/specs/realm/spec.md#requirement-realm-生命周期) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0184) |
 | FRS-0185 | realm | [Realm 路由与默认域](openspec/specs/realm/spec.md#requirement-realm-路由与默认域) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0185) |
-| FRS-0186 | realm | [Realm 数据隔离](openspec/specs/realm/spec.md#requirement-realm-数据隔离) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0186) |
+| FRS-0186 | realm | [Realm 数据隔离](openspec/specs/realm/spec.md#requirement-realm-数据隔离) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0186) |
 | FRS-0187 | realm | [Realm 身份认证](openspec/specs/realm/spec.md#requirement-realm-身份认证) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0187) |
 | FRS-0188 | realm | [角色范围令牌](openspec/specs/realm/spec.md#requirement-角色范围令牌) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0188) |
 | FRS-0189 | realm | [客户端授权上限与委托](openspec/specs/realm/spec.md#requirement-客户端授权上限与委托) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0189) |
