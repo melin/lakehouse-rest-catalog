@@ -99,7 +99,8 @@ final class RequestJdbcTrace {
         final long requested;
         final long acquired = System.nanoTime();
         long released, txStart, tx, sql, control, longest;
-        int statements;
+        int statements, versionReads;
+        long versionNanos;
         String slowest = "none";
 
         Lease(long requested) { this.requested = requested; }
@@ -131,6 +132,9 @@ final class RequestJdbcTrace {
             }
             if (!(value instanceof Statement stmt)) return value;
             String group = args != null && args[0] instanceof String text ? category(text) : "other";
+            boolean versionQuery = "lakehouse_catalog".equals(group) && args[0] instanceof String sqlText
+                    && sqlText.toLowerCase(Locale.ROOT).contains("credential_epoch")
+                    && sqlText.toLowerCase(Locale.ROOT).contains("count(");
             Class<?> type = stmt instanceof CallableStatement ? CallableStatement.class
                     : stmt instanceof PreparedStatement ? PreparedStatement.class : Statement.class;
             return Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{type}, (proxy, op, params) -> {
@@ -140,6 +144,10 @@ final class RequestJdbcTrace {
                     return invoke(stmt, op, params);
                 } finally {
                     long elapsed = System.nanoTime() - begin;
+                    if (versionQuery) {
+                        versionReads++;
+                        versionNanos += elapsed;
+                    }
                     statements++;
                     sql += elapsed;
                     if (elapsed > longest) {
@@ -178,6 +186,18 @@ final class RequestJdbcTrace {
                     group.stream().mapToLong(Row::sql).sum() / 1000000,
                     group.stream().mapToLong(Row::control).sum() / 1000000);
         }
+        // 固定速率夹具使用带密钥的 S3 目录，每次成功取票都必须在本请求中复查版本。
+        if (rows.stream().anyMatch(row -> row.trace.leases.stream().noneMatch(lease -> lease.versionReads > 0))) {
+            throw new AssertionError("成功取票缺少目录版本复查");
+        }
+        // 只把专用于代次复查的借用计入复查排队，复用判权连接时不能重复计算。
+        var checks = rows.stream().flatMap(row -> row.trace.leases.stream())
+                .filter(lease -> lease.versionReads > 0).toList();
+        var dedicated = checks.stream().filter(lease -> lease.statements == lease.versionReads).toList();
+        System.out.printf("VERSION %s reads=%d dedicated=%d waitUs=%d sqlUs=%d%n", vendor,
+                checks.stream().mapToInt(lease -> lease.versionReads).sum(), dedicated.size(),
+                dedicated.stream().mapToLong(lease -> lease.acquired - lease.requested).sum() / 1000,
+                checks.stream().mapToLong(lease -> lease.versionNanos).sum() / 1000);
         for (Control op : Control.values()) {
             var leases = rows.stream().flatMap(row -> row.trace.leases.stream());
             var totals = leases.mapToLong(l -> l.elapsed[op.ordinal()]).summaryStatistics();
