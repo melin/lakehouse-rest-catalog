@@ -238,6 +238,9 @@ class RealmDirectoryLiveTests {
                 config.put("lakehouse.realm.mode", "MEMBER");
                 config.put("lakehouse.realm.key", store.key);
                 if (System.getenv("FRS_LOAD_SECONDS") != null) {
+                    if (Boolean.parseBoolean(System.getenv("FRS_LOAD_BATCH_AUDIT"))) {
+                        config.put("lakehouse.realm.batch-audit", true);
+                    }
                     String endpoint = System.getenv("FRS_LOAD_S3");
                     String sts = System.getenv("FRS_LOAD_STS");
                     String auth = "lakehouse.rest.storage.authentication.";
@@ -406,6 +409,10 @@ class RealmDirectoryLiveTests {
             count++;
         }
 
+        long slow() {
+            return java.util.Arrays.stream(ms, 1000, ms.length).sum();
+        }
+
         long p99() {
             long n = 0;
             for (int i = 0; i < ms.length; i++) {
@@ -421,7 +428,10 @@ class RealmDirectoryLiveTests {
         final java.util.concurrent.atomic.AtomicLong usage = new java.util.concurrent.atomic.AtomicLong();
         final java.util.concurrent.atomic.AtomicLong failures = new java.util.concurrent.atomic.AtomicLong();
 
+        final java.util.concurrent.atomic.LongAdder delayed = new java.util.concurrent.atomic.LongAdder();
+
         @Override public void recordConnectionAcquiredNanos(long nanos) {
+            if (nanos >= 1_000_000L) delayed.increment();
             acquire.accumulateAndGet(nanos / 1_000_000, Math::max);
         }
         @Override public void recordConnectionUsageMillis(long ms) {
@@ -476,6 +486,99 @@ class RealmDirectoryLiveTests {
         }
     }
 
+    private record Receipt(String operation, int status) {}
+
+    // 用回执逐条核对持久化结果，不把 HTTP 成功当成审计成功。
+    private void verifyTraces(Node node, Map<String, Receipt> expected) throws Exception {
+        var ids = new java.util.ArrayList<>(expected.keySet());
+        for (int i = 0; i < ids.size(); i += 256) {
+            var part = ids.subList(i, Math.min(ids.size(), i + 256));
+            String sql = "select trace_id,operation_name,http_status from lakehouse_realm_trace where trace_id in ("
+                    + String.join(",", java.util.Collections.nCopies(part.size(), "?")) + ")";
+            long limit = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            while (true) {
+                var rows = node.store.sql.queryForList(sql, part.toArray());
+                if (rows.size() == part.size()) {
+                    for (var row : rows) {
+                        var trace = expected.get(row.get("trace_id"));
+                        assertEquals(trace.operation(), row.get("operation_name"));
+                        assertEquals(trace.status(), ((Number) row.get("http_status")).intValue());
+                    }
+                    break;
+                }
+                assertTrue(System.nanoTime() < limit, "审计回执未全部落库");
+                Thread.sleep(50);
+            }
+        }
+    }
+
+    // 固定到达率，客户端积压也计入分位数。过载时明确失败，不丢弃慢请求。
+    private void fixedRate(Node a, Node replica, Node b, String alice, String bob,
+                           java.util.concurrent.ExecutorService pool, BorrowTimes metrics, int seconds, int rate)
+            throws Exception {
+        assertTrue(rate >= 8 && rate <= 2000 && seconds > 0);
+        for (int offset = 0; offset < seconds; offset += 60) {
+            int total = rate * Math.min(60, seconds - offset);
+            Times reads = new Times(), control = new Times(), writes = new Times(), rejected = new Times();
+            Times queue = new Times();
+            var first = new java.util.concurrent.ConcurrentHashMap<String, Receipt>();
+            var other = new java.util.concurrent.ConcurrentHashMap<String, Receipt>();
+            var jobs = new java.util.concurrent.ExecutorCompletionService<Void>(pool);
+            int outstanding = 0;
+            long initial = epoch(a);
+            long start = System.nanoTime();
+            for (int i = 0; i < total; i++) {
+                long due = start + i * 1_000_000_000L / rate;
+                while (System.nanoTime() < due) {
+                    java.util.concurrent.locks.LockSupport.parkNanos(due - System.nanoTime());
+                    if (Thread.interrupted()) throw new InterruptedException();
+                }
+                // 按完成顺序回收，避免一条慢请求使已完成的任务也被计为积压。
+                for (var done = jobs.poll(); done != null; done = jobs.poll()) {
+                    done.get();
+                    outstanding--;
+                }
+                assertTrue(outstanding < 512, "固定速率请求积压超过 512");
+                boolean write = i % rate == 0;
+                Node n = write ? ((i / rate) % 2 == 0 ? a : replica) : (i % 4 == 3 ? b : (i % 2 == 0 ? a : replica));
+                jobs.submit(() -> {
+                    queue.record(due);
+                    var reply = n.send(write ? "POST" : "GET", write ? REVOKE : TICKET, n == b ? bob : alice,
+                            write ? Map.of() : null);
+                    var receipt = new Receipt(write ? "REVOKE" : "REQUEST", reply.statusCode());
+                    String trace = reply.headers().firstValue("X-Realm-Trace").orElseThrow();
+                    assertNull((n == b ? other : first).putIfAbsent(trace, receipt));
+                    if (!write && n != b && reply.statusCode() == 403) {
+                        rejected.record(due);
+                    } else {
+                        assertEquals(200, reply.statusCode());
+                        if (!write) verifyTicket(n, Json.readTree(reply.body()).path("token"));
+                        (write ? writes : n == b ? control : reads).record(due);
+                    }
+                    return null;
+                });
+                outstanding++;
+            }
+            while (outstanding-- > 0) jobs.take().get();
+            assertEquals(total, first.size() + other.size());
+            assertEquals(total / rate, writes.count);
+            assertTrue(reads.count > 0 && control.count > 0);
+            assertEquals(initial + writes.count, epoch(a));
+            assertEquals(0, epoch(b));
+            assertEquals(0, metrics.failures.get());
+            long acquire = metrics.acquire.getAndSet(0);
+            long usage = metrics.usage.getAndSet(0);
+            long delayed = metrics.delayed.sumThenReset();
+            verifyTraces(a, first);
+            verifyTraces(b, other);
+            System.out.printf("FIXED %s rps=%d scheduled=%d verified=%d reads=%d p99=%d max=%d "
+                            + "control=%d p99=%d writes=%d p99=%d rejected=%d clientP99=%d acquireMax=%d usageMax=%d acquire1ms=%d slow1s=%d%n",
+                    admin.vendor(), rate, total, first.size() + other.size(), reads.count, reads.p99(), reads.max,
+                    control.count, control.p99(), writes.count, writes.p99(), rejected.count, queue.p99(),
+                    acquire, usage, delayed, reads.slow() + control.slow() + writes.slow() + rejected.slow());
+        }
+    }
+
     private void pressure(Node a, Node replica, Node b, String alice, String bob) throws Exception {
         setupLoad(a, alice);
         setupLoad(b, bob);
@@ -491,6 +594,11 @@ class RealmDirectoryLiveTests {
         var sources = java.util.List.of(a, replica, b).stream().map(node ->
                 node.app.getBean(com.zaxxer.hikari.HikariDataSource.class).getHikariPoolMXBean()).toList();
         try {
+            String rate = System.getenv("FRS_LOAD_RPS");
+            if (rate != null) {
+                fixedRate(a, replica, b, alice, bob, pool, metrics, seconds, Integer.parseInt(rate));
+                return;
+            }
             for (int elapsed = 0; elapsed < seconds; elapsed += 60) {
                 int window = Math.min(60, seconds - elapsed);
                 Times reads = new Times(), control = new Times(), writes = new Times(), denied = new Times();

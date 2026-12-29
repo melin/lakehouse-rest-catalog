@@ -533,6 +533,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--vendor", choices=["mysql", "postgresql"])
     parser.add_argument("--pressure", action="store_true", help="双实例各 4 个池连接，32 个并发客户端")
+    parser.add_argument("--batch-audit", action="store_true", help="在托管域压测中启用同步合并审计")
+    parser.add_argument("--managed-rps", type=int, help="固定每秒总请求数，含一次作废，范围 8 至 2000")
     parser.add_argument("--managed-seconds", type=int, default=0,
                         help="在 --realms 下为每种数据库追加双域并发取票，单位秒")
     parser.add_argument("--postgres-bin", type=Path, help="为 --realms 新建本机临时 PostgreSQL，需 psql")
@@ -543,6 +545,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.pressure and (args.realms or args.maintenance):
         parser.error("--pressure requires SINGLE mode")
+    if args.batch_audit and not args.managed_seconds:
+        parser.error("--batch-audit requires --managed-seconds")
+    if args.managed_rps is not None and (not args.managed_seconds or not 8 <= args.managed_rps <= 2000):
+        parser.error("--managed-rps requires --managed-seconds and a rate in [8, 2000]")
     if args.managed_seconds < 0 or (args.managed_seconds and not args.realms):
         parser.error("--managed-seconds requires --realms and a positive duration")
     if args.postgres_bin and (not args.realms or args.vendor == "mysql"):
@@ -563,6 +569,10 @@ if __name__ == "__main__":
                     clean.update(FRS_MYSQL_PORT=str(port), MYSQL_ROOT_PASSWORD=password)
                 else:
                     clean.update(FRS_POSTGRES_PORT=str(port), POSTGRES_PASSWORD=password)
+            if args.batch_audit:
+                clean["FRS_LOAD_BATCH_AUDIT"] = "true"
+            if args.managed_rps:
+                clean["FRS_LOAD_RPS"] = str(args.managed_rps)
             if args.managed_seconds:
                 spec = importlib.util.spec_from_file_location("fixture", ROOT / "scripts/test-storage-refresh.py")
                 fx = importlib.util.module_from_spec(spec)

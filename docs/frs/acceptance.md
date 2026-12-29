@@ -1969,6 +1969,7 @@ FRS-0192 通过
 
 - 场景验收 FRS-0193 · FRS-0193-01 审计范围 · 通过 · RealmDirectoryLiveTests 验证撤权、拒绝、任务回调与 traceId 关联，另一域查不到记录，审计及指标无测试令牌。
 - 场景验收 FRS-0193 · FRS-0193-02 配额耗尽 · 通过 · 同域两副本争抢唯一名额返回 202 和 429，另一域可提交同号任务，结果回写不受阻，Prometheus 能定位受限域。
+- 场景验收 FRS-0193 · FRS-0193-03 固定速率下的审计完整性 · 通过 · RealmDirectoryLiveTests 在真实 MySQL、PostgreSQL 逐条核对两域回执、操作和状态。RealmTraceWriterTests 覆盖事务、竞争、约束异常和不明确的提交结果。见[固定速率审计回归](managed-realm-load.md#固定速率审计回归)，延迟不作为通过条件。
 
 FRS-0193 通过
 

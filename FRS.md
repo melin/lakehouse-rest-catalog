@@ -180,14 +180,14 @@
 | FRS-0190 | realm | [Realm 存储凭据保护](openspec/specs/realm/spec.md#requirement-realm-存储凭据保护) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0190) |
 | FRS-0191 | realm | [默认域存量迁移](openspec/specs/realm/spec.md#requirement-默认域存量迁移) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0191) |
 | FRS-0192 | realm | [Realm 后台任务隔离](openspec/specs/realm/spec.md#requirement-realm-后台任务隔离) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0192) |
-| FRS-0193 | realm | [Realm 审计与配额](openspec/specs/realm/spec.md#requirement-realm-审计与配额) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0193) |
+| FRS-0193 | realm | [Realm 审计与配额](openspec/specs/realm/spec.md#requirement-realm-审计与配额) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0193) |
 | FRS-0194 | storage | [显式选择存储认证](openspec/specs/storage/spec.md#requirement-显式选择存储认证) | 已完成 | 10/10 | [核对](docs/frs/acceptance.md#frs-0194) |
 
 ## Realm 需求计划
 
 FRS-0184 包含[数据库连接测试、MEMBER 初始化及 Store UUID 回填](docs/frs/realm-deployment.md#控制台准备-member-业务库)，以及 [CONTROL 控制台的列表、创建、激活、暂停、恢复及归档](docs/frs/realm-deployment.md#control-控制台验收)。
 
-FRS-0184 至 FRS-0193 已覆盖独立单域及每域独立业务库的服务端场景。参见[主规范](openspec/specs/realm/spec.md)、[入口与版本切换](docs/frs/realm-gateway.md)、[后台任务与配额](docs/frs/realm-work.md)、[完整回归与隔离部署](docs/frs/realm-deployment.md)、[初始化与 Helm 操作指南](docs/realm-provisioning.md)。托管域不接受外部 OIDC。共享业务库、DataPeak 与外部执行平台的[联合验收](docs/multi-tenancy-design.md)另行跟踪。
+FRS-0184 至 FRS-0193 已覆盖独立单域及每域独立业务库的服务端场景。参见[主规范](openspec/specs/realm/spec.md)、[入口与版本切换](docs/frs/realm-gateway.md)、[后台任务与配额](docs/frs/realm-work.md)、[完整回归与隔离部署](docs/frs/realm-deployment.md)、[初始化与 Helm 操作指南](docs/realm-provisioning.md)。[固定速率审计回归](docs/frs/managed-realm-load.md#固定速率审计回归)覆盖跨副本取票和作废。托管域不接受外部 OIDC。共享业务库、DataPeak 与外部执行平台的[联合验收](docs/multi-tenancy-design.md)另行跟踪。
 
 ## 文档补录
 
