@@ -12,7 +12,10 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -20,14 +23,8 @@ import org.springframework.stereotype.Component;
 /**
  * 按 catalog 取一个 fabric8 客户端：**缓存的、可关闭的、绝不回落到默认配置的**。
  *
- * <p><b>为什么缓存。</b>{@code KubernetesClient} 是重对象：内置 HTTP 客户端的连接池与
- * dispatcher 线程（fabric8 8 起默认是 vert.x 5，7.x 是 OkHttp）、Watch 的线程池。每批新建一个，跑一夜之后线程数与 fd 都会涨上去，
- * 而现象是「服务端越来越慢」，很难联想到提交器。缓存键是 catalogId，
- * 值是「客户端 + 构造它时的 configHash」——配置变了自然换一个（不用等下一个人报 bug）。
- *
- * <p><b>为什么必须 close。</b>淘汰与配置变更时都要关掉旧客户端。不关的泄漏是**安静的**：
- * 每个旧客户端留下几个空闲的 HTTP 客户端线程，只有在 jstack 里才看得见。
- * {@link #evictOverflow()} 与 {@link #invalidate(String)} 是唯一两处移除点，都调 close。
+ * <p>按目录、连接指纹复用。同一代只构建一次，构建、等待和关闭均不持有全局锁。
+ * 缓存只保留客户端和指纹，不保留解密后的配置。淘汰时先停止借出，最后一个使用者负责关闭。
  *
  * <p><b>绝不允许「配置不全就回落到默认」。</b>fabric8 的老习惯是
  * {@code Config.autoConfigure()}：配置缺了就去找 {@code ~/.kube/config}，再不行用集群内
@@ -55,46 +52,113 @@ public class ExecutionClientFactory {
     /** LRU：{@code accessOrder=true}，最久没用的在最前。 */
     private final LinkedHashMap<String, Cached> cache = new LinkedHashMap<>(16, 0.75f, true);
 
-    /**
-     * 取（或建）一个客户端。
-     *
-     * @param configHash 当前配置的哈希；与缓存里的不一致时重建，重建前关掉旧的
-     */
-    public KubernetesClient clientFor(ResolvedCluster cluster, String configHash) {
-        synchronized (cache) {
-            Cached existing = cache.get(cluster.catalogId());
-            if (existing != null && existing.configHash().equals(configHash)) {
-                return existing.client();
-            }
-            if (existing != null) {
-                // 配置变了：先关旧的。不关就是「改一次配置漏一组线程」
-                cache.remove(cluster.catalogId());
-                closeQuietly(existing.client(), cluster.catalogId());
-            }
-            KubernetesClient client = build(cluster);
-            cache.put(cluster.catalogId(), new Cached(client, configHash));
-            evictOverflow();
-            return client;
+    private boolean stopped;
+
+    private static final class Cached {
+        final String catalogId;
+        final String fingerprint;
+        final CompletableFuture<KubernetesClient> ready = new CompletableFuture<>();
+        // 以下两项只在 cache 锁内访问。构建者和等待者都算在途请求。
+        int users;
+        boolean retired;
+
+        Cached(String catalogId, String fingerprint) {
+            this.catalogId = catalogId;
+            this.fingerprint = fingerprint;
         }
     }
 
-    /**
-     * 配置被改/被删/被停用时调用。
-     *
-     * <p>{@code PUT} 时就地失效，而不是等下一次提交时才发现 hash 变了：
-     * 否则「改完配置立刻点验证连接」用的还是旧客户端，看起来像「改了没生效」。
-     */
-    public void invalidate(String catalogId) {
-        synchronized (cache) {
-            Cached existing = cache.remove(catalogId);
-            if (existing != null) {
-                closeQuietly(existing.client(), catalogId);
-                log.debug("closed the execution client of catalog {} after a config change", catalogId);
+    public final class Lease implements AutoCloseable {
+        private final Cached entry;
+        private final AtomicBoolean released = new AtomicBoolean();
+
+        private Lease(Cached entry) {
+            this.entry = entry;
+        }
+
+        public KubernetesClient client() {
+            if (released.get()) throw new IllegalStateException("执行客户端已归还");
+            return entry.ready.join();
+        }
+
+        @Override
+        public void close() {
+            if (!released.compareAndSet(false, true)) return;
+            synchronized (cache) {
+                if (--entry.users != 0 || !entry.retired) return;
             }
+            dispose(entry);
         }
     }
 
-    /** 当前缓存的客户端数（测试用：断言淘汰与失效真的关掉了）。 */
+    public Lease borrow(String catalogId, String fingerprint, Supplier<ResolvedCluster> resolver) {
+        Cached entry;
+        Cached removed = null;
+        boolean creator;
+        synchronized (cache) {
+            if (stopped) throw new IllegalStateException("执行客户端工厂已关闭");
+            entry = cache.get(catalogId);
+            creator = entry == null || !entry.fingerprint.equals(fingerprint);
+            if (creator) {
+                entry = new Cached(catalogId, fingerprint);
+                removed = cache.put(catalogId, entry);
+                if (cache.size() > MAX_CLIENTS) {
+                    removed = cache.remove(cache.keySet().iterator().next());
+                }
+                removed = retire(removed);
+            }
+            entry.users++;
+        }
+        dispose(removed);
+        Lease lease = new Lease(entry);
+        try {
+            if (creator) {
+                entry.ready.complete(build(resolver.get()));
+            } else {
+                try {
+                    entry.ready.join();
+                } catch (CompletionException failure) {
+                    if (failure.getCause() instanceof RuntimeException cause) throw cause;
+                    throw failure;
+                }
+            }
+            return lease;
+        } catch (RuntimeException | Error failure) {
+            if (creator) {
+                synchronized (cache) {
+                    cache.remove(catalogId, entry);
+                    entry.retired = true;
+                }
+                entry.ready.completeExceptionally(failure);
+            }
+            lease.close();
+            throw failure;
+        }
+    }
+
+    // 只移除提交前的那一代，避免迟到的通知关闭已按新配置构造的客户端。
+    void invalidate(String catalogId, String fingerprint) {
+        Cached removed;
+        synchronized (cache) {
+            Cached current = cache.get(catalogId);
+            if (current == null || !current.fingerprint.equals(fingerprint)) return;
+            removed = retire(cache.remove(catalogId));
+        }
+        dispose(removed);
+    }
+
+    private Cached retire(Cached entry) {
+        if (entry == null) return null;
+        entry.retired = true;
+        return entry.users == 0 ? entry : null;
+    }
+
+    private void dispose(Cached entry) {
+        if (entry != null && !entry.ready.isCompletedExceptionally()) {
+            closeQuietly(entry.ready.join(), entry.catalogId);
+        }
+    }
+
     public int cachedClients() {
         synchronized (cache) {
             return cache.size();
@@ -103,10 +167,15 @@ public class ExecutionClientFactory {
 
     @PreDestroy
     public void closeAll() {
+        List<Cached> idle = new ArrayList<>();
         synchronized (cache) {
-            cache.values().forEach(cached -> closeQuietly(cached.client(), "shutdown"));
+            stopped = true;
+            for (Cached entry : cache.values()) {
+                if (retire(entry) != null) idle.add(entry);
+            }
             cache.clear();
         }
+        idle.forEach(this::dispose);
     }
 
     // ------------------------------------------------------------------ 构建
@@ -211,25 +280,12 @@ public class ExecutionClientFactory {
         return trimmed;
     }
 
-    private void evictOverflow() {
-        while (cache.size() > MAX_CLIENTS) {
-            Map.Entry<String, Cached> oldest = cache.entrySet().iterator().next();
-            cache.remove(oldest.getKey());
-            closeQuietly(oldest.getValue().client(), oldest.getKey());
-            log.debug("evicted the least recently used execution client of catalog {}", oldest.getKey());
-        }
-    }
-
     private void closeQuietly(KubernetesClient client, String catalogId) {
         try {
             client.close();
         } catch (RuntimeException failure) {
             log.warn("cannot close the execution client of catalog {}: {}", catalogId, failure.getMessage());
         }
-    }
-
-    /** 缓存项。{@code configHash} 一起存：配置改过就必须重建，不能只看 catalogId。 */
-    private record Cached(KubernetesClient client, String configHash) {
     }
 
     /** 供测试检查「有没有残留」：名字带出来方便断言失败时看。 */

@@ -53,31 +53,33 @@ public class Fabric8JobSubmitter implements OptimizationJobSubmitter {
 
     @Override
     public Submitted submit(SubmissionRequest request) {
-        ResolvedCluster cluster = clusters.resolve(request.catalogId());
-        KubernetesClient client = clusters.clientFor(request.catalogId());
-        String namespace = cluster.namespace();
-        String resource = OptimizerJob.resourceName(request.jobId());
+        try (var borrowed = clusters.borrowForSubmission(request.catalogId())) {
+            ResolvedCluster cluster = borrowed.cluster();
+            KubernetesClient client = borrowed.lease().client();
+            String namespace = cluster.namespace();
+            String resource = OptimizerJob.resourceName(request.jobId());
 
-        // 已经存在 = 上一次提交其实成功了（进程在回写前退出）。当成成功，不重建：
-        // 重建要么 409，要么（如果上一次其实没建出来）多此一举地覆盖一份正在跑的 Job
-        Job existing = client.batch().v1().jobs().inNamespace(namespace).withName(resource).get();
-        if (existing != null) {
-            log.info("optimization job {} already exists in {} (phase {}), treating as submitted",
-                    resource, namespace, phaseOf(existing));
+            // 已经存在 = 上一次提交其实成功了（进程在回写前退出）。当成成功，不重建：
+            // 重建要么 409，要么（如果上一次其实没建出来）多此一举地覆盖一份正在跑的 Job
+            Job existing = client.batch().v1().jobs().inNamespace(namespace).withName(resource).get();
+            if (existing != null) {
+                log.info("optimization job {} already exists in {} (phase {}), treating as submitted",
+                        resource, namespace, phaseOf(existing));
+                return new Submitted(namespace, resource);
+            }
+
+            // fence 写进 Job 注解：这一代由服务端抢占时定下，随回调传回后用于「旧代的上报一律丢弃」
+            clusters.requireCatalogAuthentication(cluster);
+            Job job = OptimizerJob.build(request.jobId(), cluster, request.callbackToken(), request.fence());
+            try {
+                client.batch().v1().jobs().inNamespace(namespace).resource(job).create();
+            } catch (KubernetesClientException failure) {
+                throw explain(failure, "提交优化任务到集群 " + cluster.apiServer() + "（namespace " + namespace + "）");
+            }
+            log.info("optimization job {} created in {} (namespace {}, image {})",
+                    resource, cluster.apiServer(), namespace, cluster.image());
             return new Submitted(namespace, resource);
         }
-
-        // fence 写进 Job 注解：这一代由服务端抢占时定下，随回调传回后用于「旧代的上报一律丢弃」
-        clusters.requireCatalogAuthentication(cluster);
-        Job job = OptimizerJob.build(request.jobId(), cluster, request.callbackToken(), request.fence());
-        try {
-            client.batch().v1().jobs().inNamespace(namespace).resource(job).create();
-        } catch (KubernetesClientException failure) {
-            throw explain(failure, "提交优化任务到集群 " + cluster.apiServer() + "（namespace " + namespace + "）");
-        }
-        log.info("optimization job {} created in {} (namespace {}, image {})",
-                resource, cluster.apiServer(), namespace, cluster.image());
-        return new Submitted(namespace, resource);
     }
 
     @Override
@@ -86,8 +88,8 @@ public class Fabric8JobSubmitter implements OptimizationJobSubmitter {
             return JobState.UNKNOWN;
         }
         Job job;
-        try {
-            job = clusters.clientFor(catalogId).batch().v1().jobs()
+        try (var lease = clusters.borrow(catalogId)) {
+            job = lease.client().batch().v1().jobs()
                     .inNamespace(namespace).withName(resource).get();
         } catch (KubernetesClientException failure) {
             // 集群暂时不可达：交给调用方决定（它把 UNKNOWN 当「不动它」）
@@ -104,8 +106,8 @@ public class Fabric8JobSubmitter implements OptimizationJobSubmitter {
         if (namespace == null || resource == null) {
             return;
         }
-        try {
-            clusters.clientFor(catalogId).batch().v1().jobs()
+        try (var lease = clusters.borrow(catalogId)) {
+            lease.client().batch().v1().jobs()
                     .inNamespace(namespace).withName(resource)
                     // Background：先删 Job 对象，Pod 由 GC 异步清。用 Foreground 会让这次调用
                     // 卡在「等 Pod 真正退出」上，而调度循环是单线程的——一个不响应的 Pod

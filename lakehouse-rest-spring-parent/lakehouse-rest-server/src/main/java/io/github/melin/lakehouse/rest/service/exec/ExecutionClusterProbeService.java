@@ -92,19 +92,20 @@ public class ExecutionClusterProbeService {
         }
         List<ProbeStep> steps = new ArrayList<>();
         ResolvedCluster cluster = null;
-        KubernetesClient client = null;
+        ExecutionClientFactory.Lease lease = null;
         try {
-            cluster = clusterService.resolve(catalog.getId());
+            cluster = clusterService.resolve(entity, ExecutionClusterService.Purpose.PROBE);
             clusterService.requireCatalogAuthentication(cluster);
             steps.add(credentialStep(cluster));
-            client = clientFactory.clientFor(cluster, entity.getConfigHash());
+            ResolvedCluster snapshot = cluster;
+            lease = clientFactory.borrow(catalog.getId(), ExecutionClusterService.clientKey(entity), () -> snapshot);
         } catch (ExecutionProbeException failure) {
             steps.add(failed("1", "凭据可用", failure.getMessage(), failure.fix(), failure.reason()));
         } catch (RuntimeException failure) {
             ExecutionProbeException classified = ExecutionProbeException.classify(failure, "构建执行客户端");
             steps.add(failed("1", "凭据可用", classified.getMessage(), classified.fix()));
         }
-        if (client == null) {
+        if (lease == null) {
             // 第 1 步就失败：后面的步骤无从谈起。明确写 SKIP 而不是省略，
             // 让用户看到「这一屏应该有五步」
             for (String[] step : new String[][] {
@@ -113,11 +114,14 @@ public class ExecutionClusterProbeService {
             }
             return finish(entity, steps, started);
         }
-        steps.add(identityStep(client, cluster));
-        steps.add(rbacStep(client, cluster));
-        if (full) {
-            steps.add(admissionStep(client, cluster));
-            steps.add(callbackStep(cluster));
+        try (var borrowed = lease) {
+            var client = borrowed.client();
+            steps.add(identityStep(client, cluster));
+            steps.add(rbacStep(client, cluster));
+            if (full) {
+                steps.add(admissionStep(client, cluster));
+                steps.add(callbackStep(cluster));
+            }
         }
         return finish(entity, steps, started);
     }

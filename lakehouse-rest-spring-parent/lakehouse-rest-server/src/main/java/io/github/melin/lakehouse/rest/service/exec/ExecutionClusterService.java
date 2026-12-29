@@ -1,6 +1,5 @@
 package io.github.melin.lakehouse.rest.service.exec;
 
-import io.fabric8.kubernetes.client.KubernetesClient;
 import io.github.melin.lakehouse.rest.config.RestServerProperties;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogExecutionClusterEntity;
@@ -20,6 +19,7 @@ import io.github.melin.lakehouse.rest.service.TokenAuthenticationService;
 import io.github.melin.lakehouse.rest.support.ApiException;
 import io.github.melin.lakehouse.rest.support.ClusterType;
 import io.github.melin.lakehouse.rest.support.CredentialCipher;
+import io.github.melin.lakehouse.rest.support.Digests;
 import io.github.melin.lakehouse.rest.support.ExecutionClusterStatus;
 import io.github.melin.lakehouse.rest.support.Json;
 import io.github.melin.lakehouse.rest.support.Paging;
@@ -42,6 +42,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * catalog 执行集群配置的读写、校验与状态判定。
@@ -180,22 +182,26 @@ public class ExecutionClusterService {
                 entity.getProbedAt(), entity.getProbeMessage());
     }
 
-    /**
-     * 解开一份配置，得到能用来建客户端/提交的形状。
-     *
-     * @throws ExecutionProbeException 没配、停用、或密文解不开
-     */
-    @Transactional(readOnly = true)
-    public ResolvedCluster resolve(String catalogId) {
+    private CatalogExecutionClusterEntity requireEntity(String catalogId) {
         CatalogExecutionClusterEntity entity = findEntity(catalogId);
         if (entity == null) {
             throw ExecutionProbeException.of(ProbeReason.CREDENTIAL_UNAVAILABLE,
                     "catalog 没有配置执行集群", "在 catalog 列表点「执行集群」完成配置");
         }
+        return entity;
+    }
+
+    // 提交只需作业参数和 Catalog 令牌。连接密文只在创建客户端或主动探活时解开。
+    enum Purpose { CONNECTION, SUBMISSION, PROBE }
+
+    ResolvedCluster resolve(CatalogExecutionClusterEntity entity, Purpose purpose) {
+        boolean connection = purpose != Purpose.SUBMISSION;
         ClusterType type = ClusterType.of(entity.getClusterType());
         return new ResolvedCluster(type, entity.getCatalogId(), entity.getContextName(), entity.getApiServer(),
-                entity.getCaCertPem(), revealQuietly(entity.getKubeconfigSealed()), auth(entity),
-                revealQuietly(entity.getCatalogTokenSealed()), entity.getNamespace(), entity.getImage(),
+                entity.getCaCertPem(), connection ? revealQuietly(entity.getKubeconfigSealed()) : null,
+                connection ? auth(entity) : ResolvedCluster.Auth.EMPTY,
+                purpose == Purpose.CONNECTION ? null : revealQuietly(entity.getCatalogTokenSealed()),
+                entity.getNamespace(), entity.getImage(),
                 entity.getImagePullPolicy(), splitSecrets(entity.getImagePullSecrets()),
                 entity.getServiceAccount(), entity.getCallbackBaseUrl(),
                 entity.getMaxTablesPerJob(), entity.getMaxConcurrentJobs(), entity.getJobTimeoutSeconds(),
@@ -214,23 +220,49 @@ public class ExecutionClusterService {
     /** 与 {@code CatalogExecutionClusterEntity#scanJobTimeoutSeconds} 的列默认值一致。 */
     public static final int DEFAULT_SCAN_JOB_TIMEOUT_SECONDS = 3600;
 
-    /**
-     * 取该 catalog 的 fabric8 客户端（按 {@code configHash} 缓存，配置改了自动换）。
-     *
-     * <p>把「查实体 → 解配置 → 拿客户端」这三步收在一处，是因为提交器与探活都要它，
-     * 而三处各写一遍就会出现「某一处忘了传 {@code configHash}」这种安静的错误：
-     * 表现是改完配置后那一处还在用旧客户端。
-     *
-     * @throws ExecutionProbeException 未配置、密文解不开、或客户端构建失败（带结论与处置）
-     */
-    @Transactional(readOnly = true)
-    public KubernetesClient clientFor(String catalogId) {
-        CatalogExecutionClusterEntity entity = findEntity(catalogId);
-        if (entity == null) {
-            throw ExecutionProbeException.of(ProbeReason.CREDENTIAL_UNAVAILABLE,
-                    "catalog 没有配置执行集群", "在 catalog 列表点「执行集群」完成配置");
+    // 与探活哈希分开。仅包含构建 Fabric8 Config 用到的字段及配置行身份。
+    static String clientKey(CatalogExecutionClusterEntity entity) {
+        return Digests.sha256Hex(Json.write(java.util.Arrays.asList(entity.getId(), entity.getClusterType(),
+                entity.getContextName(), entity.getApiServer(), entity.getCaCertPem(), entity.getKubeconfigSealed(),
+                entity.getAuthConfigSealed(), entity.getNamespace(), entity.isEnabled())));
+    }
+
+    public ExecutionClientFactory.Lease borrow(String catalogId) {
+        return borrow(requireEntity(catalogId));
+    }
+
+    private ExecutionClientFactory.Lease borrow(CatalogExecutionClusterEntity entity) {
+        return clientFactory.borrow(entity.getCatalogId(), clientKey(entity), () -> resolve(entity, Purpose.CONNECTION));
+    }
+
+    public record SubmissionClient(ResolvedCluster cluster, ExecutionClientFactory.Lease lease)
+            implements AutoCloseable {
+        @Override
+        public void close() {
+            lease.close();
         }
-        return clientFactory.clientFor(resolve(catalogId), entity.getConfigHash());
+    }
+
+    public SubmissionClient borrowForSubmission(String catalogId) {
+        var entity = requireEntity(catalogId);
+        if (!entity.isEnabled()) {
+            throw ExecutionProbeException.of(ProbeReason.CREDENTIAL_UNAVAILABLE,
+                    "执行集群已停用", "启用执行集群后再提交");
+        }
+        return new SubmissionClient(resolve(entity, Purpose.SUBMISSION), borrow(entity));
+    }
+
+    private void invalidateAfterCommit(String catalogId, String previous) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            clientFactory.invalidate(catalogId, previous);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                clientFactory.invalidate(catalogId, previous);
+            }
+        });
     }
 
     /**
@@ -358,12 +390,14 @@ public class ExecutionClusterService {
         } else {
             requireVersion(request.entityVersion(), entity);
         }
+        String previous = create ? null : clientKey(entity);
         apply(entity, request);
         entity.touch(principal, clock.millis());
         entity.setEntityVersion(entity.getEntityVersion() + 1);
         CatalogExecutionClusterEntity saved = repository.save(entity);
-        // 配置改了：立刻丢掉旧客户端，别等下一次提交才发现 hash 变了
-        clientFactory.invalidate(catalog.getId());
+        if (previous != null && !previous.equals(clientKey(saved))) {
+            invalidateAfterCommit(catalog.getId(), previous);
+        }
         log.info("catalog {} execution cluster saved: type={} ns={} apiServer={} status={}",
                 catalogName, saved.getClusterType(), saved.getNamespace(), saved.getApiServer(),
                 ExecutionClusterStatus.of(saved));
@@ -379,7 +413,7 @@ public class ExecutionClusterService {
             throw ApiException.managementNotExist(ResourceType.EXECUTION_CLUSTER, catalogName);
         }
         repository.delete(entity);
-        clientFactory.invalidate(catalog.getId());
+        invalidateAfterCommit(catalog.getId(), clientKey(entity));
         log.info("catalog {} execution cluster deleted", catalogName);
     }
 

@@ -46,35 +46,37 @@ public class Fabric8ScanJobSubmitter implements ScanJobSubmitter {
 
     @Override
     public Submitted submit(Submission submission) {
-        ResolvedCluster cluster = clusters.resolve(submission.catalogId());
-        KubernetesClient client = clusters.clientFor(submission.catalogId());
-        String namespace = cluster.namespace();
-        String resource = ScannerJob.resourceName(submission.scanId());
+        try (var borrowed = clusters.borrowForSubmission(submission.catalogId())) {
+            ResolvedCluster cluster = borrowed.cluster();
+            KubernetesClient client = borrowed.lease().client();
+            String namespace = cluster.namespace();
+            String resource = ScannerJob.resourceName(submission.scanId());
 
-        Job existing = client.batch().v1().jobs().inNamespace(namespace).withName(resource).get();
-        if (existing != null) {
-            String token = tokenOf(existing);
-            if (token == null) {
-                // 形状不认识（老报文、或有人手工改过 Job）：宁可直接失败，也不要用新令牌
-                // 去覆盖哈希——那会造出一个「作业在跑、回调永远 403」的扫描
-                throw new IllegalStateException("扫描作业 " + namespace + "/" + resource
-                        + " 已存在，但其 --token 参数读不出来（报文形状与当前版本不一致）；"
-                        + " 请先删除该 Job 或等待 TTL 清理后再重试");
+            Job existing = client.batch().v1().jobs().inNamespace(namespace).withName(resource).get();
+            if (existing != null) {
+                String token = tokenOf(existing);
+                if (token == null) {
+                    // 形状不认识（老报文、或有人手工改过 Job）：宁可直接失败，也不要用新令牌
+                    // 去覆盖哈希——那会造出一个「作业在跑、回调永远 403」的扫描
+                    throw new IllegalStateException("扫描作业 " + namespace + "/" + resource
+                            + " 已存在，但其 --token 参数读不出来（报文形状与当前版本不一致）；"
+                            + " 请先删除该 Job 或等待 TTL 清理后再重试");
+                }
+                log.info("sensitivity scan {} already has job {} in {} (phase {}), reusing its callback token",
+                        submission.scanId(), resource, namespace, JobStates.phaseOf(existing));
+                return new Submitted(namespace, resource, token);
             }
-            log.info("sensitivity scan {} already has job {} in {} (phase {}), reusing its callback token",
-                    submission.scanId(), resource, namespace, JobStates.phaseOf(existing));
-            return new Submitted(namespace, resource, token);
-        }
 
-        Job job = ScannerJob.build(submission.scanId(), cluster, submission.callbackToken());
-        try {
-            client.batch().v1().jobs().inNamespace(namespace).resource(job).create();
-        } catch (KubernetesClientException failure) {
-            throw explain(failure, "提交敏感识别扫描到集群 " + cluster.apiServer() + "（namespace " + namespace + "）");
+            Job job = ScannerJob.build(submission.scanId(), cluster, submission.callbackToken());
+            try {
+                client.batch().v1().jobs().inNamespace(namespace).resource(job).create();
+            } catch (KubernetesClientException failure) {
+                throw explain(failure, "提交敏感识别扫描到集群 " + cluster.apiServer() + "（namespace " + namespace + "）");
+            }
+            log.info("sensitivity scan {} submitted as {} in {} (namespace {}, image {})",
+                    submission.scanId(), resource, cluster.apiServer(), namespace, cluster.image());
+            return new Submitted(namespace, resource, submission.callbackToken());
         }
-        log.info("sensitivity scan {} submitted as {} in {} (namespace {}, image {})",
-                submission.scanId(), resource, cluster.apiServer(), namespace, cluster.image());
-        return new Submitted(namespace, resource, submission.callbackToken());
     }
 
     @Override
@@ -83,8 +85,8 @@ public class Fabric8ScanJobSubmitter implements ScanJobSubmitter {
             return JobState.UNKNOWN;
         }
         Job job;
-        try {
-            job = clusters.clientFor(catalogId).batch().v1().jobs()
+        try (var lease = clusters.borrow(catalogId)) {
+            job = lease.client().batch().v1().jobs()
                     .inNamespace(namespace).withName(resource).get();
         } catch (KubernetesClientException failure) {
             throw explain(failure, "查询敏感识别扫描状态（" + namespace + "/" + resource + "）");
@@ -100,8 +102,8 @@ public class Fabric8ScanJobSubmitter implements ScanJobSubmitter {
         if (namespace == null || resource == null) {
             return;
         }
-        try {
-            clusters.clientFor(catalogId).batch().v1().jobs()
+        try (var lease = clusters.borrow(catalogId)) {
+            lease.client().batch().v1().jobs()
                     .inNamespace(namespace).withName(resource)
                     // Background：先删 Job 对象，Pod 由 GC 异步清。用 Foreground 会让这次调用
                     // 卡在「等 Pod 真正退出」上，而调用它的是调度节拍——一个不响应的 Pod

@@ -49,8 +49,10 @@ class ExecutionCatalogAuthTests {
         var clusters = mock(ExecutionClusterService.class);
         var cluster = mock(ResolvedCluster.class);
         var client = mock(KubernetesClient.class, RETURNS_DEEP_STUBS);
-        when(clusters.resolve("catalog")).thenReturn(cluster);
-        when(clusters.clientFor("catalog")).thenReturn(client);
+        var lease = mock(ExecutionClientFactory.Lease.class);
+        when(lease.client()).thenReturn(client);
+        when(clusters.borrowForSubmission("catalog")).thenReturn(
+                new ExecutionClusterService.SubmissionClient(cluster, lease));
         when(cluster.namespace()).thenReturn("test");
         var operations = client.batch().v1().jobs();
         var jobs = mock(io.fabric8.kubernetes.client.dsl.NonNamespaceOperation.class);
@@ -64,6 +66,7 @@ class ExecutionCatalogAuthTests {
         var request = new SubmissionRequest("id", "catalog", "callback", 1);
         assertThrows(ExecutionProbeException.class, () -> submitter.submit(request));
         assertDoesNotThrow(() -> submitter.submit(request));
+        verify(lease, times(2)).close();
         verify(clusters, times(1)).requireCatalogAuthentication(cluster);
     }
 }
