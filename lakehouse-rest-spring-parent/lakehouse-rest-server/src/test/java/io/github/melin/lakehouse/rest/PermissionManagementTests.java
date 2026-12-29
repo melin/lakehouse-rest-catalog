@@ -281,10 +281,10 @@ class PermissionManagementTests {
         asRoot(400, "POST", BASE + "/grant",
                 "{\"resource\":" + tableResource("sales", "orders")
                         + ",\"access\":\"CREATETABLE\",\"principal\":\"user:alice\"}");
-        // DATABASE_ALL 上没有 DESCRIBE（官方对照表）
+        // 建表仍需授在 DATABASE 上，不能授在后代范围
         asRoot(400, "POST", BASE + "/grant",
                 "{\"resource\":{\"type\":\"DATABASE_ALL\",\"database\":\"sales\"},"
-                        + "\"access\":\"DESCRIBE\",\"principal\":\"user:alice\"}");
+                        + "\"access\":\"CREATETABLE\",\"principal\":\"user:alice\"}");
         // 缺 principal
         asRoot(400, "POST", BASE + "/grant",
                 "{\"resource\":" + tableResource("sales", "orders") + ",\"access\":\"SELECT\"}");

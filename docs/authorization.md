@@ -118,7 +118,11 @@ and function descendants of one database），其余类型只覆盖自身：
 否则「只授权了 a、b 两列」会被判成「整表可读」，这是权限提升。
 `AuthorizationTests.columnGrantDoesNotAuthorizeTheWholeTable` 把这条钉住。
 
-各类型允许授予的 access 来自官方对照表（`PermissionDtos.Access.allowedFor`），
+本平台扩展了 `DATABASE_ALL` 的授权范围，允许授予 `DESCRIBE`。在「权限管理 → 添加授权 → 库内对象」选择库并勾选 Describe，即可查询该库已有及后续创建的表、视图和函数的元数据。多级命名空间包含其下级。服务端在每次请求时检查范围，不复制表级授权。权限到期或撤销后，独立的表级或角色授权仍然有效。
+
+仅授予 `DATABASE_ALL:DESCRIBE` 时，客户端可按名称探测表是否存在。库内不存在的表返回 404，未授权的其他库仍返回 403。读库本身需要 `DATABASE:DESCRIBE`，列举和建表分别需要 `DATABASE:LIST` 与 `DATABASE:CREATETABLE`，数据访问及取票另行授权。
+
+各类型允许授予的 access 见服务端对照表（`PermissionDtos.Access.allowedFor`），
 服务端按它做入参校验：`CREATETABLE` 授到 `TABLE` 上会得到 400。
 两个凭据扩展词只挂在能**定位到表**的三种类型上（`TABLE` 与两个 `_ALL` 后代作用域）；
 `DATABASE` 刻意不给——它的覆盖规则不含库里的具体表，授上去会看起来成功、实际对表级判定
@@ -453,10 +457,8 @@ curl -s -X POST -H "$AUTH" -H "$J" \
    要立刻失效只能轮换 `access-token.signing-key`（会作废所有人的令牌）。
    轮换本身可以不停服：配 `signing-key-id` 后令牌头部带 `kid`，服务端能「用一把签、
    用两把验」，按 [轮换签名密钥](operations/README.md#轮换签名密钥) 的三步走，滚动重启期间零 401。
-3. **两个 `_ALL` 不含容器本身。** 这是官方描述的直译。想「一条授权管全部」做不到，
-   因为 `CATALOG_ALL` / `DATABASE_ALL` 的词表里没有 `CREATEDATABASE` /
-   `CREATETABLE` / `DESCRIBE` 这些容器级取值。要建库、建表、读 catalog 详情，
-   必须额外授 `CATALOG:*` / `DATABASE:*`。
+3. **两个 `_ALL` 不含容器本身。** 建库需要 `CATALOG:CREATEDATABASE`。
+   `DATABASE_ALL:DESCRIBE` 覆盖库内对象，不能用来读取库本身或创建表。
 4. **没有 access 蕴含关系。** 只有 `ALL` 是聚合值。因此 `ALTER` 不给 `SELECT`、
    `DESCRIBE` 不给 `SELECT`——这是官方词表的形状，不是漏写。
    两个凭据扩展词同样并列：`USE_SECRET` 不给 `USE_CREDENTIAL`（§2.2、§3.7）。

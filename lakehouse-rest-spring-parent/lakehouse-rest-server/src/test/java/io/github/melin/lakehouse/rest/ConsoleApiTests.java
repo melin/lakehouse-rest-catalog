@@ -155,7 +155,7 @@ class ConsoleApiTests {
      * 命名空间级的 {@code LIST}。
      */
     @Test
-    void metaAccessesFollowOfficialMatrix() throws Exception {
+    void metaAccessesFollowServerMatrix() throws Exception {
         JsonNode accesses = getJson(META, 200).get("enums").get("privilegesByGrantType");
         assertNotNull(accesses);
 
@@ -171,6 +171,7 @@ class ConsoleApiTests {
         assertTrue(catalogAll.contains("LIST"));
         assertFalse(catalogAll.contains("CREATEDATABASE"),
                 "建库只在 CATALOG 上允许");
+        assertTrue(databaseAll.contains("DESCRIBE"));
         assertFalse(databaseAll.contains("CREATETABLE"),
                 "DATABASE_ALL 的词表里没有 CREATETABLE");
         assertEquals(List.of("SELECT"), column);

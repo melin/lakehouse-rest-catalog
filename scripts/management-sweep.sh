@@ -262,8 +262,11 @@ ok 200 "GET    ?resourceType=DATABASE" "$P?resourceType=DATABASE"
 ok 400 "POST   access 与资源类型不匹配 -> 400" -X POST -H "$J" \
   -d '{"resource":{"type":"TABLE","database":"a","table":"t"},"access":"CREATETABLE","principal":"user:x"}' \
   "$P/grant"
-ok 400 "POST   DATABASE_ALL 没有 DESCRIBE -> 400" -X POST -H "$J" \
-  -d '{"resource":{"type":"DATABASE_ALL","database":"a"},"access":"DESCRIBE","principal":"user:x"}' \
+db_metadata='{"resource":{"type":"DATABASE_ALL","database":"silver"},"access":"DESCRIBE","principal":"user:alice"}'
+ok 201 "POST   grant DATABASE_ALL/DESCRIBE" -X POST -H "$J" -d "$db_metadata" "$P/grant"
+ok 201 "POST   revoke DATABASE_ALL/DESCRIBE" -X POST -H "$J" -d "$db_metadata" "$P/revoke"
+ok 400 "POST   DATABASE_ALL 不允许 CREATETABLE -> 400" -X POST -H "$J" \
+  -d '{"resource":{"type":"DATABASE_ALL","database":"silver"},"access":"CREATETABLE","principal":"user:alice"}' \
   "$P/grant"
 ok 400 "POST   缺 principal -> 400" -X POST -H "$J" \
   -d '{"resource":{"type":"CATALOG_ALL"},"access":"SELECT"}' "$P/grant"

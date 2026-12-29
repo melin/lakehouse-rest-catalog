@@ -143,7 +143,8 @@ public final class PermissionDtos {
                         USE_CREDENTIAL, USE_SECRET);
                 case DATABASE -> set(ALL, DESCRIBE, ALTER, DROP, GRANT,
                         CREATETABLE, CREATEVIEW, CREATEFUNCTION, LIST);
-                case DATABASE_ALL -> set(ALL, SELECT, UPDATE, ALTER, DROP, GRANT,
+                // 按库的后代范围动态判定，建表时无需复制授权，撤权也不会残留表级记录。
+                case DATABASE_ALL -> set(ALL, DESCRIBE, SELECT, UPDATE, ALTER, DROP, GRANT,
                         USE_CREDENTIAL, USE_SECRET);
                 case TABLE -> set(ALL, SELECT, UPDATE, ALTER, DROP, GRANT, DESCRIBE,
                         USE_CREDENTIAL, USE_SECRET);

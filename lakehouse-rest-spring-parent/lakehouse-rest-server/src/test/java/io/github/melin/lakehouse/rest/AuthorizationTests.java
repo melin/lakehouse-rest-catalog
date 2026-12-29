@@ -266,6 +266,51 @@ class AuthorizationTests {
     }
 
     @Test
+    void databaseAllDescribeCoversExistingAndFutureTablesUntilRevoked() throws Exception {
+        String reader = "db-metadata-reader";
+        ensurePrincipal(reader);
+        String databases = "/v1/" + CATALOG + "/databases";
+        String database = databases + "/describe_scope";
+        String tables = database + "/tables";
+        String scope = """
+                {"type":"DATABASE_ALL","database":"describe_scope"}
+                """;
+        String create = """
+                {"identifier":{"database":"describe_scope","object":"%s"},
+                 "schema":{"fields":[{"id":0,"name":"id","type":"BIGINT NOT NULL"}],
+                           "primaryKeys":["id"],"options":{"bucket":"1"}}}
+                """;
+        as(ROOT, 200, "POST", databases, """
+                {"name":"describe_scope"}
+                """);
+        as(ROOT, 200, "POST", tables, create.formatted("existing"));
+        as(reader, 403, "GET", tables + "/existing", null);
+
+        grant(scope, "DESCRIBE", "user:" + reader);
+        as(reader, 200, "GET", tables + "/existing", null);
+        // 引擎建表前会先判断表是否存在。授权后应能区分表不存在和无权访问。
+        as(reader, 404, "GET", tables + "/future", null);
+        as(ROOT, 200, "POST", tables, create.formatted("future"));
+        as(reader, 200, "GET", tables + "/future", null);
+        assertEquals(1, authorizationService.effectiveAssignments(reader, CATALOG).size());
+
+        as(reader, 403, "GET", database, null);
+        as(reader, 403, "GET", tables, null);
+        as(reader, 403, "POST", tables, create.formatted("denied"));
+        as(reader, 403, "GET", tables + "/future/token", null);
+        as(reader, 403, "POST", tables + "/future/commit", "{}");
+        as(reader, 403, "GET", databases + "/describe_scope2/tables/existing", null);
+        assertForbidden(reader, ResourceType.TABLE, List.of("describe_scope"), "future", Access.SELECT);
+        assertAllowed(reader, ResourceType.TABLE, List.of("describe_scope", "child"), "t", Access.DESCRIBE);
+        assertAllowed(reader, ResourceType.VIEW, List.of("describe_scope"), "v", Access.DESCRIBE);
+        assertAllowed(reader, ResourceType.FUNCTION, List.of("describe_scope"), "f", Access.DESCRIBE);
+
+        revoke(scope, "DESCRIBE", "user:" + reader);
+        as(reader, 403, "GET", tables + "/existing", null);
+        as(reader, 403, "GET", tables + "/future", null);
+    }
+
+    @Test
     void sameNamedTableIsIsolatedAcrossCatalogs() throws Exception {
         as(ROOT, 201, "POST", M + "/catalogs", """
                 {"catalog":{"type":"INTERNAL","name":"authz_other","catalogFormat":"PAIMON","properties":{},
