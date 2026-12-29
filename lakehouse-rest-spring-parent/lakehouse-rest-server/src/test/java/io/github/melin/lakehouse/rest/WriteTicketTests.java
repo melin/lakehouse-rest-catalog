@@ -216,9 +216,9 @@ class WriteTicketTests {
         when(catalogs.findPaimonCredentialTarget(CATALOG, DATABASE, TABLE))
                 .thenReturn(Optional.of(new CatalogRepository.CredentialTarget(owner, TABLE_ID, PATH)));
         var lookup = mock(TableLookup.class);
-        var access = new PaimonTicketAccess(lookup, catalogs, authorization, data);
-        var service = new CredentialService(lookup, access, policy,
-                new StorageCredentialCache(new RestServerProperties()), authorization, data);
+        var access = new PaimonTicketAccess(lookup, catalogs, authorization, data, policy,
+                new StorageCredentialCache(new RestServerProperties()));
+        var service = new CredentialService(lookup, access, authorization, data);
         service.token(CATALOG, DATABASE, TABLE);
         var order = inOrder(policy, manager);
         order.verify(policy).requireCurrent(owner);
@@ -238,8 +238,9 @@ class WriteTicketTests {
         verify(manager).vend(any(), eq(TABLE_ID), eq(PATH), eq(false));
 
         // 即使缓存已空，失效配置也不能触发新的外部签发。
-        var cold = new CredentialService(lookup, access, policy,
-                new StorageCredentialCache(new RestServerProperties()), authorization, data);
+        var coldAccess = new PaimonTicketAccess(lookup, catalogs, authorization, data, policy,
+                new StorageCredentialCache(new RestServerProperties()));
+        var cold = new CredentialService(lookup, coldAccess, authorization, data);
         assertThrows(ApiException.class, () -> cold.token(CATALOG, DATABASE, TABLE));
         verify(manager).vend(any(), eq(TABLE_ID), eq(PATH), eq(false));
     }
@@ -273,8 +274,8 @@ class WriteTicketTests {
         CatalogRepository catalogs = mock(CatalogRepository.class);
         when(catalogs.findById(CATALOG_ID)).thenReturn(Optional.of(catalog()));
         var data = mock(DataPolicyService.class);
-        var access = new PaimonTicketAccess(lookup, catalogs, authorization, data);
-        return new CredentialService(lookup, access, storagePolicy(), cache, authorization, data);
+        var access = new PaimonTicketAccess(lookup, catalogs, authorization, data, storagePolicy(), cache);
+        return new CredentialService(lookup, access, authorization, data);
     }
 
     private LanceCatalogSupport lanceSupport() {

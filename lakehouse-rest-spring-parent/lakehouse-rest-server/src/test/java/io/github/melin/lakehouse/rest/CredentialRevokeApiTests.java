@@ -125,7 +125,15 @@ class CredentialRevokeApiTests {
         assertTrue(target.path().contains(prefix));
         assertTrue(catalogRepository.findPaimonCredentialTarget(prefix, "other", TABLE).isEmpty());
         assertTrue(catalogRepository.findPaimonCredentialTarget(prefix, "cred_db", "missing").isEmpty());
-        // 命中、等待和首次签发都通过 resolve，进入和执行期间不可占用表定位事务的连接。
+        // 仅检查已有条目时复用原连接，等待和首次签发必须在事务外。
+        var probes = new java.util.concurrent.atomic.AtomicInteger();
+        org.mockito.Mockito.doAnswer(invocation -> {
+            assertTrue(org.springframework.transaction.support.TransactionSynchronizationManager
+                    .isActualTransactionActive());
+            assertTrue(org.springframework.transaction.support.TransactionSynchronizationManager.hasResource(source));
+            probes.incrementAndGet();
+            return invocation.callRealMethod();
+        }).when(credentialCache).ready(org.mockito.ArgumentMatchers.anyString());
         var calls = new java.util.concurrent.atomic.AtomicInteger();
         org.mockito.Mockito.doAnswer(invocation -> {
             assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager
@@ -136,7 +144,8 @@ class CredentialRevokeApiTests {
         }).when(credentialCache).resolve(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any());
         JsonNode first = token(prefix);
         JsonNode second = token(prefix);
-        assertEquals(2, calls.get());
+        assertEquals(2, probes.get());
+        assertEquals(1, calls.get());
         assertEquals(first.get("accessKeySecret").asString(), second.get("accessKeySecret").asString(),
                 "缓存期内的两次读表必须拿到同一张票（否则下面的「不同」证明不了任何事）");
 
@@ -157,6 +166,7 @@ class CredentialRevokeApiTests {
         assertTrue(catalogRepository.activeCredentialVersion(after.getId(), after.getEntityVersion(),
                 after.getCredentialEpoch()));
         JsonNode third = token(prefix);
+        assertEquals(2, calls.get());
         assertNotEquals(second.get("accessKeySecret").asString(),
                 third.get("accessKeySecret").asString(),
                 "作废之后下一次读表必须重新签发");

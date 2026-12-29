@@ -176,8 +176,8 @@ class StorageMatrixApiTests {
         var auth = mock(AuthorizationService.class);
         var data = mock(DataPolicyService.class);
         var cache = new StorageCredentialCache(properties);
-        var access = new PaimonTicketAccess(lookup, targets, auth, data);
-        var paimon = new CredentialService(lookup, access, policy, cache, auth, data);
+        var access = new PaimonTicketAccess(lookup, targets, auth, data, policy, cache);
+        var paimon = new CredentialService(lookup, access, auth, data);
         var iceberg = new IcebergCredentialService(policy, cache, auth, data);
         if (!relay) {
             unsupported(() -> paimon.token(catalog.getPrefix(), "db", "t"));

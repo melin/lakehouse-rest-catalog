@@ -84,6 +84,19 @@ class StorageCredentialCacheTests {
         assertEquals(1, calls.get(), "同一键上的并发未命中只该打一次云");
     }
 
+    @Test
+    void readyOnlyCountsHitsAndNeverStartsIssuance() {
+        var cache = new StorageCredentialCache(properties);
+        String key = StorageCredentialCache.key("c1", storage, "file:///tmp/t");
+        assertTrue(cache.ready(key).isEmpty());
+        var loaded = cache.resolve(key, () -> shortLived("one"));
+        assertSame(loaded, cache.ready(key).orElseThrow());
+        assertEquals(1, cache.lookupCount(true));
+        assertEquals(1, cache.lookupCount(false));
+        cache.invalidateCatalog("c1");
+        assertTrue(cache.ready(key).isEmpty());
+    }
+
     /** 命中不发请求：第二次 resolve 走缓存。 */
     @Test
     void aHitDoesNotMintAgain() {

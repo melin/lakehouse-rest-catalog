@@ -1,19 +1,25 @@
 package io.github.melin.lakehouse.rest.paimon.service;
 
 import io.github.melin.lakehouse.rest.domain.repo.CatalogRepository;
-import io.github.melin.lakehouse.rest.dto.PermissionDtos;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos.Access;
+import io.github.melin.lakehouse.rest.dto.PermissionDtos;
+import io.github.melin.lakehouse.rest.dto.StorageDtos.StorageConfigInfo;
 import io.github.melin.lakehouse.rest.service.AuthorizationService;
 import io.github.melin.lakehouse.rest.service.DataPolicyService;
+import io.github.melin.lakehouse.rest.service.StorageCredentialCache;
+import io.github.melin.lakehouse.rest.service.StorageRuntimePolicy;
 import io.github.melin.lakehouse.rest.support.ApiException;
+import io.github.melin.lakehouse.rest.support.CatalogFormat;
 import io.github.melin.lakehouse.rest.support.ResourceType;
+import io.github.melin.lakehouse.rest.support.StorageConfigs;
 import java.util.List;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 仅在定位表和判权期间占用业务连接。缓存等待、外部签发和返回前复查在此事务结束后进行。 */
+/** 缓存命中时复用判权连接复查版本。未命中时在事务外等待或签发，再独立复查。 */
 @Service
 @RequiredArgsConstructor
 public class PaimonTicketAccess {
@@ -21,11 +27,14 @@ public class PaimonTicketAccess {
     private final CatalogRepository catalogRepository;
     private final AuthorizationService authorization;
     private final DataPolicyService dataPolicyService;
+    private final StorageRuntimePolicy storagePolicy;
+    private final StorageCredentialCache cache;
 
-    record Grant(CatalogRepository.CredentialTarget target, boolean allowWrite) {}
+    record Grant(CatalogRepository.CredentialTarget target, Supplier<StorageCredentialCache.Cached> ticket) {}
 
+    /** 返回仅供本次请求立即执行的取票动作。调用方在事务代理返回之后执行。 */
     @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
-    public Grant check(String prefix, String database, String table) {
+    public Grant prepare(String prefix, String database, String table) {
         var target = catalogRepository.findPaimonCredentialTarget(prefix, database, table)
                 .orElseGet(() -> {
                     // 保留缺失资源、格式不匹配与旧格式目录的原始解析和错误语义。
@@ -41,6 +50,36 @@ public class PaimonTicketAccess {
         // 决定了后来者拿到哪一种。
         boolean allowWrite = authorization.allows(prefix, PermissionDtos.ResourceType.TABLE,
                 List.of(database), table, Access.UPDATE);
-        return new Grant(target, allowWrite);
+        var catalog = target.catalog();
+        storagePolicy.requireCacheAccess(catalog);
+        StorageConfigInfo storage = StorageConfigs.of(catalog);
+        String issue = StorageConfigs.tableCredentialIssue(storage, target.path(), CatalogFormat.PAIMON);
+        if (issue != null) {
+            throw ApiException.notImplemented(issue);
+        }
+
+        String key = StorageCredentialCache.key(StorageCredentialCache.scope(catalog), storage,
+                target.path(), allowWrite);
+        var hit = cache.ready(key);
+        if (hit.isPresent()) {
+            // READ_COMMITTED 下重新读取代次，不能只凭最初定位表时读到的版本放行。
+            storagePolicy.requireCurrent(catalog);
+            return new Grant(target, hit::get);
+        }
+        return new Grant(target, () -> resolveMiss(target, storage, allowWrite, key));
+    }
+
+    private StorageCredentialCache.Cached resolveMiss(CatalogRepository.CredentialTarget target,
+                                                       StorageConfigInfo storage, boolean allowWrite, String key) {
+        var catalog = target.catalog();
+        // singleflight：一批引擎同时启动时，同一张表只会打一次 AssumeRole
+        StorageCredentialCache.Cached cached = cache.resolve(key, () -> {
+            // 只有实际签发者会把配置用于外部调用，必须在调用前确认版本仍有效。
+            storagePolicy.requireCurrent(catalog);
+            return storagePolicy.credentialManager().vend(storage, target.tableId(), target.path(), allowWrite);
+        });
+        // 二次查询命中和等待其他线程签发的请求也必须独立复查，拒绝跨实例作废前的票。
+        storagePolicy.requireCurrent(catalog);
+        return cached;
     }
 }

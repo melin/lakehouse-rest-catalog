@@ -1,22 +1,16 @@
 package io.github.melin.lakehouse.rest.paimon.service;
 
 import io.github.melin.lakehouse.rest.config.RequestContext;
-import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
 import io.github.melin.lakehouse.rest.domain.entity.TableEntity;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos.Access;
-import io.github.melin.lakehouse.rest.dto.StorageDtos.StorageConfigInfo;
 import io.github.melin.lakehouse.rest.dto.TypeDtos;
 import io.github.melin.lakehouse.rest.paimon.dto.TableDtos;
 import io.github.melin.lakehouse.rest.paimon.support.Codecs;
 import io.github.melin.lakehouse.rest.service.AuthorizationService;
 import io.github.melin.lakehouse.rest.service.DataPolicyService;
-import io.github.melin.lakehouse.rest.service.StorageCredentialCache;
 import io.github.melin.lakehouse.rest.service.StorageCredentialManager;
-import io.github.melin.lakehouse.rest.service.StorageRuntimePolicy;
 import io.github.melin.lakehouse.rest.support.ApiException;
-import io.github.melin.lakehouse.rest.support.CatalogFormat;
-import io.github.melin.lakehouse.rest.support.StorageConfigs;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -58,34 +52,14 @@ public class CredentialService {
 
     private final TableLookup tableLookup;
     private final PaimonTicketAccess ticketAccess;
-    private final StorageRuntimePolicy storagePolicy;
-    private final StorageCredentialCache cache;
     private final AuthorizationService authorization;
     private final DataPolicyService dataPolicyService;
 
     /** {@code GET .../tables/{table}/token}：签发数据访问凭据。 */
     public TableDtos.GetTableDataTokenResponse token(String prefix, String database, String table) {
-        var grant = ticketAccess.check(prefix, database, table);
+        var grant = ticketAccess.prepare(prefix, database, table);
         var target = grant.target();
-        boolean allowWrite = grant.allowWrite();
-        CatalogEntity catalog = target.catalog();
-        storagePolicy.requireCacheAccess(catalog);
-        StorageConfigInfo storage = StorageConfigs.of(catalog);
-        String issue = StorageConfigs.tableCredentialIssue(storage, target.path(), CatalogFormat.PAIMON);
-        if (issue != null) {
-            throw ApiException.notImplemented(issue);
-        }
-
-        String key = StorageCredentialCache.key(StorageCredentialCache.scope(catalog), storage,
-                target.path(), allowWrite);
-        // singleflight：一批引擎同时启动时，同一张表只会打一次 AssumeRole
-        StorageCredentialCache.Cached cached = cache.resolve(key, () -> {
-            // 只有实际签发者会把配置用于外部调用，必须在调用前确认版本仍有效。
-            storagePolicy.requireCurrent(catalog);
-            return storagePolicy.credentialManager().vend(storage, target.tableId(), target.path(), allowWrite);
-        });
-        // 命中缓存和等待其他线程签发的请求也必须独立复查，拒绝跨实例作废前的票。
-        storagePolicy.requireCurrent(catalog);
+        var cached = grant.ticket().get();
 
         // 端点本身要求 USE_CREDENTIAL（能取票）；票里若有**没有时限的那对长期密钥**，
         // 还要 USE_SECRET（能拿走存着的钥匙）。判据在凭据自己身上，所以只能在这之后判：

@@ -104,6 +104,19 @@ public class StorageCredentialCache {
         return result;
     }
 
+    /** 只取已就绪的票，不等待签发。未命中由后续 resolve 计数，避免一次请求计两次。 */
+    public Optional<Cached> ready(String key) {
+        Optional<Cached> result;
+        synchronized (this) {
+            result = lookup(key);
+        }
+        result.ifPresent(hit -> {
+            hits.incrementAndGet();
+            RealmStorageBoundary.checkResult(hit.credential());
+        });
+        return result;
+    }
+
     private final AtomicLong hits = new AtomicLong();
     private final AtomicLong misses = new AtomicLong();
 
