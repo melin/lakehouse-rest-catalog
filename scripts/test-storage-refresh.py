@@ -47,7 +47,10 @@ def sts(request):
     if fail_sts:
         return Response("<ErrorResponse><Error><Code>AccessDenied</Code></Error></ErrorResponse>",
                         content_type="text/xml", status=403)
+    role = request.form["RoleArn"].rsplit("/", 1)[-1]
     token = secrets.token_hex(20)
+    if role.startswith("load-rteam_"):
+        token = role + "-" + token
     # Iceberg 会提前五分钟刷新，续票需覆盖这个窗口。
     renewing = iceberg_refresh and request.form["RoleArn"].endswith("/fixture-ic")
     expires = int(time.time()) + (900 if renewing else TTL)

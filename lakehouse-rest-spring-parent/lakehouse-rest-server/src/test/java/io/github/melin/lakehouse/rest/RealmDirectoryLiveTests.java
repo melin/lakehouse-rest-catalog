@@ -27,7 +27,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.MapPropertySource;
@@ -237,6 +237,20 @@ class RealmDirectoryLiveTests {
             } else {
                 config.put("lakehouse.realm.mode", "MEMBER");
                 config.put("lakehouse.realm.key", store.key);
+                if (System.getenv("FRS_LOAD_SECONDS") != null) {
+                    String endpoint = System.getenv("FRS_LOAD_S3");
+                    String sts = System.getenv("FRS_LOAD_STS");
+                    String auth = "lakehouse.rest.storage.authentication.";
+                    config.put("lakehouse.rest.storage.credential-secret-key", System.getenv("FRS_LOAD_KEY"));
+                    config.put("lakehouse.rest.credential.realm-roots[" + store.owner + "][1]", "s3://matrix/" + store.db);
+                    config.put(auth + "allow-custom-endpoint", true);
+                    config.put(auth + "allow-http-endpoint", true);
+                    config.put(auth + "allowed-endpoints[0]", endpoint);
+                    config.put(auth + "allowed-endpoints[1]", sts);
+                    config.put(auth + "allowed-sts-endpoints[0]", sts);
+                    config.put(auth + "realm-endpoints[" + store.owner + "][0]", endpoint);
+                    config.put(auth + "realm-endpoints[" + store.owner + "][1]", sts);
+                }
                 config.put("lakehouse.rest.credential.realm-roots[" + store.owner + "][0]",
                         warehouse.resolve(store.db).toUri().toString());
                 config.put("lakehouse.realm.gateway-secret", store.gatewayKey);
@@ -254,6 +268,12 @@ class RealmDirectoryLiveTests {
         }
 
         JsonNode call(int status, String method, String uri, String token, Object body) throws Exception {
+            var result = send(method, uri, token, body);
+            assertEquals(status, result.statusCode(), method + " " + uri);
+            return Json.readTree(result.body().isBlank() ? "{}" : result.body());
+        }
+
+        HttpResponse<String> send(String method, String uri, String token, Object body) throws Exception {
             var request = HttpRequest.newBuilder(URI.create(base + uri)).timeout(Duration.ofSeconds(60))
                     .header("Content-Type", "application/json")
                     .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
@@ -268,9 +288,7 @@ class RealmDirectoryLiveTests {
                 request.header("Idempotency-Key", method + "-" + uri.substring(uri.lastIndexOf('/') + 1)
                         + "-" + (method.equals("PATCH") ? Json.write(body).hashCode() : 0));
             }
-            var result = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
-            assertEquals(status, result.statusCode(), method + " " + uri);
-            return Json.readTree(result.body().isBlank() ? "{}" : result.body());
+            return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
         }
 
         HttpRequest quality(String bearer, String id, String key, String table) {
@@ -347,6 +365,194 @@ class RealmDirectoryLiveTests {
         }
 
         @Override public void close() { app.close(); }
+    }
+
+    private static final String TICKET = "/v1/load/databases/db/tables/orders/token";
+    private static final String REVOKE = MGMT + "catalogs/load/credentials/revoke";
+
+    private void setupLoad(Node node, String token) throws Exception {
+        var storage = new HashMap<String, Object>();
+        storage.put("storageType", "S3");
+        storage.put("storageVendor", "AWS");
+        storage.put("authMethod", "ASSUME_ROLE");
+        storage.put("credentialSource", "ACCESS_KEY");
+        storage.put("allowedLocations", java.util.List.of("s3://matrix/" + node.store.db + "/data"));
+        storage.put("region", "us-east-1");
+        storage.put("endpoint", System.getenv("FRS_LOAD_S3"));
+        storage.put("stsEndpoint", System.getenv("FRS_LOAD_STS"));
+        storage.put("pathStyleAccess", true);
+        storage.put("roleArn", "arn:aws:iam::123456789012:role/load-" + node.store.db);
+        storage.put("accessKeyId", "fixture");
+        storage.put("secretAccessKey", secret());
+        node.call(201, "POST", MGMT + "catalogs", token, Map.of("catalog", Map.of(
+                "name", "load", "type", "INTERNAL", "catalogFormat", "PAIMON", "storageConfigInfo", storage)));
+        node.call(200, "POST", "/v1/load/databases", token, Map.of("name", "db", "options", Map.of()));
+        node.call(200, "POST", "/v1/load/databases/db/tables", token, Map.of(
+                "identifier", Map.of("database", "db", "object", "orders"),
+                "schema", Map.of("fields", java.util.List.of(Map.of("id", 0, "name", "id", "type", "BIGINT NOT NULL")),
+                        "primaryKeys", java.util.List.of("id"), "options", Map.of("bucket", "1"))));
+        node.call(200, "GET", TICKET, token, null);
+    }
+
+    private static final class Times {
+        final long[] ms = new long[60002];
+        long count;
+        long max;
+
+        synchronized void record(long start) {
+            long time = (System.nanoTime() - start) / 1_000_000;
+            ms[(int) Math.min(time, ms.length - 1)]++;
+            max = Math.max(max, time);
+            count++;
+        }
+
+        long p99() {
+            long n = 0;
+            for (int i = 0; i < ms.length; i++) {
+                n += ms[i];
+                if (n * 100 >= count * 99) return i;
+            }
+            throw new AssertionError();
+        }
+    }
+
+    private static final class BorrowTimes implements com.zaxxer.hikari.metrics.IMetricsTracker {
+        final java.util.concurrent.atomic.AtomicLong acquire = new java.util.concurrent.atomic.AtomicLong();
+        final java.util.concurrent.atomic.AtomicLong usage = new java.util.concurrent.atomic.AtomicLong();
+        final java.util.concurrent.atomic.AtomicLong failures = new java.util.concurrent.atomic.AtomicLong();
+
+        @Override public void recordConnectionAcquiredNanos(long nanos) {
+            acquire.accumulateAndGet(nanos / 1_000_000, Math::max);
+        }
+        @Override public void recordConnectionUsageMillis(long ms) {
+            usage.accumulateAndGet(ms, Math::max);
+        }
+        @Override public void recordConnectionTimeout() { failures.incrementAndGet(); }
+    }
+
+    private static long epoch(Node n) {
+        return n.store.sql.queryForObject(
+                "select credential_epoch from lakehouse_catalog where prefix_value='load'", Long.class);
+    }
+
+    private static void verifyTicket(Node n, JsonNode body) {
+        assertTrue(body.path("s3.session-token").asString("").startsWith("load-" + n.store.db + "-"),
+                "凭据未绑定本域测试角色");
+    }
+
+    /** 同一成员、同一张表交替执行，独立事务隔离一级缓存。只比较查找阶段。 */
+    private void compareLookup(Node node) {
+        var catalogs = node.app.getBean(CatalogRepository.class);
+        var tables = node.app.getBean(io.github.melin.lakehouse.rest.paimon.service.TableLookup.class);
+        var tx = new org.springframework.transaction.support.TransactionTemplate(
+                node.app.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+        tx.setReadOnly(true);
+        tx.setIsolationLevel(java.sql.Connection.TRANSACTION_READ_COMMITTED);
+        long[][] nanos = new long[2][500];
+        var expected = catalogs.findPaimonCredentialTarget("load", "db", "orders").orElseThrow();
+        for (int i = -50; i < nanos[0].length; i++) {
+            for (int j = 0; j < 2; j++) {
+                int variant = (i + j) & 1;
+                long start = System.nanoTime();
+                var result = tx.execute(status -> {
+                    if (variant == 1) {
+                        return catalogs.findPaimonCredentialTarget("load", "db", "orders").orElseThrow();
+                    }
+                    var t = tables.requireTable("load", "db", "orders");
+                    return new CatalogRepository.CredentialTarget(
+                            catalogs.findById(t.getCatalogId()).orElseThrow(), t.getId(), t.getPath());
+                });
+                if (i >= 0) nanos[variant][i] = System.nanoTime() - start;
+                assertNotNull(result);
+                assertEquals(expected.tableId(), result.tableId());
+                assertEquals(expected.catalog().getId(), result.catalog().getId());
+                assertEquals(expected.path(), result.path());
+            }
+        }
+        for (int i = 0; i < 2; i++) {
+            java.util.Arrays.sort(nanos[i]);
+            System.out.printf("LOOKUP %s %s n=500 median_us=%d p99_us=%d%n", admin.vendor(),
+                    i == 0 ? "original" : "joined", nanos[i][249] / 1000, nanos[i][494] / 1000);
+        }
+    }
+
+    private void pressure(Node a, Node replica, Node b, String alice, String bob) throws Exception {
+        setupLoad(a, alice);
+        setupLoad(b, bob);
+        compareLookup(a);
+        assertEquals(401, b.send("GET", TICKET, alice, null).statusCode());
+        int seconds = Integer.parseInt(System.getenv("FRS_LOAD_SECONDS"));
+        var metrics = new BorrowTimes();
+        for (Node node : java.util.List.of(a, replica, b)) {
+            node.app.getBean(com.zaxxer.hikari.HikariDataSource.class)
+                    .setMetricsTrackerFactory((name, stats) -> metrics);
+        }
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(32);
+        var sources = java.util.List.of(a, replica, b).stream().map(node ->
+                node.app.getBean(com.zaxxer.hikari.HikariDataSource.class).getHikariPoolMXBean()).toList();
+        try {
+            for (int elapsed = 0; elapsed < seconds; elapsed += 60) {
+                int window = Math.min(60, seconds - elapsed);
+                Times reads = new Times(), control = new Times(), writes = new Times(), denied = new Times();
+                var start = new java.util.concurrent.CountDownLatch(1);
+                var jobs = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+                for (int i = 0; i < 32; i++) {
+                    final int index = i;
+                    jobs.add(pool.submit(() -> {
+                        start.await();
+                        long end = System.nanoTime() + Duration.ofSeconds(window).toNanos();
+                        int iteration = 0;
+                        do {
+                            boolean writer = index == 0;
+                            Node n = index >= 24 ? b : ((iteration++ + index) % 2 == 0 ? a : replica);
+                            long before = System.nanoTime();
+                            if (writer) {
+                                n.call(200, "POST", REVOKE, alice, Map.of());
+                                writes.record(before);
+                                Thread.sleep(500);
+                            } else {
+                                var result = n.send("GET", TICKET, n == b ? bob : alice, null);
+                                if (n != b && result.statusCode() == 403) {
+                                    denied.record(before);
+                                } else {
+                                    assertEquals(200, result.statusCode());
+                                    verifyTicket(n, Json.readTree(result.body()).path("token"));
+                                    (n == b ? control : reads).record(before);
+                                }
+                            }
+                        } while (System.nanoTime() < end);
+                        return null;
+                    }));
+                }
+                long initial = epoch(a);
+                int peak = 0;
+                start.countDown();
+                while (jobs.stream().anyMatch(job -> !job.isDone())) {
+                    for (var source : sources) peak = Math.max(peak, source.getThreadsAwaitingConnection());
+                    for (var job : jobs) if (job.isDone()) job.get();
+                    Thread.sleep(100);
+                }
+                for (var job : jobs) job.get();
+                assertEquals(initial + writes.count, epoch(a));
+                assertEquals(0, epoch(b));
+                assertTrue(reads.count > 0 && control.count > 0 && writes.count > 0);
+                assertEquals(401, a.send("GET", TICKET, bob, null).statusCode());
+                var old = replica.call(200, "GET", TICKET, alice, null).get("token");
+                a.call(200, "POST", REVOKE, alice, Map.of());
+                var next = replica.call(200, "GET", TICKET, alice, null).get("token");
+                assertFalse(old.path("s3.session-token").equals(next.path("s3.session-token")), "作废后仍在复用旧票");
+                verifyTicket(replica, next);
+                assertEquals(0, metrics.failures.get());
+                System.out.printf("LOAD %s sec=%d reads=%d p99=%d max=%d control=%d p99=%d max=%d "
+                                + "writes=%d p99=%d rejected=%d waiting=%d acquireMax=%d usageMax=%d%n",
+                        admin.vendor(), elapsed + window, reads.count, reads.p99(), reads.max,
+                        control.count, control.p99(), control.max, writes.count, writes.p99(), denied.count, peak,
+                        metrics.acquire.getAndSet(0), metrics.usage.getAndSet(0));
+            }
+        } finally {
+            pool.shutdownNow();
+            assertTrue(pool.awaitTermination(70, java.util.concurrent.TimeUnit.SECONDS));
+        }
     }
 
     private void verifyDatabaseSetup(Node ops, Store registry, String list) throws Exception {
@@ -456,8 +662,12 @@ class RealmDirectoryLiveTests {
         }
     }
 
+    static String[] vendors() {
+        return System.getenv().getOrDefault("FRS_LOAD_VENDORS", "mysql,postgresql").split(",");
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"mysql", "postgresql"})
+    @MethodSource("vendors")
     void directoryAndMembers(String vendor) throws Exception {
         admin = CoordinationLiveTests.store(vendor);
         mysql = vendor.equals("mysql");
@@ -647,6 +857,10 @@ class RealmDirectoryLiveTests {
                     first.call(400, "POST", OAUTH, null, exchange);
                     replica.call(401, "GET", INFO, alice, null);
                     replica.call(400, "POST", OAUTH, null, exchange);
+                    // 先完成停用、恢复、租约和旧票断言，再用最新修订的身份持续压测。
+                    if (System.getenv("FRS_LOAD_SECONDS") != null) {
+                        pressure(first, replica, other, first.login(), other.login());
+                    }
                 }
                 assertEquals(4, first.call(200, "GET", INFO, first.login(), null).get("realmRevision").asLong());
                 ops.transition(a, "PAUSED", 4, 200);

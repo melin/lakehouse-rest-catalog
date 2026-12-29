@@ -29,13 +29,15 @@ def wait_for(predicate, timeout=120):
 
 
 @contextlib.contextmanager
-def database(vendor):
+def database(vendor, memory=False):
     mysql = vendor == "mysql"
     image, internal, user, variable = (("mysql:8.0", 3306, "root", "MYSQL_ROOT_PASSWORD") if mysql
                                        else ("postgres:16", 5432, "postgres", "POSTGRES_PASSWORD"))
     password = secrets.token_hex(20)
+    mount = "/var/lib/mysql" if mysql else "/var/lib/postgresql/data"
+    ephemeral = ["--tmpfs", mount + ":rw,size=1024m"] if memory else []
     container = subprocess.check_output([
-        "docker", "run", "-d", "--pull=never", "--label", "lakehouse.test=process-recovery",
+        "docker", "run", "-d", "--pull=never", *ephemeral, "--label", "lakehouse.test=process-recovery",
         "-p", f"{HOST}::{internal}", "-e", variable, "-e", ("MYSQL_DATABASE" if mysql else "POSTGRES_DB")
         + "=recovery", image], env=dict(os.environ, **{variable: password}), text=True).strip()
     try:
@@ -69,6 +71,32 @@ def database(vendor):
         yield sql, env, port
     finally:
         subprocess.run(["docker", "rm", "-fv", container], check=True, stdout=subprocess.DEVNULL)
+
+
+@contextlib.contextmanager
+def native_postgres(binaries):
+    """使用空目录、随机口令和回环端口，不连接已有实例。"""
+    with tempfile.TemporaryDirectory() as root:
+        data = Path(root) / "data"
+        password = secrets.token_hex(20)
+        secret = Path(root) / "password"
+        secret.write_text(password + "\n")
+        with socket.socket() as sock:
+            sock.bind((HOST, 0))
+            port = sock.getsockname()[1]
+        subprocess.run([binaries / "initdb", "-D", data, "-U", "postgres", "-A", "scram-sha-256",
+                        "--pwfile", secret, "--locale=C", "-E", "UTF8"], check=True)
+        secret.unlink()
+        ctl = [binaries / "pg_ctl", "-D", data, "-w"]
+        subprocess.run([*ctl, "-l", Path(root) / "server.log", "-o",
+                        f"-h {HOST} -p {port} -k ''", "start"], check=True)
+        try:
+            subprocess.run(["psql", "-X", "-h", HOST, "-p", str(port), "-U", "postgres", "-d", "postgres",
+                            "-v", "ON_ERROR_STOP=1", "-c", "create database realmops"], check=True,
+                           env={k: v for k, v in os.environ.items() if not k.startswith("PG")} | {"PGPASSWORD": password})
+            yield port, password
+        finally:
+            subprocess.run([*ctl, "-m", "fast", "stop"], check=True)
 
 
 def maintenance(sql, env):
@@ -505,6 +533,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--vendor", choices=["mysql", "postgresql"])
     parser.add_argument("--pressure", action="store_true", help="双实例各 4 个池连接，32 个并发客户端")
+    parser.add_argument("--managed-seconds", type=int, default=0,
+                        help="在 --realms 下为每种数据库追加双域并发取票，单位秒")
+    parser.add_argument("--postgres-bin", type=Path, help="为 --realms 新建本机临时 PostgreSQL，需 psql")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--realms", action="store_true", help="双库 CONTROL、MEMBER 升级及跨域隔离")
     mode.add_argument("--maintenance", action="store_true")
@@ -512,16 +543,36 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.pressure and (args.realms or args.maintenance):
         parser.error("--pressure requires SINGLE mode")
+    if args.managed_seconds < 0 or (args.managed_seconds and not args.realms):
+        parser.error("--managed-seconds requires --realms and a positive duration")
+    if args.postgres_bin and (not args.realms or args.vendor == "mysql"):
+        parser.error("--postgres-bin requires PostgreSQL in --realms mode")
     if args.realms:
-        if args.vendor:
-            parser.error("--realms always runs both databases")
-        with database("mysql") as (my, env, port), database("postgresql") as (pg, settings, pgport):
-            my("create database realmops")
-            pg("create database realmops")
+        with contextlib.ExitStack() as resources:
             clean = {k: v for k, v in os.environ.items() if not k.startswith(("SPRING_", "LAKEHOUSE_", "FRS_"))}
-            clean.update(FRS_MYSQL_PORT=str(port), FRS_POSTGRES_PORT=str(pgport),
-                         MYSQL_ROOT_PASSWORD=env["SPRING_DATASOURCE_PASSWORD"],
-                         POSTGRES_PASSWORD=settings["SPRING_DATASOURCE_PASSWORD"])
+            vendors = [args.vendor] if args.vendor else ["mysql", "postgresql"]
+            clean["FRS_LOAD_VENDORS"] = ",".join(vendors)
+            for vendor in vendors:
+                if vendor == "postgresql" and args.postgres_bin:
+                    port, password = resources.enter_context(native_postgres(args.postgres_bin.resolve()))
+                else:
+                    sql, settings, port = resources.enter_context(database(vendor, bool(args.managed_seconds)))
+                    sql("create database realmops")
+                    password = settings["SPRING_DATASOURCE_PASSWORD"]
+                if vendor == "mysql":
+                    clean.update(FRS_MYSQL_PORT=str(port), MYSQL_ROOT_PASSWORD=password)
+                else:
+                    clean.update(FRS_POSTGRES_PORT=str(port), POSTGRES_PASSWORD=password)
+            if args.managed_seconds:
+                spec = importlib.util.spec_from_file_location("fixture", ROOT / "scripts/test-storage-refresh.py")
+                fx = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(fx)
+                fx.TTL = 900
+                fx.s3 = fx.create_backend_app("s3")
+                with fx.s3.test_client() as client:
+                    assert client.put("/matrix", base_url="http://127.0.0.1").status_code == 200
+                clean.update(FRS_LOAD_SECONDS=str(args.managed_seconds), FRS_LOAD_S3=fx.start(fx.store),
+                             FRS_LOAD_STS=fx.start(fx.sts), FRS_LOAD_KEY=base64.b64encode(os.urandom(32)).decode())
             subprocess.run(["mvn", "-o", "-B", "-ntp", "-pl", ":lakehouse-rest-server", "-am", "test",
                             "-Dfrontend.skip=true", "-Dsurefire.failIfNoSpecifiedTests=false",
                             "-Dtest=RealmDirectoryLiveTests", "-Dfrs.directory=true"], cwd=ROOT, env=clean, check=True)

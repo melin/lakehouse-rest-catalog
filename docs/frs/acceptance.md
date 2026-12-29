@@ -149,6 +149,7 @@ FRS-0007 通过
 [credential-vending · 缓存隔离与并发](../../openspec/specs/credential-vending/spec.md#requirement-缓存隔离与并发)
 
 - 场景验收 FRS-0008 · 多个调用者同时解析同一未命中的缓存键 · 通过 · 并发调用共用一次签发，失败结果不写入缓存。 [StorageCredentialCacheTests.concurrentMissesMintExactlyOnce](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StorageCredentialCacheTests.java)、[StorageCredentialCacheTests.aFailureIsNotCached](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StorageCredentialCacheTests.java)
+- 场景验收 FRS-0008 · 托管域双副本持续取票与跨域隔离 · 通过 · MySQL 和 PostgreSQL 各运行 10 分钟，验证按域签发、跨域拒绝、代数一致及副本刷新。该结论限于功能正确性，性能与环境限制见[双域持续压测](managed-realm-load.md)。
 
 FRS-0008 通过
 
