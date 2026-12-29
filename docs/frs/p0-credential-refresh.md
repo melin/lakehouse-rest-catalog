@@ -4,6 +4,49 @@
 
 在 JDK 17 下运行打包后的 Catalog 服务、H2 、两个 Spark 版本和两个 Flink 版本的本地连接器。通过真实 REST 路由创建三个目录和表，Lance 使用 declare。STS 和 S3 仅绑定回环地址，使用合成会话。探针 GET 要求会话未过期、由对应协议实际返回，并校验读取内容。该测试覆盖连接器取票和对象读取，不覆盖表数据 SQL 扫描、云端签名校验或 IAM 权限。FRS-0075、0078 继续等待真实云资源。
 
+## 多云凭据复核
+
+基线为 `5b01552` 加本轮修改。JDK 17，Spark 3.5.9、4.1.2，Flink 1.20.5、2.3.0。连接器、SQL、文件格式、Flink 状态和跨 JVM 恢复均实际执行。测试使用两条独立链路。
+
+| 链路 | 实际验证 | 证据边界 |
+| --- | --- | --- |
+| Catalog、H2、回环 STS 与 S3 | Spark 两版各 3 项，Flink 两版各 1 项。撤权、STS 拒签和恢复覆盖三协议 | Paimon、Iceberg 复用 FileIO，Lance 0.9.0 使用显式 describe 重取，Flink 此组仅验证 Paimon |
+| OBSA、COSN 与回环 REST、对象端 | 4 个引擎版本 × 2 种表格式 × 2 种后端。跨期读写、拒签恢复和原生 SQL 分别验证 16 组组合 | Paimon 和 Iceberg 使用会话插件，不覆盖 Lance。真实目录服务签发与云 IAM 未串联 |
+| Flink Checkpoint | 两版各 4 组。强制终止第一进程，在新进程重放输入，逐组回读 20,000 行 | 状态目录在本机，表数据及元数据由回环端点保存 |
+
+**修复与复验**
+
+- Iceberg 在途流原先校验目标区域，但同一 InputFile 重新开流只检查前缀。回环测试先复现区域变化时仍调用客户端工厂，再验证更改 OBS 端点或 COS 区域时均在建连前拒绝，恢复原目标后可以重试。委派区域与前缀一起保留，规划器关闭后任务无需保留原票。见 [CloudSessionTests](../../lakehouse-rest-engine-storage/src/test/java/io/github/melin/lakehouse/rest/engine/storage/CloudSessionTests.java)。
+- Flink 2.3 恢复期间，Paimon 的 OBS 客户端曾在初始化过程中耗尽 3.5 秒票期。客户端完成初始化时若首票已过期，先关闭它，再通过原表授权重取一次。拒签、区域变化或新票已过期均失败，不重试一般网络错误。CloudSessionTests 的四个冷启动分支单独验证重取次数和关闭次数。
+- 定时屏障曾在重放到总计 10,590 行时形成部分提交。改成每批一条包含 10,000 个 ID 的源记录，由 flatMap 顺序发出各行。屏障只能在两次调用之间进入。故障仍注入在发出第二批的前 499 行之后，源状态、算子状态、两次快照及逐行核对均保留。此约束只适用于测试，生产 Checkpoint 不保证固定行数。
+- 首轮遇到主机时钟跳变，另一次并发编译导致 Spark 4.1 在截止时间前仅就绪 3 组流。失败轮次未计入通过数。保留首票时长和拒签断言，在低负载下按版本重跑。建议顺序执行，测试期间避免主机休眠。原生 SQL 回环服务对 204 响应在写完头后立即结束，避免客户端关闭后再写空正文。
+
+**分组结果与命令**
+
+服务端默认打包组 31 项通过，12 项因插件未启用跳过。开启两个插件后 17 项通过，包含全部 12 个跳过项。存储认证与配置组 126 项、旧客户端组 7 项、引擎会话组 9 项及控制台存储组 17 项通过。工作负载身份脚本验证了 EKS Pod Identity、IRSA、EC2 IMDSv2。各组有重合，不能累加。使用下方复验章节的 Python 环境并激活虚拟环境，从仓库根目录分组执行。
+
+```bash
+server_tests() {
+  mvn -o -pl :lakehouse-rest-server -am -Dfrontend.skip=true -Dsurefire.failIfNoSpecifiedTests=false "$@"
+}
+server_tests package -Dtest=ObsAgencyTests,CosCamTests,WriteTicketTests,IcebergDelegationAccessTests,LanceCredentialAccessTests,StorageMatrixApiTests,StorageCredentialCacheTests,CredentialRevokeApiTests,CloudWorkloadIdentityTests
+server_tests test -Pobs-agency,cos-cam -Dtest=ObsAgencyTests,CosCamTests,StorageAuthenticationTests
+server_tests test '-Dtest=StorageRealmAuthTests,StorageConfigApiTests,VendingCredentialProviderTests,ServerSideCredentialTests,StoragePolicyApiTests,ConsoleApiTests#storageProbe*,StorageCredentialResolutionTests,StorageConfigDtosTests'
+server_tests test '-Dtest=StaticCredentialApiTests#newCloudCatalogCannotSilentlyUseProcessIdentity+changingLocalCatalogToCloudRequiresCredentials+workloadCatalogsRoundTripWithoutSecretFields+capabilitiesExposeChoicesWithoutCredentials,StaticCredentialDisabledApiTests'
+mvn -o -pl :lakehouse-rest-engine-storage -am test -Dtest=CloudSessionTests -Dsurefire.failIfNoSpecifiedTests=false
+(cd lakehouse-rest-console && node --test tools/storage-tests/*.test.mjs)
+python scripts/test-storage-workload.py
+python scripts/test-storage-refresh.py
+python scripts/test-cloud-refresh.py
+python scripts/test-native-cloud.py
+JAVA_TOOL_OPTIONS="-XX:ActiveProcessorCount=2 -XX:TieredStopAtLevel=1 -XX:+UseSerialGC -Xms32m -Xmx768m" \
+  MAVEN_OPTS="-Xmx320m" CLOUD_ENGINES=flink-2.3,flink-1.20 python scripts/test-native-cloud.py --checkpoint
+```
+
+原生 SQL 与引擎跨期组覆盖 Iceberg 区域修复。随后补入 Paimon 冷启动重取逻辑，用引擎会话单测及双版本 Flink 跨进程恢复验证。恢复组在高负载下曾因等待第二个 JVM 退出超过 45 秒而失败。最终复验限制 JVM 资源并串行运行，保留原始票期、退出超时与逐行断言。
+
+**尚缺真实云端证据**　FRS-0077 的第三个场景保留待验收。取得专用 OBS 委托、COS CAM 角色与隔离桶后，分别在 Paimon、Iceberg 上核对服务端实际签发与请求身份、允许和拒绝的前缀、首票到期前后读写、撤权后拒签及恢复。只记录脱敏的请求标识、状态、作用域和时间，不留存密钥、令牌或签名 URL。FRS-0075 的云权限边界和 FRS-0078 的真实 S3 保护仍需独立验证。
+
 ## 工作负载身份与 Flink 复验
 
 [身份模拟脚本](../../scripts/test-storage-workload.py) 分别启动隔离服务，验证 Java SDK 通过 EKS Pod Identity、IRSA、EC2 IMDSv2 获取签名身份。模拟 STS 核对来源、会话策略与有效期，并覆盖越界位置、撤权、拒签和恢复。身份测试与引擎测试分开运行，引擎使用测试密钥扮演角色。
@@ -64,7 +107,7 @@
 
 Checkpoint 和输入文件位于本机文件系统。OBS 与 COS 模拟端承载表数据和表元数据。此用例覆盖作业进程退出后的状态恢复与未提交输入重放，不覆盖将 Checkpoint 放在云端、跨机器 HA 调度、真实云权限或进程退出后沿用原上传 ID。
 
-## 两版 Spark 的实际结果
+## 两版 Spark 的历史结果
 
 每版执行三个测试，均无跳过。下表记录服务端传回的到期时间（Unix 毫秒），不记录密钥。Paimon 和 Iceberg 在首票到期前约 4 秒和到期后约 0.5 秒读取同一路径。Lance 在首票过期后显式重取。
 

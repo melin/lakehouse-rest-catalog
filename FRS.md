@@ -85,7 +85,7 @@
 | FRS-0074 | storage | [存储认证表单与读写预检](openspec/specs/storage/spec.md#requirement-存储认证表单与读写预检) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0074) |
 | FRS-0075 | vending | [存储提供方与降权](openspec/specs/vending/spec.md#requirement-存储提供方与降权) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0075) |
 | FRS-0076 | vending | [服务内部取票](openspec/specs/vending/spec.md#requirement-服务内部取票) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0076) |
-| FRS-0077 | vending | [引擎取票与刷新](openspec/specs/vending/spec.md#requirement-引擎取票与刷新) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0077) |
+| FRS-0077 | vending | [引擎取票与刷新](openspec/specs/vending/spec.md#requirement-引擎取票与刷新) | 待验收 | 5/6 | [核对](docs/frs/acceptance.md#frs-0077) |
 | FRS-0078 | vending | [受保护表真实对象存储验收](openspec/specs/vending/spec.md#requirement-受保护表真实对象存储验收) | 待验收 | 1/2 | [核对](docs/frs/acceptance.md#frs-0078) |
 | FRS-0079 | engine-auth | [令牌交换](openspec/specs/engine-auth/spec.md#requirement-令牌交换) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0079) |
 | FRS-0080 | engine-auth | [长作业续期](openspec/specs/engine-auth/spec.md#requirement-长作业续期) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0080) |
@@ -181,6 +181,7 @@
 | FRS-0191 | realm | [默认域存量迁移](openspec/specs/realm/spec.md#requirement-默认域存量迁移) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0191) |
 | FRS-0192 | realm | [Realm 后台任务隔离](openspec/specs/realm/spec.md#requirement-realm-后台任务隔离) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0192) |
 | FRS-0193 | realm | [Realm 审计与配额](openspec/specs/realm/spec.md#requirement-realm-审计与配额) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0193) |
+| FRS-0194 | storage | [显式选择存储认证](openspec/specs/storage/spec.md#requirement-显式选择存储认证) | 已完成 | 10/10 | [核对](docs/frs/acceptance.md#frs-0194) |
 
 ## Realm 需求计划
 
@@ -232,6 +233,8 @@ FRS-0184 至 FRS-0193 已覆盖独立单域及每域独立业务库的服务端�
 
 ### P0（32 条）
 
+**多云复核**　[FRS-0077](docs/frs/acceptance.md#frs-0077) 原有两项通过，新增四项中三项通过。引擎跨期访问已完成回环回归，真实 OBS 委托与 COS CAM 跨期访问待验收。
+
 **初次复核的实现缺口（6）**
 
 初次复核发现的六项功能缺口已全部通过对应场景。FRS-0116、FRS-0110、FRS-0037 见[定向回归](docs/frs/acceptance.md#p0-修复回归)。FRS-0068、FRS-0093、FRS-0098 及 V12、V13 升级见[真实环境补验](docs/frs/p0-live-121965a.md)。其余 P0 范围与证据项仍按下列清单跟踪。
@@ -239,7 +242,7 @@ FRS-0184 至 FRS-0193 已覆盖独立单域及每域独立业务库的服务端�
 - [FRS-0037 主体管理与密钥轮换](docs/frs/acceptance.md#frs-0037)、[FRS-0068 身份提供方管理](docs/frs/acceptance.md#frs-0068)、[FRS-0093 授权管理与候选对象](docs/frs/acceptance.md#frs-0093)、[FRS-0098 表文件和数据访问](docs/frs/acceptance.md#frs-0098)、[FRS-0110 扫描回调](docs/frs/acceptance.md#frs-0110)
 - [FRS-0116 上下游图与列可见性](docs/frs/acceptance.md#frs-0116)
 
-**范围已确认并通过（5）**
+**初次复核确认范围的需求（5）**
 
 - [FRS-0096 仓库文件浏览授权](docs/frs/p0-warehouse-credential-acceptance.md#frs-0096)、[FRS-0072 目录凭据来源](docs/frs/p0-warehouse-credential-acceptance.md#frs-0072)、[FRS-0073 静态凭据管理](docs/frs/acceptance.md#frs-0073)、[FRS-0169 云存储兼容矩阵](docs/frs/p0-storage-matrix.md)、[FRS-0077 引擎取票与刷新](docs/frs/p0-credential-refresh.md)
 

@@ -72,7 +72,10 @@ Flink 需通过 `FlinkLineage` 提交并确认成功或流式提交。Spark 视�
 | 引擎令牌交换与长作业续期 | 共享 | 共享 | 共享，区别于对象存储续票 | [0079](acceptance.md#frs-0079) [0080](acceptance.md#frs-0080) |
 | 位置限制、来源识别、停用恢复、读写预检 | 共享 | 共享 | 共享 | [0071](acceptance.md#frs-0071) [0072](acceptance.md#frs-0072) [0073](acceptance.md#frs-0073) [0074](acceptance.md#frs-0074) |
 | 凭据授权、缓存隔离与作废、内部票和读写隔离 | 共享 | 共享 | 共享 | [0007](acceptance.md#frs-0007) [0008](acceptance.md#frs-0008) [0009](acceptance.md#frs-0009) [0076](acceptance.md#frs-0076) [0168](acceptance.md#frs-0168) |
-| 连接器短票 | 实测 token 自动刷新 | 实测 S3 委派刷新 | 限显式 describe 重取 | [0077](acceptance.md#frs-0077) |
+| S3 回环短票 | Spark、Flink 实测 token 自动刷新 | Spark 实测委派刷新 | Spark 显式 describe 重取，未验证原生数据面自动续期 | [0077](acceptance.md#frs-0077) |
+| OBS、COS 回环续签与原生 SQL | Spark 3.5、4.1 和 Flink 1.20、2.3 通过 | 同左，换票校验委派前缀及区域 | 未覆盖 | [0077](p0-credential-refresh.md#多云凭据复核) |
+| OBS、COS 跨期流式恢复 | Flink 1.20、2.3 本地 Checkpoint，新 JVM 恢复 | 同左 | 未覆盖 | [0077](p0-credential-refresh.md#flink-流式-checkpoint-与进程重启恢复) |
+| 真实 OBS 委托与 COS CAM 跨期读写 | 待验收 | 待验收 | 未纳入本次引擎插件范围 | [0077](acceptance.md#frs-0077) |
 | 后端适配与加载 | 按后端 | 按后端 | 限连接器加载，Rust 数据面缺证 | [0169](acceptance.md#frs-0169) |
 | 真实云降权、保护后直读与旧票到期 | 待验收 | 待验收 | 待验收 | [0075](acceptance.md#frs-0075) [0078](acceptance.md#frs-0078) |
 | 受管 Spark 行过滤、脱敏、隐藏列及别名 | 实测 | 实测 | 实测 | [0010](acceptance.md#frs-0010) [0012](acceptance.md#frs-0012) [0013](acceptance.md#frs-0013) [0014](acceptance.md#frs-0014) [0103](acceptance.md#frs-0103) [0104](acceptance.md#frs-0104) |

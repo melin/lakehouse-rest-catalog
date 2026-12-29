@@ -886,15 +886,17 @@ FRS-0076 通过
 
 ## FRS-0077
 
-**P0 · 通过**　[双版本 Spark 结果与复验命令](p0-credential-refresh.md)。Paimon、Iceberg 验证同一表对象临期刷新和跨期读取，Lance 验证显式重取。Lance 长作业自动续期与真实云端验收不在本条结论内。
+**P0 · 待验收（5/6）**　[四版本回归与证据边界](p0-credential-refresh.md#多云凭据复核)。真实引擎与连接器已运行。云端 IAM 和对象接口使用回环服务，真实委托仍待验收。
 
 [vending · 引擎取票与刷新](../../openspec/specs/vending/spec.md#requirement-引擎取票与刷新) · [原始范围](../../docs/credential-vending-design.md) · 区分 Paimon 请求、Iceberg 委派及刷新、Lance 描述及显式申请。
 
 - 实现与配置 · [CredentialService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-paimon/src/main/java/io/github/melin/lakehouse/rest/paimon/service/CredentialService.java)、[IcebergCredentialService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-iceberg/src/main/java/io/github/melin/lakehouse/rest/iceberg/service/IcebergCredentialService.java)、[LanceTableService.java](../../lakehouse-rest-spring-parent/lakehouse-rest-protocol-lance/src/main/java/io/github/melin/lakehouse/rest/lance/service/LanceTableService.java)
 - 场景验收 FRS-0077 · 三种协议请求下发存储选项 · 通过 · Paimon 按权限取票，Iceberg 依赖委派请求，Lance 按显式下发标志返回。[WriteTicketTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/WriteTicketTests.java) `paimonTokenSignsAWriteTicketForACallerWhoMayUpdate`、`paimonTokenSignsAReadTicketForACallerWhoMayOnlySelect`、`icebergCredentialsFollowTheSameRule`、`icebergDelegationWithoutTheHeaderTouchesNothing`、`lanceStorageOptionsFollowTheSameRule`、`lanceWithoutTheVendFlagDoesNotCheckWriteAccess` [LanceCredentialAccessTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/LanceCredentialAccessTests.java) `withoutTheVendFlagNothingIsVendedOrChecked`
 - 场景验收 FRS-0077 · 分别通过引擎验证临期刷新与独立取票接口 · 通过 · [StorageRefreshTests.scala](../../lakehouse-rest-spark/shared/src/test/scala/io/github/melin/lakehouse/rest/spark/StorageRefreshTests.scala) 的 `paimon`、`iceberg`、`lance` 在 Spark 3.5 和 4.1 各执行一次。[本地服务联调](../../scripts/test-storage-refresh.py) 逐协议验证撤权、签发失败与恢复。`VendingCredentialProviderTests` 验证长期票不宣告刷新和异常 STS 会话拒绝。
-
-FRS-0077 通过
+- 场景验收 FRS-0077 · OBS 委托和 COS CAM 的引擎任务跨期访问 · 待验收 · [回环任务](p0-credential-refresh.md#obs-与-cos-任务验收)通过拒签、重试和跨期读写，仍缺真实 OBS 委托与 COS CAM 角色签发、访问及撤权证据。
+- 场景验收 FRS-0077 · OBS 和 COS 单流跨期续传 · 通过 · [四版本回环任务](p0-credential-refresh.md#obs-与-cos-任务验收)验证读偏移、上传 ID、分片合并及内容。CloudSessionTests 覆盖区域变更、恢复及最后一个流关闭后回收。
+- 场景验收 FRS-0077 · Spark 和 Flink 原生 SQL 写入并扫描 OBS 与 COS 表 · 通过 · [16 组原生 SQL](p0-credential-refresh.md#原生-sql-写入和扫描)，每组 10,000 行，逐行核对内容与 ID。
+- 场景验收 FRS-0077 · Flink 流式写入 OBS 或 COS 后从已完成的 Checkpoint 重启 · 通过 · [8 组独立进程恢复](p0-credential-refresh.md#flink-流式-checkpoint-与进程重启恢复)，每组回读 20,000 行，验证两次提交和未完成输入重放。
 
 ## FRS-0078
 
@@ -1963,3 +1965,20 @@ FRS-0192 通过
 - 场景验收 FRS-0193 · FRS-0193-02 配额耗尽 · 通过 · 同域两副本争抢唯一名额返回 202 和 429，另一域可提交同号任务，结果回写不受阻，Prometheus 能定位受限域。
 
 FRS-0193 通过
+
+## FRS-0194
+
+**存量规范补录**　[storage · 显式选择存储认证](../../openspec/specs/storage/spec.md#requirement-显式选择存储认证)。基于 5b01552 的服务端与控制台。验证配置、拒绝逻辑、回环签发和连接器隔离。真实云权限与有效期见 [FRS-0075](#frs-0075)，跨期任务见 [FRS-0077](#frs-0077)。[回归命令及范围](p0-credential-refresh.md#多云凭据复核)。
+
+- 场景验收 FRS-0194 · 角色签发不可用 · 通过 · VendingCredentialProviderTests.disabledProviderChainNeverForwardsSigningKeys 验证目录和表均返回 503，未调用 STS。
+- 场景验收 FRS-0194 · 选择平台签名身份 · 通过 · StorageAuthenticationTests 与 [AWS 身份模拟](../../scripts/test-storage-workload.py)覆盖开关、角色和位置约束、签名端点限制、Pod Identity、IRSA 和 IMDSv2。
+- 场景验收 FRS-0194 · 更换身份来源 · 通过 · StorageAuthenticationTests、StorageConfigApiTests 和控制台 [认证选择测试](../../lakehouse-rest-console/tools/storage-tests/auth-selection.test.mjs)覆盖身份区分、字段互斥和未改配置的保留。复核 [StorageConfigFields](../../lakehouse-rest-console/src/components/StorageConfigFields.vue) 的 changeMethod、changeSource、resetType 清理路径，未执行浏览器交互。
+- 场景验收 FRS-0194 · 通过旧客户端新建无凭据的云目录 · 通过 · StaticCredentialApiTests 验证新建与切换均拒绝隐式身份，StaticCredentialDisabledApiTests 验证启用历史导入时仍限制静态凭据。
+- 场景验收 FRS-0194 · 默认域与受管域共享部署 · 通过 · StorageRealmAuthTests 验证默认域和受管域的角色授权边界。
+- 场景验收 FRS-0194 · 保存前测试连接 · 通过 · ConsoleApiTests.storageProbeNeverReturnsTheCloudErrorText 核对审计事件仅含存储类型、写检查标志、结果分类。
+- 场景验收 FRS-0194 · 使用 ACK RRSA 或 ECS 实例 RAM 身份 · 通过 · CloudWorkloadIdentityTests 覆盖两类源身份、拒绝自定义 STS、限权会话及撤权后拒签。
+- 场景验收 FRS-0194 · 使用 Azure 托管身份或 GKE 工作负载身份 · 通过 · CloudWorkloadIdentityTests 与 StaticCredentialApiTests 验证免密配置、目录 SAS、对象范围、拒签与禁止返回源身份。
+- 场景验收 FRS-0194 · 华为云 OBS 委托签发与隔离 · 通过 · ObsAgencyTests 5 项运行，覆盖协议适用范围、授权、会话轮换及独立 OBSA 客户端的回环读写。
+- 场景验收 FRS-0194 · 腾讯云 COS CAM 角色与临时会话 · 通过 · CosCamTests 7 项运行，覆盖协议适用范围、角色与区域、源身份、签名和独立 COSN 客户端的回环读写。
+
+FRS-0194 通过
