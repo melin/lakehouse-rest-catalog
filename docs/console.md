@@ -155,7 +155,7 @@ lakehouse-rest-console/
 | `/catalogs/:catalogName` | [Catalog 详情](console-catalog-detail.md) | 四页签：概览 / 存储 / 文件列表 / 配置。**存储**页回答「哪些表该做 compaction」：文件数、存储、平均文件大小、小文件占比（按库聚合），两种格式都支持，口径参考 AWS《Monitoring Iceberg workloads》但取数只用已有端点，见 [console-catalog-detail.md §3.2](console-catalog-detail.md)。文件列表按仓库物理目录列一层，目录名可点下钻、带面包屑与「返回上级」；只读，不提供删除与建目录。**配置页签**两种格式是同一套设计：都编辑「表默认参数」（`table-default.*`，见 [catalog-api-endpoints.md](catalog-api-endpoints.md#catalog-级默认表属性table-default)），Iceberg 另附只读的 `/v1/config` `defaults` / `overrides`（连接参数，非表属性）；其余 catalog 属性不在此页重复展示（概览已有） |
 | `/principals` | 主体 | 列出 / 创建 / 更新 / 删除 / rotate / reset；授予与撤销角色。创建、轮换、重置后的凭据弹窗可一键导出 JSON 文件（`{principal, clientId, clientSecret}`，文件名 `<主体>-credentials.json`），密钥仍只在弹窗期间可见。列表另有**来源**列（`IdP 登录` / `本地`）、**外部标识**、**最后登录**三列，以及一个来源过滤器（`?source=LOCAL` / `?source=OIDC`，**下推服务端**——本地筛只筛得到当页，「筛 OIDC 得到 0 条」会被读成「没人用 SSO」，而他们在第 3 页）。**动作按来源分岔**：OIDC 主体给「按组同步角色」，**不给**「轮换密钥」「重置 clientId 与密钥」（它没有这两样，点了只会生成一份没人用的凭据）；本地主体反过来。按组同步要人填组名（服务端不保存上次登录的组）。**留空的后果取决于 sync-mode**：`ON_LOGIN`（默认）下服务端刻意一个都不删、只补默认角色并回一个 `skippedReason`；`STRICT` 下才是按「不在任何组」重算，也就是撤掉 IDP 来源的全部角色。前端拿不到这个判据，所以空输入走一次红色确认把两种后果都说清楚，回执再按 `skippedReason` 区分「刻意跳过」与「跑完了没变化」 |
 | `/principal-roles` | 角色 | 列出 / 创建 / 更新 / 删除；查看成员（授予成员要按主体操作，在「主体」页做）。角色是**纯分组**，自身不携带权限；管理规格里的 `federated` 字段控制台不暴露——本服务不接入外部 IdP，勾了只存一个标记，且 PUT 不接受该字段，勾错改不回来 |
-| `/permissions` | 权限管理 | 控制台**唯一**的授权入口（Paimon 官方权限模型，principal 直授）：页头「添加授权」按钮开弹窗填表——多选授权对象（`user:` / `role:`，可手输任意 principal）、选**作用范围**（Catalog / Database / Table / View，四级就是官方的四种资源类型；**Iceberg catalog 下 `Database` 这一级显示为 `Namespace`**，候选与文案都跟着换，见 §4.8；catalog 不需要选库，表 / 视图还要选具体对象）、权限项按范围给（catalog：Create database/Alter/Drop/Grant；db：Create table/Alter/Drop/Describe；表：Select/Insert/Delete/Describe/Alter/Drop + 两个凭据点 Use credential/Use stored key，判权语义见 [`authorization.md` §3.7](authorization.md)；视图：Select/Describe/Alter/Drop）、**有效期**默认长期有效，可选「指定日期」（按所选当天 23:59:59 本地时区换算成官方的 UTC instant；日历与手输都挡掉过去的时间）；主界面是授权清单——一行 = 一个主体 × 一个作用范围，同范围的权限并列成标签、点标签上的 × 逐项撤销，过期时间按日期显示（完整时刻在悬浮提示，7 天内到期标「N 天后」，过期条目不隐藏但标注「已过期」，多项不一致取最早并标注），资源合成「作用范围」一列（`整个 catalog` / `库` / `库.对象`，标注整 catalog/整库/单表），权限用与表单一致的词（UPDATE 显示为 Insert / Delete），空态给「添加授权」入口；支持过滤与幂等撤销 |
+| `/permissions` | 权限管理 | 控制台**唯一**的授权入口（Paimon 官方权限模型，principal 直授）：页头「添加授权」按钮开弹窗填表——多选授权对象（`user:` / `role:`，可手输任意 principal）、选**作用范围**（Catalog / Database / 库内对象 / Table / Column / View；**Iceberg catalog 下 `Database` 这一级显示为 `Namespace`**，候选与文案都跟着换，见 §4.8；catalog 不需要选库，表 / 视图还要选具体对象）、权限项按范围给（catalog：Create database/Alter/Drop/Grant；db：Create table/Alter/Drop/Describe；库内对象：Describe；表：Select/Insert/Delete/Describe/Alter/Drop + 两个凭据点 Use credential/Use stored key，判权语义见 [`authorization.md` §3.7](authorization.md)；视图：Select/Describe/Alter/Drop）、**有效期**默认长期有效，可选「指定日期」（按所选当天 23:59:59 本地时区换算成官方的 UTC instant；日历与手输都挡掉过去的时间）；主界面是授权清单——一行 = 一个主体 × 一个作用范围，同范围的权限并列成标签、点标签上的 × 逐项撤销，过期时间按日期显示（完整时刻在悬浮提示，7 天内到期标「N 天后」，过期条目不隐藏但标注「已过期」，多项不一致取最早并标注），资源合成「作用范围」一列（`整个 catalog` / `库` / `库.对象`，标注整 catalog/整库/单表），权限用与表单一致的词（UPDATE 显示为 Insert / Delete），空态给「添加授权」入口；支持过滤与幂等撤销 |
 | `/policies` | 数据保护 | 行过滤与列脱敏策略的总览页（数据来自扩展端点 `GET /api/management/v1/policies`）。四张统计卡（受保护表 / 带行过滤 / 脱敏列 / 豁免主体）与列表共用**一次全量拉取**：策略量级是「几十」（`DataPolicyService.list` 的注释口径），要跨页 KPI 与组合过滤，只有整份列表在手才数得准——这是「先过滤再切页」规则的又一实例，与「全站远程分页」的例外判据（有没有列表端点之外的整份列表需求）一致；此处列表端点本身支持分页，但页面刻意不传 `page`。列表列：表（三段名拆解，链接到表详情 `?tab=policy` 深链接）/ 行过滤 SQL（`code` 展示）/ 脱敏列（tags）/ 状态 / 版本 / 更新时间与操作者；操作列「试算」跳主体视角试算页、「详情」跳表详情的数据策略页签。表详情的「数据策略」页签见 [row-filter-column-mask-design.md](row-filter-column-mask-design.md) §8.3 |
 | `/policies/new` | 新建策略向导 | 目标表三段级联（catalog / database / table，watch 级联清空）→ 拿表 schema 做候选列 → 主体范围与豁免（fail-closed 不可关）→ 行过滤 / 列脱敏编辑器（与表详情页签共用 `src/utils/policyAst.js`，保证两处建出的 AST 形状一致）→ 发布（PUT 整份替换）。**已绑定策略的表不给新建**：PUT 是整份替换，向导里再建一次会静默顶掉现有策略，此时给红色提示并引导去表详情编辑 |
 | `/policies/:catalog/:database/:table/dryrun` | 主体视角试算 | 按**被模拟主体**（不是当前调用者）跑 `POST .../policies/tables/{c}/{d}/{t}/dry-run`，四态横幅：FOUND（生效中，附折叠后的行过滤 SQL）/ EXEMPT（豁免，明文）/ DISABLED（策略停用）/ NONE（无策略或白名单外——**红色**，提示「按默认放行，全部为明文」）。结果表按返回列渲染，脱敏列单元格带「脱敏 / 置空」角标。被模拟主体**不需要存在**（`$principal` 折名字字面量、角色名单查不到折 false），这正是「新建主体还没挂角色」要试算的场景。端点判权 TABLE:ALTER——试算结果本身就是策略内容，放宽到 SELECT 等于任何能读表的人可看策略文本 |
@@ -186,8 +186,7 @@ lakehouse-rest-console/
   `#actions` 插槽）；过滤到空时说清是「没有匹配 ×××」，与「本来就没有」区分。
 - **一个动作一个名字。** 页头按钮 → 弹窗标题 → 提交按钮 → toast 用同一组词：
   「添加授权」打开弹窗，提交按钮是「授予（N）」，toast 是「已授予 N 条授权」。
-- **授权只有一个入口。** 「权限管理」是控制台唯一的授权页面：四级资源（catalog /
-  database / table / view）各有自己的一组权限词，全部在这一页里授与撤。Polaris 的
+- **授权只有一个入口。** 「权限管理」是控制台唯一的授权页面：选择「库内对象」（多级命名空间下为「命名空间内对象」）并勾选 Describe，授予 `DATABASE_ALL:DESCRIBE`，适用于已有及新建的表、视图和函数。库本身的 Describe 仍在 Database 或 Namespace 中授予。Polaris 的
   RBAC（主体 → 角色 → catalog 角色 → 资源授权）不再有页面——它的三件套在
   控制台里只留下被引用的一小部分（授权对象的 `role:` 候选、角色页的装配），
   管理面只剩管理 API（Paimon 官方 REST Management API + 服务端扩展端点）一个入口
@@ -286,11 +285,9 @@ lakehouse-rest-console/
 - `staticCredentialsEnabled`：本部署是否允许 catalog 自带静态凭据（由
   `storage.credential-secret-key` 是否配上决定），见 4.3。
 - `grantTypes` 与 `privilegesByGrantType`：资源类型 → 该层级可授予的权限。
-  这份对应关系由服务端的 `Privilege.allowedFor(String)` 从管理规格还原。
-  前端若复制一份必然漂移，而漂移的表现是「提交后才被服务端拒绝」，排查成本高。
-  **权限表单不据此渲染**：它要的是四级各一组、去掉歧义的简化词（见 §4 的
-  `/permissions`），照抄官方词表反而把 `ALL`、`COLUMN` 这类选项摊到用户面前；
-  这两个字段保留在响应里，由规格一致性断言（`metaPrivilegesFollowManagementSpec`）盯着。
+  服务端用 `PermissionDtos.Access.allowedFor` 同时校验授权和生成上述元数据。
+  表单按作用范围展示常用权限，`DATABASE_ALL` 在表单中提供 Describe。
+  `metaAccessesFollowServerMatrix` 检查控制台元数据中的可授权组合。
 
 meta 提供枚举、配置摘要和当前请求的仓库浏览能力 `service.warehouseFilesAllowed`。
 客户端仅用该标记决定入口是否可见，列表和下载请求由服务端独立授权。
@@ -1342,7 +1339,7 @@ process-resources   maven-resources-plugin 把 src/main/resources 整体复制�
 | 用例 | 断言 |
 | --- | --- |
 | `metaExposesEnumsUsedByConsoleForms` | meta 返回了表单需要的全部枚举组 |
-| `metaAccessesFollowOfficialMatrix` | 权限分组的取值与管理规格的权限矩阵一致 |
+| `metaAccessesFollowServerMatrix` | 权限分组与服务端允许授予的权限一致 |
 | `authAsksForALoginEvenWhenTheDataPlaneIsOpen` | 默认配置下 `authEnabled=false` 但 `consoleRequired=true`，且 `methods` 以 `password` 开头——两个字段必须同时如实 |
 | `authReportsTheSessionWhenATokenIsPresent` | 同一个端点带上令牌时只多出「你是谁」，不会被 401 挡掉 |
 | `consoleEndpointsRejectAnonymousRequestsWhileTheGateIsOn` | 门禁开着时 `/api/console/v1/**` 拒匿名，而 `/v1/**` 仍匿名可调（门禁不是安全边界） |

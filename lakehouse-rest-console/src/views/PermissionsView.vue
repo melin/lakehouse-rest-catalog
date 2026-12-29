@@ -147,13 +147,12 @@
             </el-select>
           </el-form-item>
 
-          <!-- 「作用范围」就是提交时的资源定位器：四级对应官方的
-               CATALOG / DATABASE / TABLE / VIEW 四种资源类型，各自的权限词表不同，
-               因此先定层级、再选对象、最后勾权限。 -->
+          <!-- 区分库本身和库内对象，避免把原有 Database 授权扩大到所有表。 -->
           <el-form-item label="作用范围" required>
             <el-radio-group v-model="form.scope" @change="onScopeChange">
               <el-radio-button value="catalog">Catalog</el-radio-button>
               <el-radio-button value="database">{{ scopeTerm }}</el-radio-button>
+              <el-radio-button value="databaseAll">{{ scopeTerm === 'Namespace' ? '命名空间内对象' : '库内对象' }}</el-radio-button>
               <el-radio-button value="table">Table</el-radio-button>
               <el-radio-button value="column">Column</el-radio-button>
               <el-radio-button v-if="format !== LANCE" value="view">View</el-radio-button>
@@ -210,7 +209,7 @@
             <div class="pc-field-hint">同一主体在该表上的列授权将由此次选择整体替换。</div>
           </el-form-item>
 
-          <!-- 权限项跟着作用范围走：四级各一组（标签也随范围变），
+          <!-- 权限项跟着作用范围走：各自一组（标签也随范围变），
                因此不需要再写一段「选了表就只能授表权限」的说明。 -->
           <el-form-item :label="permLabel">
             <div class="pc-perms">
@@ -226,6 +225,9 @@
                 <el-checkbox v-model="dbPerms.DROP" size="small">Drop</el-checkbox>
                 <el-checkbox v-model="dbPerms.DESCRIBE" size="small">Describe</el-checkbox>
               </template>
+              <el-checkbox v-else-if="form.scope === 'databaseAll'" v-model="describeDescendants" size="small">
+                <FieldLabel label="Describe" tip="DATABASE_ALL 允许查看此范围内已有及新建的表、视图和函数的元数据，包括下级命名空间。查看库本身、列举对象、读取数据和建表需分别授权。" />
+              </el-checkbox>
               <span v-else-if="form.scope === 'column'">SELECT</span>
               <template v-else-if="form.scope === 'view'">
                 <el-checkbox v-model="viewPerms.SELECT" size="small">Select</el-checkbox>
@@ -307,6 +309,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import TipAlert from '@/components/TipAlert.vue'
 import PageHeader from '@/components/PageHeader.vue'
+import FieldLabel from '@/components/FieldLabel.vue'
 import PanelCard from '@/components/PanelCard.vue'
 import ResourceState from '@/components/ResourceState.vue'
 import TablePager from '@/components/TablePager.vue'
@@ -324,7 +327,7 @@ import { formatDate, formatTime } from '@/utils/format.js'
  * 权限管理页（Paimon 原生权限模型）。
  *
  * <p>控制台唯一的授权入口。授权直接面向 principal（`user:alice` / `group:eng` /
- * `role:sales_writer`），覆盖 catalog / database / table / view 四级资源；
+ * `role:sales_writer`），区分库、库内对象及单个对象的作用范围；
  * 服务端另有一条 Polaris 的 RBAC 链路（主体 → 角色 → catalog 角色 → 资源授权），
  * 由管理 API 与 Spark SQL 维护，没有控制台页面——判定时两路取并集。
  *
@@ -342,7 +345,7 @@ import { formatDate, formatTime } from '@/utils/format.js'
  * 那个层级的名字就叫 namespace，写成 database 会让人以为要填的是 Paimon 的库。
  *
  * <p>表单按用户要求做了简化——权限只暴露
- * database 四项 / table 八项 / view 四项，Insert 与 Delete 在官方词表里同为 UPDATE，
+ * database 四项 / 库内对象 Describe / table 八项 / view 四项，Insert 与 Delete 在官方词表里同为 UPDATE，
  * 提交前去重；视图没有写数据权限，所以视图那一组没有 Insert / Delete。
  * table 的那八项里有两项是本服务端加的（Use credential / Use stored key）：
  * 官方 12 项里没有「能取票」与「能拿走目录里存的长期密钥」的分界，而合成一个词意味着
@@ -391,8 +394,9 @@ function resetForm() {
   clearPerms()
 }
 
-/** 勾选项复位。切作用范围时也要调——四级的勾选项不是同一组，留着会串味。 */
+/** 勾选项复位。切作用范围时也要调——各范围的勾选项不是同一组，留着会串味。 */
 function clearPerms() {
+  describeDescendants.value = false
   Object.keys(catalogPerms).forEach((key) => { catalogPerms[key] = false })
   Object.keys(dbPerms).forEach((key) => { dbPerms[key] = false })
   Object.keys(tablePerms).forEach((key) => { tablePerms[key] = false })
@@ -574,6 +578,7 @@ const dialogOpen = ref(false)
 
 /** catalog 级的四项：官方词表里 CATALOG 只接受 ALTER / DROP / GRANT / CREATEDATABASE。 */
 const catalogPerms = reactive({ CREATEDATABASE: false, ALTER: false, DROP: false, GRANT: false })
+const describeDescendants = ref(false)
 const dbPerms = reactive({ CREATETABLE: false, ALTER: false, DROP: false, DESCRIBE: false })
 const tablePerms = reactive({
   SELECT: false,
@@ -590,7 +595,7 @@ const viewPerms = reactive({ SELECT: false, DESCRIBE: false, ALTER: false, DROP:
 
 const PERM_LABELS = {
   catalog: 'Catalog 权限',
-  database: 'Database 权限',
+  databaseAll: '对象权限',
   column: 'Column 权限',
   table: 'Table 权限',
   view: 'View 权限',
@@ -606,6 +611,7 @@ const permLabel = computed(() => (form.scope === 'database'
  * UPDATE 赋权（服务端词表里写数据是一体的），因此这里用 Set 去重。
  */
 const selectedAccesses = computed(() => {
+  if (form.scope === 'databaseAll') return describeDescendants.value ? ['DESCRIBE'] : []
   if (form.scope === 'column') return ['SELECT']
   const accesses = new Set()
   if (form.scope === 'catalog') {
@@ -680,6 +686,7 @@ const scopeReady = computed(() => {
 const targetLabel = computed(() => {
   // catalog 的全限定名就是右上角选中的那个 catalog（页面常量），这里不再重复写出来
   if (form.scope === 'catalog') return '整个 catalog'
+  if (form.scope === 'databaseAll') return `${form.database} 下已有和新建的对象`
   if (form.scope === 'database') return `${scopeTerm.value.toLowerCase()} ${form.database}`
   return `${form.scope === 'view' ? '视图' : '表'} ${form.objects.join('、')}`
 })
@@ -690,10 +697,11 @@ const footerHint = computed(() => (pendingCount.value > 0
   : '选择授权对象与作用范围后再授予'))
 
 function buildResource(object) {
-  // 四级各对应官方的资源类型：catalog 不带限定、database 带库名、
+  // 每种范围各对应一个资源类型：catalog 不带限定、database 带库名、
   // 表 / 视图再逐条加对象名——对象名放在各自的字段里（table / view）
   if (form.scope === 'catalog') return { type: 'CATALOG' }
   if (form.scope === 'database') return { type: 'DATABASE', database: form.database }
+  if (form.scope === 'databaseAll') return { type: 'DATABASE_ALL', database: form.database }
   if (form.scope === 'view') return { type: 'VIEW', database: form.database, view: object }
   return { type: form.scope === 'column' ? 'COLUMN' : 'TABLE', database: form.database, table: object }
 }
@@ -892,7 +900,7 @@ function toScopeRow(scope) {
       ? '（整 catalog）'
       : (scope.object
         ? (OBJECT_KINDS[scope.resourceType] || '（单个对象）')
-        : (icebergCatalog.value ? '（整 namespace）' : '（整库）')),
+        : (scope.resourceType === 'DATABASE_ALL' ? '（已有和新建对象）' : '（库本身）')),
     items,
     expireMillis: stamps.length ? Math.min(...stamps) : null,
     expireRaw: items.every((item) => item.expireRaw === items[0]?.expireRaw)
