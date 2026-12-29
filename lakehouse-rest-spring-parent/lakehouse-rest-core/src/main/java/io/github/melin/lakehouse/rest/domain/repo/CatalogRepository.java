@@ -33,6 +33,11 @@ public interface CatalogRepository extends JpaRepository<CatalogEntity, String> 
     // 只读 READ_COMMITTED 每条语句都能看到最新提交。复用当前连接，避免池满后所有请求互等第二条连接。
     // 写事务、默认或更高隔离级别仍使用独立事务，避免读到未提交修改或旧快照。
     default boolean activeCredentialVersion(String id, int version, long epoch) {
+        // 没有外层事务时，单条标量查询本身读取已提交版本，不必额外开启和恢复只读事务。
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                && !TransactionSynchronizationManager.isSynchronizationActive()) {
+            return matchesCredentialVersion(id, version, epoch);
+        }
         if (TransactionSynchronizationManager.isActualTransactionActive()
                 && TransactionSynchronizationManager.isCurrentTransactionReadOnly()
                 && Integer.valueOf(Isolation.READ_COMMITTED.value()).equals(

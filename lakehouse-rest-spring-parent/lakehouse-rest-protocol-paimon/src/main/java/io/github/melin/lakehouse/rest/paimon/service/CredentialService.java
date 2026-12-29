@@ -3,7 +3,6 @@ package io.github.melin.lakehouse.rest.paimon.service;
 import io.github.melin.lakehouse.rest.config.RequestContext;
 import io.github.melin.lakehouse.rest.domain.entity.CatalogEntity;
 import io.github.melin.lakehouse.rest.domain.entity.TableEntity;
-import io.github.melin.lakehouse.rest.domain.repo.CatalogRepository;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos;
 import io.github.melin.lakehouse.rest.dto.PermissionDtos.Access;
 import io.github.melin.lakehouse.rest.dto.StorageDtos.StorageConfigInfo;
@@ -16,7 +15,6 @@ import io.github.melin.lakehouse.rest.service.StorageCredentialCache;
 import io.github.melin.lakehouse.rest.service.StorageCredentialManager;
 import io.github.melin.lakehouse.rest.service.StorageRuntimePolicy;
 import io.github.melin.lakehouse.rest.support.ApiException;
-import io.github.melin.lakehouse.rest.support.ResourceType;
 import io.github.melin.lakehouse.rest.support.CatalogFormat;
 import io.github.melin.lakehouse.rest.support.StorageConfigs;
 import java.util.ArrayList;
@@ -26,7 +24,6 @@ import java.util.List;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -60,24 +57,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class CredentialService {
 
     private final TableLookup tableLookup;
-    private final CatalogRepository catalogRepository;
+    private final PaimonTicketAccess ticketAccess;
     private final StorageRuntimePolicy storagePolicy;
     private final StorageCredentialCache cache;
     private final AuthorizationService authorization;
     private final DataPolicyService dataPolicyService;
 
     /** {@code GET .../tables/{table}/token}：签发数据访问凭据。 */
-    @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
     public TableDtos.GetTableDataTokenResponse token(String prefix, String database, String table) {
-        var target = catalogRepository.findPaimonCredentialTarget(prefix, database, table)
-                .orElseGet(() -> {
-                    // 保留缺失资源、格式不匹配与旧格式目录的原始解析和错误语义。
-                    var found = tableLookup.requireTable(prefix, database, table);
-                    var owner = catalogRepository.findById(found.getCatalogId())
-                            .orElseThrow(() -> ApiException.managementNotExist(ResourceType.CATALOG, prefix));
-                    return new CatalogRepository.CredentialTarget(owner, found.getId(), found.getPath());
-                });
-        dataPolicyService.requireRawCredentialsAllowed(prefix, database, table);
+        var grant = ticketAccess.check(prefix, database, table);
+        var target = grant.target();
+        boolean allowWrite = grant.allowWrite();
         CatalogEntity catalog = target.catalog();
         storagePolicy.requireCacheAccess(catalog);
         StorageConfigInfo storage = StorageConfigs.of(catalog);
@@ -86,12 +76,6 @@ public class CredentialService {
             throw ApiException.notImplemented(issue);
         }
 
-        // 票里要不要写权限，判据是这个调用者**对这张表**有没有 UPDATE——
-        // 不是建 catalog 时谁选了什么（设计稿 §2.3）。协议形状不变：字段一个没多，
-        // policy 变宽变窄。写票与只读票在缓存里也是两个键，否则先到的那一次
-        // 决定了后来者拿到哪一种。
-        boolean allowWrite = authorization.allows(prefix, PermissionDtos.ResourceType.TABLE,
-                List.of(database), table, Access.UPDATE);
         String key = StorageCredentialCache.key(StorageCredentialCache.scope(catalog), storage,
                 target.path(), allowWrite);
         // singleflight：一批引擎同时启动时，同一张表只会打一次 AssumeRole
@@ -111,8 +95,6 @@ public class CredentialService {
             dataPolicyService.requireUnscopedCredentialsAllowed(prefix);
         }
         if (cached.credential().carriesLongTermKeyPair()) {
-            // 本文件里的 ResourceType 是 support 包那个（ApiException 的定位符），
-            // 权限判定要的是 PermissionDtos 里那个同名的枚举——两者不是一回事，写全限定名
             authorization.require(prefix, PermissionDtos.ResourceType.TABLE, List.of(database), table,
                     Access.USE_SECRET, "receive the long-term access key stored in catalog " + prefix
                             + " (grant USE_SECRET on this table, or switch the catalog to a"

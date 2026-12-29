@@ -68,6 +68,12 @@ class CredentialRevokeApiTests {
     @Autowired
     private org.springframework.transaction.PlatformTransactionManager transactions;
 
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    private io.github.melin.lakehouse.rest.service.StorageCredentialCache credentialCache;
+
+    @Autowired
+    private javax.sql.DataSource source;
+
     private final List<String> created = new ArrayList<>();
 
     @AfterEach
@@ -119,8 +125,18 @@ class CredentialRevokeApiTests {
         assertTrue(target.path().contains(prefix));
         assertTrue(catalogRepository.findPaimonCredentialTarget(prefix, "other", TABLE).isEmpty());
         assertTrue(catalogRepository.findPaimonCredentialTarget(prefix, "cred_db", "missing").isEmpty());
+        // 命中、等待和首次签发都通过 resolve，进入和执行期间不可占用表定位事务的连接。
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        org.mockito.Mockito.doAnswer(invocation -> {
+            assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager
+                    .isActualTransactionActive());
+            assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.hasResource(source));
+            calls.incrementAndGet();
+            return invocation.callRealMethod();
+        }).when(credentialCache).resolve(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any());
         JsonNode first = token(prefix);
         JsonNode second = token(prefix);
+        assertEquals(2, calls.get());
         assertEquals(first.get("accessKeySecret").asString(), second.get("accessKeySecret").asString(),
                 "缓存期内的两次读表必须拿到同一张票（否则下面的「不同」证明不了任何事）");
 

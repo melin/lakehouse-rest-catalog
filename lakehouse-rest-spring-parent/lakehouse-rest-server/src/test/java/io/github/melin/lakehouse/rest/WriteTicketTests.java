@@ -28,6 +28,7 @@ import io.github.melin.lakehouse.rest.dto.StorageDtos.AwsStorageConfigInfo;
 import io.github.melin.lakehouse.rest.iceberg.service.IcebergCredentialService;
 import io.github.melin.lakehouse.rest.lance.service.LanceCatalogSupport;
 import io.github.melin.lakehouse.rest.paimon.service.CredentialService;
+import io.github.melin.lakehouse.rest.paimon.service.PaimonTicketAccess;
 import io.github.melin.lakehouse.rest.paimon.service.TableLookup;
 import io.github.melin.lakehouse.rest.service.AuthorizationService;
 import io.github.melin.lakehouse.rest.service.DataPolicyService;
@@ -214,7 +215,9 @@ class WriteTicketTests {
         var data = mock(DataPolicyService.class);
         when(catalogs.findPaimonCredentialTarget(CATALOG, DATABASE, TABLE))
                 .thenReturn(Optional.of(new CatalogRepository.CredentialTarget(owner, TABLE_ID, PATH)));
-        var service = new CredentialService(mock(TableLookup.class), catalogs, policy,
+        var lookup = mock(TableLookup.class);
+        var access = new PaimonTicketAccess(lookup, catalogs, authorization, data);
+        var service = new CredentialService(lookup, access, policy,
                 new StorageCredentialCache(new RestServerProperties()), authorization, data);
         service.token(CATALOG, DATABASE, TABLE);
         var order = inOrder(policy, manager);
@@ -235,7 +238,7 @@ class WriteTicketTests {
         verify(manager).vend(any(), eq(TABLE_ID), eq(PATH), eq(false));
 
         // 即使缓存已空，失效配置也不能触发新的外部签发。
-        var cold = new CredentialService(mock(TableLookup.class), catalogs, policy,
+        var cold = new CredentialService(lookup, access, policy,
                 new StorageCredentialCache(new RestServerProperties()), authorization, data);
         assertThrows(ApiException.class, () -> cold.token(CATALOG, DATABASE, TABLE));
         verify(manager).vend(any(), eq(TABLE_ID), eq(PATH), eq(false));
@@ -269,7 +272,9 @@ class WriteTicketTests {
         when(lookup.requireTable(CATALOG, DATABASE, TABLE)).thenReturn(table());
         CatalogRepository catalogs = mock(CatalogRepository.class);
         when(catalogs.findById(CATALOG_ID)).thenReturn(Optional.of(catalog()));
-        return new CredentialService(lookup, catalogs, storagePolicy(), cache, authorization, mock(DataPolicyService.class));
+        var data = mock(DataPolicyService.class);
+        var access = new PaimonTicketAccess(lookup, catalogs, authorization, data);
+        return new CredentialService(lookup, access, storagePolicy(), cache, authorization, data);
     }
 
     private LanceCatalogSupport lanceSupport() {

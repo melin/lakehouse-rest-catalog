@@ -17,6 +17,7 @@ import io.github.melin.lakehouse.rest.dto.PermissionDtos.Access;
 import io.github.melin.lakehouse.rest.iceberg.service.IcebergCredentialService;
 import io.github.melin.lakehouse.rest.lance.service.LanceCatalogSupport;
 import io.github.melin.lakehouse.rest.paimon.service.CredentialService;
+import io.github.melin.lakehouse.rest.paimon.service.PaimonTicketAccess;
 import io.github.melin.lakehouse.rest.paimon.service.TableLookup;
 import io.github.melin.lakehouse.rest.service.AuthorizationService;
 import io.github.melin.lakehouse.rest.service.CatalogCredentialSource;
@@ -175,7 +176,8 @@ class StorageMatrixApiTests {
         var auth = mock(AuthorizationService.class);
         var data = mock(DataPolicyService.class);
         var cache = new StorageCredentialCache(properties);
-        var paimon = new CredentialService(lookup, targets, policy, cache, auth, data);
+        var access = new PaimonTicketAccess(lookup, targets, auth, data);
+        var paimon = new CredentialService(lookup, access, policy, cache, auth, data);
         var iceberg = new IcebergCredentialService(policy, cache, auth, data);
         if (!relay) {
             unsupported(() -> paimon.token(catalog.getPrefix(), "db", "t"));
