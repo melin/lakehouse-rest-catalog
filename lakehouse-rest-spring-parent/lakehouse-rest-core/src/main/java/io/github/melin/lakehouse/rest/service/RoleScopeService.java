@@ -137,6 +137,14 @@ public class RoleScopeService {
                 old.policyRevision(), old.delegationId(), old.deadline(), old.instanceId(), old.realmId(), old.realmRevision());
     }
 
+    // 主体状态与按主体 ID 查询的授权上限必须来自同一快照，避免拼接停用前与策略变化后的状态。
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public boolean validUnscoped(String principal) {
+        return principals.findTokenStateByName(principal)
+                .map(state -> !state.disabled() && policies.policyFor(state.id()) == null)
+                .orElse(true);
+    }
+
     /** Re-read authoritative policy, membership and grants on each local token use, including renewals. */
     public boolean valid(AuthenticatedToken token) {
         var scope = token.scope();

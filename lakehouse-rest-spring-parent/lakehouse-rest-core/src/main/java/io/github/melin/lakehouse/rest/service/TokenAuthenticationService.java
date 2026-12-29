@@ -11,6 +11,7 @@ import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * 令牌认证链：一个 Bearer 令牌来自哪里、对应哪个主体。
@@ -123,8 +124,17 @@ public class TokenAuthenticationService {
      * @return 认证通过时的来源与身份；否则为空
      */
     public Optional<Authenticated> authenticateDetailed(String token) {
-        // 已签发的访问令牌与静态映射也服从当前主体状态，不能只在登录时检查。
-        return resolve(token).filter(auth -> !principals.existsByNameAndDisabledTrue(auth.token().principal()));
+        return resolve(token).filter(auth -> {
+            var identity = auth.token();
+            if (SOURCE_CONSOLE.equals(auth.source())) {
+                // 已有事务的隔离级别不可更改，保留原有授权校验和末尾停用检查。
+                if (identity.scope() == null && !TransactionSynchronizationManager.isActualTransactionActive()) {
+                    return scopes.validUnscoped(identity.principal());
+                }
+                if (!scopes.valid(identity)) return false;
+            }
+            return !principals.existsByNameAndDisabledTrue(identity.principal());
+        });
     }
 
     private Optional<Authenticated> resolve(String token) {
@@ -149,9 +159,6 @@ public class TokenAuthenticationService {
 
         Optional<AuthenticatedToken> fromConsole = accessTokens.verify(decoded);
         if (fromConsole.isPresent()) {
-            if (!scopes.valid(fromConsole.get())) {
-                return Optional.empty();
-            }
             return Optional.of(new Authenticated(fromConsole.get(), SOURCE_CONSOLE, null));
         }
         if (managed) {

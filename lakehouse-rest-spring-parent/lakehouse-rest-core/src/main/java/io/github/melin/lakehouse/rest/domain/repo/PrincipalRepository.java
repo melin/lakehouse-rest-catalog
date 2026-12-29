@@ -11,6 +11,11 @@ public interface PrincipalRepository extends JpaRepository<PrincipalEntity, Stri
 
     Optional<PrincipalEntity> findByName(String name);
 
+    // 认证只需要当前状态，不把密钥、属性或持久化上下文中的旧实体带入判定。
+    record TokenState(String id, boolean disabled) {}
+
+    Optional<TokenState> findTokenStateByName(String name);
+
     boolean existsByNameAndDisabledTrue(String name);
 
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)

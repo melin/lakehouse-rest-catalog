@@ -203,6 +203,27 @@ class RoleScopeTests {
     }
 
     @Test
+    void existingTokensObserveDisableAndNewPolicyOnTheNextRequest() throws Exception {
+        String plain = expect(login(null), 200).get("access_token").asString();
+        String scoped = expect(login(read), 200).get("access_token").asString();
+        expect(bearer(get(DATA), plain), 200);
+        expect(bearer(get(DATA), scoped), 200);
+        var owner = principals.findById(id).orElseThrow();
+        owner.setDisabled(true);
+        owner = principals.saveAndFlush(owner);
+        for (String token : List.of(plain, scoped)) {
+            expect(bearer(get(DATA), token), 401);
+            expect(exchange(token), 400);
+        }
+        owner.setDisabled(false);
+        principals.saveAndFlush(owner);
+        expect(bearer(get(DATA), plain), 200);
+        expect(bearer(policy(0, true), ADMIN), 200);
+        expect(bearer(get(DATA), plain), 401);
+        expect(exchange(plain), 400);
+    }
+
+    @Test
     void managedCeilingAndRevocationAreAuthoritative() throws Exception {
         String old = expect(login(null), 200).get("access_token").asString();
         var assigned = expect(bearer(get(API + "/oauth-clients/" + client + "/roles"), ADMIN), 200);
