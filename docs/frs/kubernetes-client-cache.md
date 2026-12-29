@@ -102,3 +102,40 @@ ExecutionClientFactoryTests 用手动时钟验证最后一次归还、超时边�
 bash scripts/test-server.sh -Dsurefire.failIfNoSpecifiedTests=false \
   -Dtest=QualityAlertMetricsTests,LayerArchitectureTests,GovernanceArchitectureTests,CatalogMetricsTests,ExecutionClientFactoryTests,ExecutionClusterApiTests,ExecutionClientRotationTests,ExecutionCatalogAuthTests,ExecutionClusterProbeServiceTests
 ```
+
+## 三组并发压测对照
+
+2026-12-30，FRS-0025、FRS-0142，服务端基线 `23ffad4`。[202 条采样](kubernetes-client-cache-comparison.csv)来自三组各 1,800 秒的并行测试，均通过，未跳过。保留上轮样本单独存放，两次的访问顺序不同。
+
+同一台机器运行三个独立 JDK 17 JVM，分别使用独立工作目录，每个 JVM 设置 4 个可见处理器、堆上限 1,300 MiB。只替换配置行来源，使用真实的凭据解密、客户端工厂和 Fabric8 HTTPS 请求。目标为 172.88.0.153:6443，Kubernetes v1.33.4。命名空间 `lc-client-soak-cfkr6v` 中两个短期身份各自只允许 get 指定的标记 ConfigMap。已按 UID 核对并删除命名空间，复查为空。未在集群部署服务或修改现有工作负载。
+
+每组每秒最多一轮，繁忙时不补发。每轮 6 个并发请求复用一个热点目录，另 2 个读冷目录。40 个冷目录分成两组，每组连续扫描两遍再切换，同一冷目录在组内约隔 10 轮复用。每 4 轮切换热点身份，持旧租约验证原身份仍可读。每 40 轮额外持有冷目录租约至第 36 轮后读取再归还。600 秒组要求该键已被 LRU 移出，4 秒组验证跨多次空闲扫描仍可读。
+
+| 容量 / 空闲秒数 | 轮数 | 成功读取 | 命中 / 未命中 | 命中率 | 容量 / 空闲淘汰 | 轮换后旧身份读取 / 持有冷租约读取 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 / 600 | 1,628 | 13,470 | 11,428 / 2,043 | 84.83% | 1,605 / 0 | 406 / 40 |
+| 8 / 600 | 1,594 | 13,189 | 9,603 / 3,587 | 72.81% | 3,181 / 0 | 398 / 39 |
+| 32 / 4 | 1,600 | 13,239 | 9,713 / 3,526 | 73.37% | 0 / 3,115 | 399 / 40 |
+
+计数取 end 减 warm，排除 8 次预热读取。命中率为 hits / (hits + misses)，包含等待同代构建和额外借用。前两组各有一次持有至终场的借用未执行额外读取，结束后已归还。命中和淘汰来自工厂绑定的 Micrometer 注册表。每组构建次数与 misses 一致，构建和关闭异常均为零。
+
+| 容量 / 空闲秒数 | JVM 活线程中位 / 峰值 | Vert.x 线程中位 / 峰值 | 文件描述符中位 / 峰值 |
+| --- | ---: | ---: | ---: |
+| 32 / 600 | 175.5 / 192 | 123 / 138 | 1,233 / 1,288 |
+| 8 / 600 | 62 / 74 | 33 / 43 | 589 / 622 |
+| 32 / 4 | 85.5 / 113 | 50.5 / 72 | 700 / 897 |
+
+约每 30 秒采样。中位数使用从第 60 秒起的 load 和 end，峰值使用全部 load 和 end，只代表采样点。open 是测试侧检查 HTTP 关闭状态后的计数，live 是稍后读取的工厂计数，cached 仅统计仍可借出的条目。后台先移出再逐个关闭，采样无全局锁。4 秒组第 1,722 秒出现 cached=9、open=17、live=14，下一采样三者均为 16。保留该样本，不以单次差异判定泄漏。
+
+- 4 秒组停载 11 秒时工厂仍在运行，剩余 12 项均自动回收，空闲淘汰累计 3,127。600 秒组直接执行关闭，未等待自然超时。
+- 三组关闭后第 5 秒至第 30 秒的六次采样中，cached、open、live、leases 和 Vert.x 线程均为零。第 30 秒 JVM 活线程为 10，文件描述符为 332，预热分别为 13 和 332。
+- 本负载下，容量降至 8 将描述符中位数降低约 52%，命中率下降 12.02 个百分点。4 秒短于冷目录复用间隔，命中率也明显下降。若资源紧张可优先按活跃目录数调整容量，保留足够的复用时间。三组共享主机和 API Server，不能据此推算独占吞吐或长期生产上限。未发现需要修改生产代码的故障。
+
+复现沿用上文压测环境变量，使用两份只读令牌。每个独立工作目录运行一次，另两组将容量和空闲秒数分别改为 8 / 600 和 32 / 4。
+
+```bash
+LC_K8S_CLIENT_SOAK=true LC_K8S_COMPARE=true LC_K8S_SOAK_SECONDS=1800 \
+  LC_K8S_CAPACITY=32 LC_K8S_IDLE_SECONDS=600 LC_K8S_TEST_KEY="$(openssl rand -base64 32)" \
+  JAVA_TOOL_OPTIONS="-XX:ActiveProcessorCount=4 -XX:TieredStopAtLevel=1 -Xmx1300m" \
+  bash scripts/test-server.sh -Dsurefire.failIfNoSpecifiedTests=false -Dtest=ExecutionClientSoakLiveTests
+```
