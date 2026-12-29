@@ -1,11 +1,15 @@
 package io.github.melin.lakehouse.rest.service;
 
+import com.sun.management.UnixOperatingSystemMXBean;
+import io.github.melin.lakehouse.rest.service.exec.ExecutionClientFactory;
 import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.Timer;
 import io.micrometer.prometheusmetrics.PrometheusConfig;
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
+import java.lang.management.ManagementFactory;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -19,6 +23,17 @@ public class CatalogMetrics {
         for (boolean hit : new boolean[]{true, false}) {
             FunctionCounter.builder("lakehouse.cache.lookups", cache, c -> c.lookupCount(hit))
                     .tag("result", hit ? "hit" : "miss").register(registry);
+        }
+    }
+
+    @Autowired
+    void bindClients(ExecutionClientFactory clients) {
+        clients.bindTo(registry);
+        // 进程级基线，不能将其他业务的线程和描述符归因给单个客户端。
+        registry.gauge("jvm.threads.live", ManagementFactory.getThreadMXBean(), bean -> bean.getThreadCount());
+        if (ManagementFactory.getOperatingSystemMXBean() instanceof UnixOperatingSystemMXBean os) {
+            registry.gauge("process.files.open", os, UnixOperatingSystemMXBean::getOpenFileDescriptorCount);
+            registry.gauge("process.files.max", os, UnixOperatingSystemMXBean::getMaxFileDescriptorCount);
         }
     }
 

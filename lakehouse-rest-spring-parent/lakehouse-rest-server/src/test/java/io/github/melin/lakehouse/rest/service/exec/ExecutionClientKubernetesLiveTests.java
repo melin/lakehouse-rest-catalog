@@ -38,6 +38,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** 仅显式启用。使用隔离命名空间的两份短期身份，禁止传入管理员凭据。 */
 @EnabledIfEnvironmentVariable(named = "LC_K8S_CLIENT_TEST", matches = "true")
 @SpringBootTest(properties = {
+        "lakehouse.rest.execution-client-cache.max-entries=2",
+        "lakehouse.rest.execution-client-cache.idle-timeout=3s",
+        "lakehouse.rest.metrics.enabled=true",
+        "lakehouse.rest.metrics.token=local-scrape",
         "lakehouse.rest.storage.credential-secret-key=${LC_K8S_TEST_KEY}",
         "spring.datasource.url=jdbc:h2:mem:client-rotation;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE"})
 @ActiveProfiles("test")
@@ -110,11 +114,13 @@ class ExecutionClientKubernetesLiveTests {
                     checkMarker(current, identity);
                 }
             }
+            var resolved = clusters.resolve(clusters.findEntity(id), ExecutionClusterService.Purpose.PROBE);
             assertEquals(204, mvc.perform(delete(CLUSTER)).andReturn().getResponse().getStatus());
             assertClosed(current);
             verify(factory, times(6)).build(any());
             assertEquals(0, factory.cachedClients());
             assertThrows(ExecutionProbeException.class, () -> clusters.borrow(id));
+            verifyResourceLimits(resolved);
         } finally {
             factory.closeAll();
         }
@@ -146,6 +152,57 @@ class ExecutionClientKubernetesLiveTests {
             start.countDown();
             pool.shutdownNow();
         }
+    }
+
+    private void verifyResourceLimits(ResolvedCluster resolved) throws Exception {
+        KubernetesClient original;
+        try (var held = factory.borrow("held", "v1", () -> resolved)) {
+            original = held.client();
+            checkMarker(original, "b");
+            KubernetesClient idle;
+            try (var lease = factory.borrow("idle", "v1", () -> resolved)) {
+                idle = lease.client();
+                checkMarker(idle, "b");
+            }
+            try (var lease = factory.borrow("recent", "v1", () -> resolved)) {
+                checkMarker(lease.client(), "b");
+                String snapshot = scrape();
+                assertTrue(snapshot.contains("lakehouse_execution_client_capacity 2"));
+                assertTrue(snapshot.contains("lakehouse_execution_client_cached 2"));
+                assertTrue(snapshot.contains("lakehouse_execution_client_open 3"));
+                assertTrue(snapshot.contains("lakehouse_execution_client_leases 2"));
+                assertTrue(snapshot.contains("lakehouse_execution_client_evictions_total{reason=\"capacity\"} 1"));
+                assertTrue(snapshot.contains("jvm_threads_live "));
+                if (java.lang.management.ManagementFactory.getOperatingSystemMXBean()
+                        instanceof com.sun.management.UnixOperatingSystemMXBean) {
+                    assertTrue(snapshot.contains("process_files_open "));
+                    assertTrue(snapshot.contains("process_files_max "));
+                }
+                assertFalse(snapshot.contains(namespace));
+                assertFalse(snapshot.contains("marker-b"));
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
+                while (factory.cachedClients() > 1 && System.nanoTime() < deadline) Thread.sleep(50);
+                assertEquals(1, factory.cachedClients());
+                assertClosed(idle);
+                checkMarker(lease.client(), "b");
+                checkMarker(original, "b");
+            }
+        }
+        assertClosed(original);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
+        while (!scrape().contains("lakehouse_execution_client_open 0") && System.nanoTime() < deadline) Thread.sleep(150);
+        String drained = scrape();
+        assertTrue(drained.contains("lakehouse_execution_client_evictions_total{reason=\"idle\"} 2"));
+        assertTrue(drained.contains("lakehouse_execution_client_open 0"));
+        assertTrue(drained.contains("lakehouse_execution_client_leases 0"));
+        assertEquals(0, factory.cachedClients());
+    }
+
+    private String scrape() throws Exception {
+        var response = mvc.perform(get("/actuator/prometheus").header("Authorization", "Bearer local-scrape"))
+                .andReturn().getResponse();
+        assertEquals(200, response.getStatus());
+        return response.getContentAsString();
     }
 
     private void checkMarker(KubernetesClient client, String identity) {
