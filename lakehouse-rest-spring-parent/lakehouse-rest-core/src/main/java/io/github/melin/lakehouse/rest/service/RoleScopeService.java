@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -138,6 +139,7 @@ public class RoleScopeService {
     }
 
     // 每条放行路径都在单条语句内检查主体和策略，不必为每次认证切换连接隔离级别。
+    @Transactional(readOnly = true, propagation = Propagation.SUPPORTS)
     public boolean validUnscoped(String principal) {
         return principals.findTokenStateByName(principal)
                 .map(state -> !state.disabled() && (!state.hasBindings()

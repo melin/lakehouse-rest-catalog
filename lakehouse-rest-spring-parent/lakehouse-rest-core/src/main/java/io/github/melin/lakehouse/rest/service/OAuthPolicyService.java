@@ -16,6 +16,7 @@ import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** One client authenticates exactly one local service principal. Policy follows the principal across key rotation. */
@@ -82,6 +83,7 @@ public class OAuthPolicyService {
         bindings.save(entity);
     }
 
+    @Transactional(readOnly = true, propagation = Propagation.SUPPORTS)
     String policyKey(String principalId) {
         return key("policy", principalId);
     }
