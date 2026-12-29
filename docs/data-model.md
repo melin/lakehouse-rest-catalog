@@ -1,6 +1,6 @@
 # 数据模型
 
-V23 对应 **44 个 JPA 实体、43 个仓储接口**。新增的 `lakehouse_oauth_binding` 保存[客户端策略、委托与幂等回执](frs/role-scope.md)。另有 6 张保留历史数据的退役业务表。只读的 `lakehouse_realm` 不提供写仓储。实例 UUID 与默认域 ID 组成稳定标识，同库副本共用。43 张在用业务表的 `realm_id` 由数据库维护，固定为 1。现有主键、全局唯一约束和查询语义不变。单域约束尚不能用于多域共享。详见[升级与恢复](frs/realm.md)。
+V24 对应 **44 个 JPA 实体、43 个仓储接口**。`lakehouse_catalog.credential_epoch` 从 0 开始，作废凭据时独立递增，不影响目录配置版本。[双库升级记录](frs/storage-commit-safety.md#双库真实进程恢复)。V23 引入的 `lakehouse_oauth_binding` 保存[客户端策略、委托与幂等回执](frs/role-scope.md)。另有 6 张保留历史数据的退役业务表。只读的 `lakehouse_realm` 不提供写仓储。实例 UUID 与默认域 ID 组成稳定标识，同库副本共用。43 张在用业务表的 `realm_id` 由数据库维护，固定为 1。现有主键、全局唯一约束和查询语义不变。单域约束尚不能用于多域共享。详见[升级与恢复](frs/realm.md)。
 
 - core 包含 32 个实体和 32 个仓储接口，覆盖协议共用资源和治理记录。
 - server 包含 12 个实体和 11 个仓储接口，包含执行集群、优化、扫描和默认域。

@@ -58,7 +58,19 @@
 - **WHEN** 在事务提交与外部执行之间强制中断，重启核对最终副作用
 - **THEN** 重新投递收敛到同一业务结果。
 
+#### Scenario: 清理中断与跨修订积压
+
+- **WHEN** 部分文件删除失败、进程在删除后确认前退出，或旧修订占满首批任务
+- **THEN** 当次调度先回收超时领取，再按有效域修订筛选候选行后分页。重复删除已不存在的目录可以确认，旧领取不得覆盖新结果。达到重试上限仍保留失败记录和路径占用。
+
+#### Scenario: 物理删除后的进程退出与数据库断连
+
+- **WHEN** 对象删除已发生但尚未确认，持有租约的服务进程被终止或其数据库连接全部中断
+- **THEN** 租约有效期间其他实例不得提前领取。超时任务可在新租约下重放，按新的领取次数确认同一记录，并保护相邻前缀和仅注销的数据。
+
 ## 依据
+
+- [双库真实进程恢复](../../../docs/frs/storage-commit-safety.md#双库真实进程恢复)
 
 - [双库升级与双 JVM 验收](../../../docs/frs/p1-coordination-acceptance.md)
 - [CoordinationLiveTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/CoordinationLiveTests.java)
@@ -67,8 +79,3 @@
 - [SchedulerLease.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SchedulerLease.java)
 - [SideEffectOutboxTests.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/SideEffectOutboxTests.java)
 - [SideEffectOutbox.java](../../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SideEffectOutbox.java)
-
-#### Scenario: 清理中断与跨修订积压
-
-- **WHEN** 部分文件删除失败、进程在删除后确认前退出，或旧修订占满首批任务
-- **THEN** 当次调度先回收超时领取，再按有效域修订筛选候选行后分页。重复删除已不存在的目录可以确认，旧领取不得覆盖新结果。达到重试上限仍保留失败记录和路径占用。

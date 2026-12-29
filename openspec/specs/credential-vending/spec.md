@@ -33,7 +33,14 @@
 - **WHEN** 作废前开始的签发在作废后完成
 - **THEN** 其结果不写回缓存，其他目录已有缓存仍可使用。
 
+#### Scenario: 跨实例作废与在途签发
+
+- **WHEN** 实例 A 提交目录作废，实例 B 已缓存旧票或正在等待该目录的 STS 响应
+- **THEN** B 后续取票不能复用旧票，签发后复核发现代数已变化时返回 403，重新请求可取新票。作废回执只统计本地清除条数。
+
 ## 依据
+
+- [双库真实进程恢复](../../../docs/frs/storage-commit-safety.md#双库真实进程恢复)
 
 - [技术文档](../../../docs/credential-vending-design.md)
 - 实现 · [DefaultStorageCredentialManager](../../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/DefaultStorageCredentialManager.java)、[StorageCredentialCache](../../../lakehouse-rest-spring-parent/lakehouse-rest-storage/src/main/java/io/github/melin/lakehouse/rest/service/StorageCredentialCache.java)

@@ -134,3 +134,46 @@ RoleScopeTests 使用受限 OAuth 令牌对自身和管理员尝试轮换与重�
 ### 回归结果
 
 JDK 17 定向回归 123 项，122 项通过，1 项缺少 MinIO 环境跳过。启动隔离 MinIO 后重跑 RoleScopeTests 和 RealmStorageTests 共 16 项全部通过，覆盖跳过项。MySQL 8.0 和 PostgreSQL 16 各通过 1 项多实例集成测试。各组覆盖有重合，不累加。未使用真实云账号。
+
+## 双库真实进程恢复
+
+关联 FRS-0009、FRS-0132、FRS-0137、FRS-0138。使用 JDK 17、MySQL 8.0.46 和 PostgreSQL 16.16。每轮新建仅绑定本机的容器，测试后删除容器及其数据卷。两个 Catalog JVM 共享一个物理库，分别通过独立 TCP 代理连接。对象和签发端点使用本机 moto S3 和测试 STS，不能据此认定真实公有云验收通过。
+
+### 跨实例作废
+
+在 `03f4b31` 上，两种数据库均复现同一问题。B 预热后，A 执行目录凭据作废并返回成功，B 仍可返回原 Paimon、Iceberg 票。Lance 此路径没有复用旧票。直接撤销 USE_CREDENTIAL 可正常阻断访问。
+
+V24 为目录新增独立的 `credential_epoch`。作废持有目录行锁递增代数，缓存键包含代数，签发后用独立事务复核。目录配置版本保持不变，避免干扰已排队的物理清理。回执只统计当前实例清除的条数。其他实例的旧条目到淘汰前可能仍占用缓存，但不会被新请求复用。云端已签发的票仍由提供方控制。
+
+升级时先停旧服务，再迁移各物理库并启动新版。不能依靠 V23 实例执行新作废语义。此次在 SINGLE 库由 V23 创建三格式目录及各一张 orders 表，停机升级 V24，核对原表、初始代数 0，启动第二个 V24 实例。未演练跨版本混跑或托管 Realm 在线切换。
+
+| 场景 | MySQL | PostgreSQL | 判定依据 |
+| --- | --- | --- | --- |
+| 存量升级及三格式取票 | 通过 | 通过 | A 撤权和停用后 B 返回 403，恢复可取票。作废后无旧票命中 |
+| STS 在途签发 | 通过 | 通过 | 暂停 B 的 STS 响应，A 作废后放行，三个协议均拒绝旧请求，下一次重新签发 |
+| Paimon 物理删除后终止 | 通过 | 通过 | 对象端执行删除但尚未返回时，按租约 PID 对持有者发送 SIGKILL。幸存者等租约自然到期后接管 |
+| Iceberg 物理删除后断连 | 通过 | 通过 | 切断存活实例所有数据库连接并拒绝新连接，管理请求失败，恢复网络后同一进程可读并完成重放 |
+| Lance 注销及相邻路径保护 | 通过 | 通过 | 注销不创建物理清理任务，两次故障恢复后仍可读到原对象及对应相邻前缀的保护对象 |
+
+两条物理清理记录都从 SENDING、attempt=1 收敛到同一行 CONFIRMED、attempt=2，栅栏令牌递增。为缩短测试，仅将测试行的 updated_at 回拨 310 秒越过五分钟回收窗口，未改租约或数据库时钟。验证的是重复投递后结果一致，外部删除调用可能多次执行。
+
+### Spark 清理重放
+
+两种数据库分别在 Spark 3.5 和 4.1 下运行 Paimon、Iceberg、Lance 实表，共 12 组。Spark 使用 local[2] 和临时本地仓库。清理完成写入检查点后以退出码 73 强制终止，另起 JVM 重放同一 SQL。通过 POSIX 目录权限制造部分文件删除失败，恢复权限后重复执行清理。逐个比对有效文件、主表 1 至 7 和对照表 99。Paimon、Iceberg 清除过期孤儿，Lance 保留未验证的新文件。此项验证 Spark 执行进程恢复，服务端租约与断连由上表单独验证。
+
+### 复验步骤
+
+提前在独立工作目录打包 `03f4b31` 服务端作为 V23_JAR，当前工作区打包新版服务端。准备本地 mysql:8.0、postgres:16 镜像、Python moto[server] 5.1.22 和两版 Spark 离线 Maven 依赖。使用普通用户运行以验证文件权限。
+
+```bash
+set -e
+mvn -B -pl :lakehouse-rest-server -am package -Dfrontend.skip=true -DskipTests
+for vendor in mysql postgresql; do
+  python3 scripts/test-process-recovery.py --vendor "$vendor" --from-v23 "$V23_JAR"
+  SPARK_VERSIONS="3.5 4.1" python3 scripts/test-process-recovery.py --vendor "$vendor" --maintenance
+done
+```
+
+### 配套回归
+
+V24 定向 Maven 回归共 82 项，首次通过 81 项，跳过 1 项需要本地 MinIO 的用例。启用独立 MinIO 后重跑 RealmStorageTests、RoleScopeTests 共 16 项全部通过，包含该跳过项。Realm CLI 离线检查 4 项通过。两份 V24 维护日志各包含 6 次 PARTIAL_DELETE_OK、6 次 RECOVERY_OK 和 1 次 MAINTENANCE_DB_OK。

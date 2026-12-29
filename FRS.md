@@ -20,7 +20,7 @@
 | FRS-0006 | catalog | [Lance 注册生命周期](openspec/specs/catalog/spec.md#requirement-lance-注册生命周期) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0006) |
 | FRS-0007 | credential-vending | [按凭据类型授权](openspec/specs/credential-vending/spec.md#requirement-按凭据类型授权) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0007) |
 | FRS-0008 | credential-vending | [缓存隔离与并发](openspec/specs/credential-vending/spec.md#requirement-缓存隔离与并发) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0008) |
-| FRS-0009 | credential-vending | [按目录作废](openspec/specs/credential-vending/spec.md#requirement-按目录作废) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0009) |
+| FRS-0009 | credential-vending | [按目录作废](openspec/specs/credential-vending/spec.md#requirement-按目录作废) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0009) |
 | FRS-0010 | data-policy | [表达式与版本](openspec/specs/data-policy/spec.md#requirement-表达式与版本) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0010) |
 | FRS-0011 | data-policy | [标签脱敏决策](openspec/specs/data-policy/spec.md#requirement-标签脱敏决策) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0011) |
 | FRS-0012 | data-policy | [Spark 求值顺序](openspec/specs/data-policy/spec.md#requirement-spark-求值顺序) | 已完成 | 1/1 | [核对](docs/frs/acceptance.md#frs-0012) |
@@ -146,7 +146,7 @@
 | FRS-0135 | table-optimization | [Lance 维护](openspec/specs/table-optimization/spec.md#requirement-lance-维护) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0135) |
 | FRS-0136 | coordination | [多实例调度](openspec/specs/coordination/spec.md#requirement-多实例调度) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0136) |
 | FRS-0137 | coordination | [租约与失效接管](openspec/specs/coordination/spec.md#requirement-租约与失效接管) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0137) |
-| FRS-0138 | coordination | [外部副作用幂等](openspec/specs/coordination/spec.md#requirement-外部副作用幂等) | 已完成 | 3/3 | [核对](docs/frs/acceptance.md#frs-0138) |
+| FRS-0138 | coordination | [外部副作用幂等](openspec/specs/coordination/spec.md#requirement-外部副作用幂等) | 已完成 | 4/4 | [核对](docs/frs/acceptance.md#frs-0138) |
 | FRS-0139 | audit | [领域事件与监听](openspec/specs/audit/spec.md#requirement-领域事件与监听) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0139) |
 | FRS-0140 | audit | [审计字段及敏感信息](openspec/specs/audit/spec.md#requirement-审计字段及敏感信息) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0140) |
 | FRS-0141 | audit | [增量读取和分页](openspec/specs/audit/spec.md#requirement-增量读取和分页) | 已完成 | 2/2 | [核对](docs/frs/acceptance.md#frs-0141) |

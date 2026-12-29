@@ -156,6 +156,7 @@ FRS-0008 通过
 [credential-vending · 按目录作废](../../openspec/specs/credential-vending/spec.md#requirement-按目录作废)
 
 - 场景验收 FRS-0009 · 作废前开始的签发在作废后完成 · 通过 · 其结果不写回缓存，其他目录已有缓存仍可使用。 [StorageCredentialCacheTests.aMintThatFinishesAfterARevokeIsNotStored](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StorageCredentialCacheTests.java)、[StorageCredentialCacheTests.revokeDropsBothTableAndCatalogKeysOfOneCatalogOnly](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/StorageCredentialCacheTests.java)
+- 场景验收 FRS-0009 · 跨实例作废与在途签发 · 通过 · 两个 JVM 共享元数据库。作废后旧票不可复用，三种协议在 STS 响应返回前遇到作废均拒绝旧请求，随后可重新取票。 [双库真实进程恢复](storage-commit-safety.md#双库真实进程恢复)
 
 FRS-0009 通过
 
@@ -1526,7 +1527,7 @@ FRS-0131 通过
 
 - 场景验收 FRS-0132 · 快照到期时并发追加并重复清理 · 通过 · 两版 Spark 实表逐路径核对合并前四个文件消失、有效文件仍在，并发追加后两次回读均为 1 至 7。 [第三批验收](maintenance-cleanup.md)
 - 场景验收 FRS-0132 · 批内动作隔离与清理引用保护 · 通过 · 执行器按逐表选项过滤动作，接口分别验证标签、分支和改名阻断，解除后可重新取单。 [可靠性复验](reliability-checks.md)
-- 场景验收 FRS-0132 · 三格式清理进程退出后重放 · 通过 · Spark 3.5、4.1 分别验证三格式读取、追加、进程退出、局部删除失败后的重试和对照表。 [可靠性复验](reliability-checks.md)
+- 场景验收 FRS-0132 · 三格式清理进程退出后重放 · 通过 · Spark 3.5、4.1 分别验证三格式读取、追加、进程退出、局部删除失败后的重试和对照表。 [可靠性复验](reliability-checks.md) [双库真实进程恢复](storage-commit-safety.md#双库真实进程恢复)
 
 FRS-0132 通过
 
@@ -1588,7 +1589,7 @@ FRS-0136 通过
 - 实现与配置 · [SchedulerLease.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/java/io/github/melin/lakehouse/rest/service/SchedulerLease.java)
 - 场景验收 FRS-0137 · 租约易主后原持有者继续回报 · 通过 · 以当前租约及栅栏标记判定有效性，拒绝旧回报。[OptimizationApiTests.java](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/test/java/io/github/melin/lakehouse/rest/OptimizationApiTests.java) `submissionLeaseFencingDropsStaleWriteBack`、`staleReportIsRejectedByFence`、`schedulerLeaseIsExclusiveAndReleasable`
 - 场景验收 FRS-0137 · 对照数据库时钟实测申请、续期、释放和失效 · 通过 · CoordinationLiveTests 使用数据库时钟观察 30 秒租约、自动续期、持有者退出和接管，旧持有者续约与释放均影响零行。
-- 场景验收 FRS-0137 · 心跳断连与长暂停 · 通过 · 双库关闭独立授时连接，验证旧执行失效和恢复后重新领取，另覆盖本地暂停超过 TTL。 [可靠性复验](reliability-checks.md)
+- 场景验收 FRS-0137 · 心跳断连与长暂停 · 通过 · 双库关闭独立授时连接，验证旧执行失效和恢复后重新领取，另覆盖本地暂停超过 TTL。 [可靠性复验](reliability-checks.md) [双库真实进程恢复](storage-commit-safety.md#双库真实进程恢复)
 
 FRS-0137 通过
 
@@ -1603,6 +1604,7 @@ FRS-0137 通过
 - 场景验收 FRS-0138 · 在事务提交与外部执行之间强制中断，重启核对最终副作用 · 通过 · CoordinationLiveTests 覆盖提交后未投递、外部成功未确认两处中断。三次尝试收敛到两份按 eventId 去重的文件和两条审计。SideEffectOutboxTests 验证旧领取次数不能覆盖新领取。
 
 - 场景验收 FRS-0138 · 清理中断与跨修订积压 · 通过 · IcebergRestCatalogApiTests.partialPurgeAndLostConfirmationRecoverWithoutDeletingReplacement、SideEffectOutboxTests、RealmDirectoryLiveTests。[故障恢复及身份验收](storage-commit-safety.md#清理恢复与凭据一致性)
+- 场景验收 FRS-0138 · 物理删除后的进程退出与数据库断连 · 通过 · Paimon 删除后终止持有者，Iceberg 删除后切断数据库连接。两者均在第二次领取时确认，Lance 注销对象和相邻前缀保留。 [双库真实进程恢复](storage-commit-safety.md#双库真实进程恢复)
 
 FRS-0138 通过
 
