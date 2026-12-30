@@ -1,13 +1,19 @@
+# 服务端基础配置。注释中的默认值以本文件为准，实际值可由活动配置、环境变量或启动参数覆盖。
 server:
+  # HTTP 监听端口，默认 8080。
   port: 8080
-  # LakeHouse Catalog 客户端会把 database / table 名称作为单个 UTF-8 路径段传入，
-  # Tomcat 默认拒绝路径中的部分编码字符，这里放宽以便名称中含点号、空格等情况正常工作。
+  # 内嵌 Tomcat 的请求字符兼容设置，允许名称中包含方括号。
   tomcat:
+    # 路径额外允许的字符，默认允许左右方括号。
     relaxed-path-chars: "[,]"
+    # 查询串额外允许的字符，默认允许左右方括号。
     relaxed-query-chars: "[,]"
 
+# Spring Boot 应用、持久化和序列化设置。
 spring:
+  # 应用标识。
   application:
+    # 服务名，默认 lakehouse-rest-server。
     name: lakehouse-rest-server
   # 元数据存储默认使用 MySQL。
   #
@@ -22,59 +28,87 @@ spring:
   #
   # 需要即用即丢的实例（本地调试、端到端脚本）时换用 h2 profile：
   #   java -jar lakehouse-rest-spring-parent/lakehouse-rest-server/target/lakehouse-rest-server-1.1.0-SNAPSHOT.jar --spring.profiles.active=h2
+  # 元数据库连接。以下为本文件的连接配置，生产环境应通过部署配置覆盖。
   datasource:
+    # 默认连接 MySQL 元数据库。用 SPRING_DATASOURCE_URL 覆盖 JDBC 地址及连接参数。
     url: jdbc:mysql://172.18.6.181:3306/lakehouse_catalog?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    # 默认使用 MySQL Connector/J 驱动，切换数据库时须同步调整。
     driver-class-name: com.mysql.cj.jdbc.Driver
+    # 默认使用下方数据库账号，可通过 SPRING_DATASOURCE_USERNAME 覆盖。
     username: root
+    # 默认使用下方连接密码，生产环境请从密钥管理系统注入 SPRING_DATASOURCE_PASSWORD。
     password: "Root2024!@"
+    # HikariCP 数据库连接池，每个服务实例独立维护。
     hikari:
+      # 单个连接池最多 20 个连接，包含空闲和使用中的连接。
       maximum-pool-size: 20
+  # Flyway 数据库安装与升级。
   flyway:
     # 迁移脚本位置。{vendor} 由 Boot 自动配置按 JDBC 连接替换成驱动 id
     # （mysql / postgresql / h2），因此同一份配置在三套数据源下各取各的目录，
     # 不需要按 profile 各写一遍。见 spring-boot-flyway 的 LocationResolver。
+    # 默认从类路径 db/migration/{vendor} 加载脚本，按数据库类型替换 {vendor}。
     locations: classpath:db/migration/{vendor}
     # 存量库：此前用全量脚本建过表的库，反正是「已经有全部表」的状态。
     # baseline-on-migrate=true 会在库里没有 flyway_schema_history 表时先写一条
     # V1 基线记录（视为已应用），避免对已存在的表再跑一次 create table 而失败。
     # 对空库无影响——空库直接执行迁移，不会走 baseline 分支。
+    # 默认开启自动基线，仅对非空且没有迁移历史表的库生效。
     baseline-on-migrate: true
+    # 自动建立基线时默认标记为版本 1，后续从高于该版本的迁移开始执行。
     baseline-version: 1
+    # 默认在迁移历史中注明既有库由对应数据库的建表脚本初始化。
     baseline-description: "既有库：结构已由 sql/schema-<vendor>.sql 初始化"
     # 校验开关保持默认 true：迁移脚本的 checksum 一旦与库里记录的不符就启动失败。
     # 这正是我们要的——改历史脚本会立刻暴露，而不是在某个环境上悄悄生效。
     # 由此推出一条硬约束：**V1 一旦被任何库应用过就不能再改**（改了所有存量库都会
     # 因 checksum 不一致拒绝启动）。改结构一律新增 V2__xxx.sql，
     # scripts/gen-flyway-baseline.py 对此有硬保护（出现 V2 后它拒绝再派生 V1）。
+    # 默认迁移前校验已记录的迁移，避免脚本被改写后继续升级。
     validate-on-migrate: true
+  # JPA 持久化设置。
   jpa:
+    # Hibernate 启动时的表结构处理。
     hibernate:
+      # 默认 validate，仅校验映射与库表结构，结构变更由 Flyway 负责。
       ddl-auto: validate
     # 刻意不设 database-platform：由 JDBC 连接自动探测，
     # 这样 h2 / postgresql profile 与测试不需要各自覆盖方言。
+    # 默认关闭请求全程的持久化上下文，事务结束后避免依赖延迟加载。
     open-in-view: false
+    # 透传给 JPA 实现的原生属性。
     properties:
+      # Hibernate SQL 输出选项。
       hibernate:
+        # 默认不对 SQL 日志进行多行格式化。
         format_sql: false
+  # Jackson 的 JSON 响应格式。
   jackson:
+    # 默认 non_null，序列化时省略值为 null 的属性。
     default-property-inclusion: non_null
+    # JSON 输出选项。
     serialization:
+      # 默认关闭缩进，输出紧凑 JSON。
       indent-output: false
 
 # ---------------------------------------------------------------------------
 # 服务端行为配置
 # ---------------------------------------------------------------------------
+# Lakehouse Catalog 服务配置。
 lakehouse:
+  # REST 接口、身份、存储和治理任务的基础设置。
   rest:
-    # 目录（catalog）默认值：GET /v1/config?warehouse=X 会把 prefix 回给客户端
+    # GET /v1/config 未指定仓库时默认使用目录前缀 paimon。
     default-prefix: paimon
+    # 默认仓库为服务端本地目录 /tmp/paimon-warehouse，多节点部署应配置共享存储。
     default-warehouse: file:///tmp/paimon-warehouse
-    # 未注册的 prefix 是否自动登记为一个 catalog，便于客户端零配置接入
+    # 默认开启，允许自动登记未注册的目录前缀。
     auto-create-catalog: true
-    # 表路径模板，支持 {warehouse} {database} {table} 占位符
+    # 表路径默认按 {warehouse}/{database}.db/{table} 生成，三个占位符分别为仓库路径、数据库名和表名。
     path-template: "{warehouse}/{database}.db/{table}"
-    # 分页默认值与上限
+    # 请求未指定分页大小时默认每页 100 条。
     default-page-size: 100
+    # 单页最多 1000 条。
     max-page-size: 1000
 
     # -------------------------------------------------------------------------
@@ -97,6 +131,7 @@ lakehouse:
     #
     # 开关的意义与取舍见 docs/spark-paimon-rest-e2e.md 第 4 节，逐项说明见 README 第 5 节。
     # -------------------------------------------------------------------------
+    # Paimon 表元数据物化与删除策略。
     table-metadata:
       # 是否物化。默认开启。external=true 的表（register 进来的）始终不物化：
       # 它的位置不归本服务端所有，往里写 schema / 快照是数据损坏而不是补全。
@@ -114,6 +149,7 @@ lakehouse:
       # allowed.，此时要么打开这一项，要么手工清掉旧表目录。
       purge-on-drop: false
 
+    # 接口认证、访问令牌及控制台登录方式。
     auth:
       # true 时所有 /v1/**、/api/catalog/v1/**、/api/management/v1/**、/api/console/v1/** 都要求
       # Authorization: Bearer <token>（例外只三条：登录引导 /api/console/v1/auth、
@@ -129,13 +165,14 @@ lakehouse:
       # 生效条件：auth.enabled 和 authorization.enabled 均为 true，所有副本均已升级并统一配置。
       # 仅开启开关仍允许未绑定策略的客户端申请 ALL。要强制限制角色，需配置 OAuth Client Policy。
       role-scope-enabled: false
-      # 关闭鉴权时请求落到哪个主体名下
+      # 关闭认证时使用的主体名，默认 anonymous。
       principal: anonymous
       # 静态令牌：给机器用——Spark / Flink 客户端把它写死在配置里，之后不再变更。
       # 浏览器不要用它：换人不改配置就区分不了，写在客户端配置里的令牌也很难轮转。
       # 浏览器走下面的 console 两种登录方式。
+      # 默认空列表，不预置静态 Bearer 令牌。
       tokens: []
-      # 令牌 → 主体名映射；授权判定按主体名查授权链路，未配置的令牌退化为「令牌即主体名」
+      # 默认空映射。按令牌映射到的主体名授权，未映射时使用静态令牌本身作为主体名。
       token-principals: {}
       # -----------------------------------------------------------------------
       # 控制台登录签发的访问令牌。
@@ -149,19 +186,22 @@ lakehouse:
       # 换钥匙不需要停服：下面三个键能配出「用一把签、用两把验」，按 README
       # 「轮换签名密钥」的三步走，滚动重启期间没有一张票会被误拒。
       # -----------------------------------------------------------------------
+      # 服务端签发的访问令牌及验签密钥。
       access-token:
-        # 浏览器一次工作会话的长度。没有撤销机制时这个值不宜大
+        # 访问令牌默认有效期为 1 小时。
         ttl: 1h
-        # JWT 的 iss，用于自校验
+        # JWT 签发者 iss，默认 paimon-rest。
         issuer: paimon-rest
         # HMAC-SHA256 签名密钥，Base64，解码后至少 32 字节。生成：openssl rand -base64 48
         # 留空则进程启动时随机生成——本地单机调试可用，但重启会让所有人掉线、
         # 多实例之间互相 401，生产必须显式配置（启动日志会就此告警）
+        # 默认留空，启动时生成临时签名密钥。
         signing-key: ""
         # 上面那把钥匙的标识，写进令牌头部当 kid。留空则头部不写 kid——
         # 单密钥部署不需要它，令牌形状也与加这一功能前完全一致
+        # 默认留空，签发令牌时不写入密钥标识 kid。
         signing-key-id: ""
-        # 只验不签的旧钥匙：kid -> Base64 密钥。只在轮换窗口里配，旧票到期后删掉
+        # 默认空映射。轮换期间按 kid 配置 Base64 旧密钥，仅用于验签，旧令牌到期后移除。
         verify-only-keys: {}
       # -----------------------------------------------------------------------
       # 浏览器访问控制台时的登录方式，三种，可同时启用。
@@ -175,16 +215,21 @@ lakehouse:
       # 两者默认都开：数据面并非匿名可调。只有 h2 这类即用即丢 profile 会显式
       # 把 auth.enabled 压回 false，供本地脚本不带令牌直连。生产用 prod profile。
       # -----------------------------------------------------------------------
+      # 控制台登录要求和可用登录方式。
       console:
         # 控制台是否要求先登录。设 false 后打开控制台不再需要登录
         # （只有 auth.enabled 也为 true 时才有意义，否则等于把界面上的门打开）。
+        # 默认要求登录，依赖上层认证开关。
         required: true
         # 方式一（默认）：用户名 + 密码，账号就在下面，不需要先建主体。
         password:
+          # 默认允许使用下方的本地账号登录。
           enabled: true
           # 用户名 → 密码。默认 admin/admin 是「开箱能用」，不是建议值：
           # 任何能访问这个地址的人都能用它进来。密码仍是默认值时启动会告警。
+          # 本地用户名到密码的映射，默认提供开发账号。
           users:
+            # 默认开发管理员账号及密码，生产部署前务必更换或禁用。
             admin: admin
           # 用户名 → 主体名；未配置的用户名即主体名。用于让「开门的账号」与
           # 「授权链路里的主体」叫不同名字，例如把 admin 映射到已有的服务管理员主体。
@@ -198,56 +243,79 @@ lakehouse:
           # 这一行只适合本地开发。它等于把服务管理员权限交给一个弱口令账号
           # （下面 users 里的密码还是默认值），生产必须删掉它，并改成强口令或走
           # client-credentials / OIDC。密码仍是默认值时启动会继续告警，别把告警关掉。
+          # 登录账号到授权主体的映射。
           principals:
+            # 默认将本地 admin 映射为 root 主体。
             admin: root
           # 用户名密码比客户端凭据更怕爆破（密码是人定的，可能只有六七个字符），
           # 因此阈值比下面那组更严。按「直连地址 + 用户名」分桶，只在失败时计数。
+          # 本地密码登录失败限速。
           rate-limit:
+            # 默认启用密码登录限速。
             enabled: true
+            # 每个限速窗口默认最多允许 5 次失败。
             max-failures: 5
+            # 默认统计窗口为 1 分钟。
             window: 1m
         # 方式二（默认）：OAuth 2.0 客户端凭据流程。
         # 控制台把用户填的 clientId / clientSecret POST 到
         # /api/catalog/v1/oauth/tokens，换回一个 Bearer 令牌。
         # 凭据校验走 lakehouse_principal 表，与引擎调用管理 API 用的是同一份数据。
+        # 控制台使用 OAuth 客户端凭据登录。
         client-credentials:
+          # 默认允许使用客户端 ID 和密钥登录。
           enabled: true
           # 令牌端点是这套鉴权里唯一能匿名反复调用的地方，失败限速防的是
           # 「用已知 clientId 反复猜 clientSecret」时把数据库打满。
           # 按「直连地址 + clientId」分桶，只在失败时计数。
           # 若前置了反向代理，所有请求会被视为同一来源，此时应调大阈值或关掉限速。
+          # 客户端凭据登录失败限速。
           rate-limit:
+            # 默认启用客户端凭据登录限速。
             enabled: true
+            # 每个限速窗口默认最多允许 10 次失败。
             max-failures: 10
+            # 默认统计窗口为 1 分钟。
             window: 1m
         # 方式三（可选）：OpenID Connect 授权码 + PKCE，令牌由外部 IdP 签发，
         # 本服务端只验签（RS256 / ES256，公钥从 IdP 的 JWKS 取）。
+        # 控制台 OpenID Connect 单点登录。
         oidc:
+          # 默认开启 OIDC 登录，使用下方身份提供方配置。
           enabled: true
           # IdP 的 issuer URL，服务端据此拉 /.well-known/openid-configuration，
           # 把授权端点、令牌端点与 JWKS 地址一并发现出来，并转告控制台。
           # 例如：https://keycloak.example.com/realms/EXTERNAL
+          # 默认指向本机 8081 端口的 Keycloak master 域，部署时替换为实际签发者地址。
           issuer-uri: http://localhost:8081/realms/master
           # 在 IdP 注册的公开客户端标识（PKCE，没有密钥——浏览器里放不下秘密）
+          # 默认公开客户端 ID 为 lakehouse-rest-catalog。
           client-id: lakehouse-rest-catalog
           # 必须在 IdP 侧登记过的回调地址，例如
           # http://localhost:8080/console/auth/callback
+          # 登录回调默认指向本机 8080 端口的 /console/auth/callback，须与身份提供方登记值一致。
           redirect-uri: http://localhost:8080/console/auth/callback
           # 登出后回到哪里，同样必须在 IdP 侧登记过（RP-initiated logout 的
           # post_logout_redirect_uri），例如 http://localhost:8080/console/login。
           # 注意它与上面的回调地址不是同一个：那个带 /auth/callback，是授权码的落点。
           # 留空则登出时浏览器停在 IdP 自己的「已退出」页面，需要用户自己走回来。
+          # 登出后默认返回本机 8080 端口的 /console/login。
           post-logout-redirect-uri: http://localhost:8080/console/login
+          # 默认请求 openid、profile 和 email 三个范围。
           scope: openid profile email
           # 从哪个 claim 取主体名。取到的值需要与 lakehouse_principal.name 或
           # authorization.service-admins 里的名字对得上，否则登录成功但什么也看不到
+          # 默认用 sub 声明作为主体标识。
           principal-claim: sub
-          # 期望的 aud。留空不校验；同一 issuer 下还有别的应用时应当填上
+          # 预期受众 aud 默认留空，不额外限制受众。同一签发者服务多个应用时应配置。
           audience: ""
+          # 身份提供方发现文档默认缓存 10 分钟。
           metadata-cache-ttl: 10m
           # 刷新失败时沿用旧值，因此 IdP 短暂不可用不会把已在用控制台的人踢出去
+          # 验签公钥集默认缓存 1 小时。
           jwks-cache-ttl: 1h
           # IdP 与本服务端的时钟不可能完全一致，留一点余量
+          # 校验令牌时间时默认允许 60 秒时钟偏差。
           clock-skew: 60s
           # ---- 登录之后的供给（docs/sso-catalog-identity-design.md）----
           # 认证通过之后要发生什么：建主体（JIT）、按组授角色。这几项默认开着，
@@ -256,43 +324,55 @@ lakehouse:
           #
           # 组名从哪个 claim 取。Keycloak / Auth0 是 groups，Cognito 是 cognito:groups，
           # 有的 IdP 只在 access_token 里给。填错不报错，只表现为「一个角色都没有」
+          # 默认从 groups 声明读取用户组。
           group-claim: groups
-          # 显示名从哪个 claim 取；只用于展示与审计，不参与授权
+          # 默认用 email 作为显示名，仅用于展示和审计。
           display-name-claim: email
           # 组同步时机。差别只在「这次令牌没带 groups」时：
           #   on-login（默认）→ 什么都不动，避免一次 scope 配错清空全员权限
           #   strict          → 当成「不在任何组」，清空 IDP 来源的角色
           #   off             → 不同步（灰度 / 排障）
+          # 默认 on-login，用户登录时同步组与角色。
           sync-mode: on-login
           # 首次登录是否自动建主体。开不等于放权：新主体没有任何授权
+          # 默认允许首次登录时自动创建主体。
           auto-provision: true
           # 是否允许外部身份接管同名本地主体。默认 false——
           # 打开意味着任何能让 IdP 签发 sub=root 的人继承本地 root 的全部授权
+          # 默认禁止外部身份接管同名本地主体。
           allow-adopt-local: false
-          # 允许登录的邮箱域（空 = 不限）。配了而令牌里没有 email 时一律拒绝
+          # 允许的邮箱域名默认不限。配置后，令牌缺少 email 时拒绝登录。
           allowed-email-domains: []
           # 所有 SSO 主体都会得到的基线角色（取并集，按 IDP 来源记录，手工授权不受影响）
+          # 默认空列表，不给单点登录用户附加基线角色。
           default-roles: []
     # 管理 API（/api/management/v1/**）的 RBAC 授权，默认开启（fail-closed）：
     # 与 auth.enabled 同开同关——认证认出「你是谁」，授权判定「你能干什么」，
     # 只开一个要么形同虚设、要么把所有请求记到 anonymous 名下
+    # 基于角色的访问控制与初始管理员设置。
     authorization:
+      # 默认开启授权校验，应同时开启认证。
       enabled: true
       # 服务管理员：可管理 principal 与 principal role，并可在任意 catalog 上操作角色与授权。
       # 管理规格的权限枚举没有覆盖「管理主体」的层级，故用名单表达
+      # 默认管理员为下列三个主体，生产部署时应按实际授权名单覆盖整个列表。
       service-admins:
+        # 默认引导主体 root。
         - root
-        # 本地密码账号 admin 直接作为服务管理员（dev 便利）
+        # 默认包含本地开发主体 admin，生产环境请核对。
         - admin
         # OIDC（Keycloak）用户 admin 经 principal-claim: sub 映射成的主体名（UUID）。
         # 加入名单即成为服务管理员。UUID 随 IdP 用户/重新供给而变化，仅适合本地 dev；
         # 生产应改用组→角色映射（group-claim），不要把 IdP 账号直接放进服务管理员。
         - eb025a04-f162-4a7f-adab-17553e217958
       # 启动时预置的引导主体与引导角色链（主体 → 角色 → 各 catalog 的 catalog_admin）
+      # 启动时引导授权链的主体，默认 root。
       bootstrap-principal: root
+      # 引导主体关联的角色名，默认 service_admin。
       bootstrap-principal-role: service_admin
+    # 存储临时凭据签发、重试和限流。
     credential:
-      # 数据访问令牌（凭证下发）有效期
+      # 临时存储凭据的请求有效期默认 3600 秒，实际到期时间以签发结果为准。
       ttl-seconds: 3600
       # 签发者名单，默认启用这三家：s3-token（AWS STS）/ azure-sas（Azure 用户委托 SAS）/
       # oss-sts（阿里云 RAM STS）。默认开是为了让「填了 roleArn」不再静默退回转发永久密钥；
@@ -301,23 +381,27 @@ lakehouse:
       # gcs-downscope 不在默认名单里（排障入口与另外三家不同），要用请显式补上。
       # 名字写错会在启动时失败，而不是悄悄不生效——一个拼错的 provider 名
       # 会让「我明明开了签发」变成「一直下发长期密钥」，而两者在日志里都只有一行正常。
+      # 默认启用 S3 临时令牌、Azure SAS 和 OSS STS 三种签发器。
       providers: ["s3-token", "azure-sas", "oss-sts"]
       # AssumeRole 时带审计用的 session tags（lh:principal / lh:scope / lh:access）。
       # **开启前必须**在被 assume 角色的信任策略里放行 sts:TagSession，否则带 tag 的
       # AssumeRole 会 AccessDenied，表现为「配置没改、读表全部 503」。所以默认关。
+      # 默认不向 AWS AssumeRole 请求附加会话标签。
       session-tags: false
       # 云侧限流（429 / Throttling / SlowDown）的重试与冷却。
-      # retry-attempts 含第一次；只对限流重试，权限错与网络错不重试。
+      # 仅限流时重试，默认最多尝试 3 次（含首次），权限和网络错误不重试。
       retry-attempts: 3
-      # 首次退避，之后每次翻倍（200 → 400 → …，单次上限 2s）
+      # 首次退避默认 200 毫秒，之后逐次翻倍，单次最多 2 秒。
       retry-backoff-millis: 200
       # 重试耗尽的冷却时长：这段时间里该 provider 的签发直接 503，不再打云。
       # 连续被限流时翻倍（10 → 20 → 40…，上限 6 倍），一次成功即清零。
+      # 限流冷却时间默认从 10 秒开始。
       throttle-cooldown-seconds: 10
       # 身份分层（P2-2）：为 true 时，配了 roleArn 却没填 AK/SK 的 catalog **直接失败**，
       # 不允许退回服务进程的默认凭据链（实例角色 / IRSA / 环境变量）。
       # 默认关：整个服务共用一个工作负载身份是很多部署的正常形态，
       # 改成默认拒绝会让它们升级当天全量读不了表。要「每个 catalog 一把最低权限钥匙」时打开。
+      # 默认不强制每个目录单独配置签发身份。
       require-catalog-signer: false
     # -----------------------------------------------------------------------
     # 存储：这里**只有加密密钥与连接参数**，没有任何对象存储凭据。
@@ -333,35 +417,51 @@ lakehouse:
     # 「全局配置里躺着别人的密钥」这件事本身，还多出一层「配了名字但忘了
     # 在那张表里加键」的静默失配。
     # -----------------------------------------------------------------------
+    # 存储客户端参数与目录凭据加密密钥。
     storage:
       # 以下连接参数当前只做取值校验与启动日志输出：JDK 的 HttpClient 没有
       # 对应的调节项，保留它们是为了配置面与 Polaris 一一对应
+      # 存储客户端缓存容量配置值，默认 100 个。
       clients-cache-max-size: 100
+      # HTTP 连接数上限配置值，默认 20 个。
       max-http-connections: 20
+      # 等待响应数据的超时配置值，默认 30 秒。
       read-timeout: 30s
+      # 建立连接的超时配置值，默认 10 秒。
       connect-timeout: 10s
+      # 从连接池获取连接的等待上限配置值，默认 10 秒。
       connection-acquisition-timeout: 10s
+      # 连接最长空闲时间配置值，默认 5 分钟。
       connection-max-idle-time: 5m
+      # 连接最大存活时间配置值，默认 30 分钟。
       connection-time-to-live: 30m
+      # 默认配置为开启 HTTP Expect: 100-continue 握手。
       expect-continue-enabled: true
+      # 默认使用下方密钥加密目录存储凭据。生产环境应安全注入，同一库的所有副本须使用相同密钥。
       credential-secret-key: mVPu1SDrF2tyq6mIBILyy/0STBS+gUiTcyMQkEEGiX0=
       # 上一把加密密钥：只在**换钥期间**填，用来解开还没重写的旧密文。
       # 加密永远用上面那一把。三步走：① 新钥填上面、旧钥填这里并重启；
       # ② 把仍带旧密文的 catalog 重新保存一次（日志里出现「sealed with the PREVIOUS」的那批）；
       # ③ 确认日志不再出现之后再删掉这一项、重启。
       # 配了它却没有 credential-secret-key、或两把填成一样，启动即失败。
+      # 上一把解密密钥默认留空，轮换完成后应清空。
       credential-secret-key-previous: ""
+    # 执行集群 KubernetesClient 缓存，各服务实例独立维护。
     execution-client-cache:
-      # 每个服务实例的执行集群客户端上限。最后一次归还后开始计时。
+      # 默认最多缓存 32 个客户端，超限按最近最少使用顺序淘汰。
       max-entries: 32
+      # 最后一次归还后默认空闲 10 分钟过期，仍在借用的客户端不会因空闲超时关闭。
       idle-timeout: 10m
+    # 已签发的临时存储凭据缓存。
     storage-credential-cache:
-      # 已下发凭据的复用上限；条目按各自过期时间失效，这个值只兜住内存占用
+      # 默认最多缓存 10000 项，凭据仍按各自的到期时间失效。
       max-entries: 10000
+    # 临时存储凭据的下发模式。
     credential-manager:
-      # default：按 catalog 的存储类型下发凭据
       # noop：不下发，读表走到凭据下发接口时返回 501（引擎自带云凭据的部署用）
+      # 默认使用 default，按目录的存储类型选择签发器。
       type: default
+    # 仓库存储实现及可用存储类型。
     file-io:
       # 本部署接入了哪些存储实现，决定 catalog 允许的 storageType：
       # default -> FILE/S3/AZURE/GCS/OBS/OSS/COS；
@@ -369,14 +469,21 @@ lakehouse:
       # obs / oss / cosn 是本工程扩展，Polaris 侧没有。
       # COS 的取值是 cosn 而不是 cos：这个字符串同时是 paimon-cosn 的 FileIO scheme
       # （FileIOLoader 按它建索引），写成 cos 会得到「不支持的 scheme」。
+      # 默认使用 default，允许当前部署支持的全部存储类型。
       type: default
+    # 首次启动时预置的目录及数据库。
     initial-catalog:
-      # 启动时预置的 catalog；留空表示不预置
+      # 预置目录前缀默认 paimon，留空则不预置。
       prefix: paimon
+      # 初始目录的仓库默认指向本地 /tmp/paimon-warehouse，与默认仓库分别配置。
       warehouse: file:///tmp/paimon-warehouse
+      # 启动时在初始目录中预置的数据库列表。
       databases:
+        # 默认创建名为 default 的数据库。
         - name: default
+          # 初始数据库的属性。
           options:
+            # 数据库 owner 属性默认填入 paimon。
             owner: paimon
 
     # -----------------------------------------------------------------------
@@ -389,14 +496,18 @@ lakehouse:
     #
     # 完整设计见 docs/table-optimization.md。
     # -----------------------------------------------------------------------
+    # 表优化任务的后台调度。
     optimization:
       # 关掉只停调度，不影响手动「立即优化」与状态查询。
       # 用途：优化任务由外部系统触发出批的部署，以及需要确定性行为的测试。
+      # 默认开启自动调度。
       scheduler-enabled: true
       # 多久扫一次「有策略到期了、有批次等着提交/跟踪」。调快它不会让优化跑得更勤，
       # 只影响「到期后多久被看见」。
+      # 默认每分钟扫描一次到期的优化任务。
       scan-interval: 1m
       # 提交与跟踪节拍。比扫描快：提交要趁热，跟踪决定用户看到「运行中」到什么精度。
+      # 默认每 10 秒提交并跟踪一次优化任务。
       dispatch-interval: 10s
       #
       # 这里**只有节拍**。任务跑到哪个集群、用什么镜像、命名空间、回调地址、
@@ -419,11 +530,13 @@ lakehouse:
     # 副作用没发」这个窗口（提交成功后进程被杀、或监听器抛异常被吞掉）。
     # 代价是审计行晚一节拍落地，多一张表与一个投递节拍。
     # -----------------------------------------------------------------------
+    # 事件发件箱的异步投递与清理。
     event:
+      # 默认关闭发件箱异步投递。
       outbox-enabled: false
-      # 投递节拍：决定「一条事件落库后多久被看见」的上限。
+      # 启用后默认每 10 秒轮询待投递事件。
       outbox-interval: 10s
-      # 已确认的行保留天数，之后由投递节拍顺手删掉（避免表无限增长）。
+      # 已确认事件默认保留 7 天，由投递任务清理。
       outbox-retention-days: 7
 
     # -----------------------------------------------------------------------
@@ -440,36 +553,47 @@ lakehouse:
     # 本部署的 ConfigMap（deploy/kubernetes）今天不带这几个键——与 optimization 段同一现状：
     # 默认值就地生效，要覆盖时再加对应的 LAKEHOUSE_REST_SENSITIVITY_* 变量。
     # -----------------------------------------------------------------------
+    # 敏感数据识别与扫描调度。
     sensitivity:
       # 内置敏感类型随启动 seed。关掉之后「一张表都扫不出东西」看起来像功能坏了，
       # 除非部署方确实只想用自己的自定义类型（那要先把自定义类型配好再关）。
+      # 默认初始化内置敏感类型。
       seed-builtin-types: true
+      # 扫描执行方式、任务并发和采样限制。
       scan:
         # 扫描执行位置的全局默认（A 路线）。catalog 的 defaultExecution 与请求体的
         # execution 逐级覆盖它，三者是同一份枚举的逐级覆盖，不是三个独立开关。
+        # 默认 IN_PROCESS，在服务进程内执行扫描。
         execution: IN_PROCESS
         # A 路线（进程内）的并发上限，守的是**存储侧被并发读**的压力，与执行集群那把
         # maxConcurrentJobs（优化批次与下推扫描共用）是两件事，别混成一个数。
+        # 进程内默认最多同时执行 2 个扫描任务。
         max-concurrent: 2
-        # 单次最多扫几张表；超了 400 并给出实际表数，不静默截断。
+        # 默认每次最多扫描 5000 张表，超限返回 HTTP 400，不截断。
         max-tables-per-scan: 5000
         # 采样行数的默认值与硬上限。请求可以调小；调大只到硬上限为止，超了 400
         # （不静默截断：结论质量正是由样本量决定的，见设计稿 §5.4）。
+        # 默认每张表采样 2000 行。
         sample-size: 2000
+        # 每张表默认最多采样 10000 行，超限拒绝请求。
         max-sample-size: 10000
         # METADATA_ONLY 下推到 Spark 是否放行。默认 false：下推只读元数据没有收益，
         # 反而多一次作业调度开销（设计稿 §5.6.1）。要开是刻意的选择，不是配置省略。
+        # 默认不允许仅检查元数据的扫描下推到 Spark。
         allow-metadata-on-spark: false
       # 自建调度的节拍（设计稿 §5.6.3）。没有独立的 enabled 开关：
       # 「服务端有没有定时任务」由 lakehouse.rest.optimization.scheduler-enabled 一处决定，
       # 两个 @EnableScheduling 没有意义。
+      # 敏感识别的调度与派发。
       schedule:
         # 多久看一次「有调度项到期了」。它不决定扫描跑得多勤，只决定「到点后多久被看见」。
+        # 默认每分钟检查一次到期的扫描计划。
         tick: 1m
         # 提交租约（sensitivity.dispatch）的节拍基准：租约 TTL 取它的 3 倍、下限 30 秒。
         # 这个节拍只管「PENDING 的单多久被尝试提交一次」，与上面 scan.max-concurrent
         # （进程内并发）无关，也与「建单后多久开始扫」无关——后者由 tick 决定。
         # 下推走的是 SUBMITTING → RUNNING → 终态，提交那一跳就发生在这个节拍上。
+        # 默认每 10 秒处理一次扫描派发。
         dispatch-interval: 10s
 
     # -----------------------------------------------------------------------
@@ -487,6 +611,7 @@ lakehouse:
     # 注意边表不按时间清（只有 run 按 run-retention-days 清），一旦开始写，
     # 回收路径只有「删表时级联删边」，量级要先在测试环境跑准。
     # -----------------------------------------------------------------------
+    # 血缘采集、查询限制和运行记录清理。
     lineage:
       # 是否接受血缘上报（POST /lineage/runs）。默认 true，与 RestServerProperties 的
       # 代码默认一致——**yml 与代码要一起改**，只改一处会让「缺省值」与「生效值」
@@ -496,22 +621,21 @@ lakehouse:
       # Spark 侧的 spark.lakehouse.rest.lineage.enabled。
       # 不接采集器的部署显式关掉：--lakehouse.rest.lineage.enabled=false
       # 读端点不受它限制：关掉采集的部署仍然查得到已有的边与运行历史。
+      # 默认开启血缘上报接收。
       enabled: true
-      # lineage_run 表的保留天数（清理只删 run，不清边；边的 last_seen 自带「最近一次」）。
-      # 默认 90。
+      # 运行记录默认保留 90 天。清理时保留血缘边及其最近出现时间。
       run-retention-days: 90
-      # 单次上报最多几条 run，超了直接 400（不静默截断，客户端该自己切批）。默认 50。
+      # 默认每批最多上报 50 条运行记录，超限返回 HTTP 400，客户端需拆批。
       max-runs-per-batch: 50
-      # 单个目标表的列级边上限；超了服务端降级为「只有表级边」并把该 run 标记 truncated。
-      # 宽表 1000 列 × 5 张源表能到 5000 条边，一次写完的代价远大于图上的收益。默认 2000。
+      # 每个目标表默认最多 2000 条列级边。超限时只保留表级边，并将该次运行标记为 truncated。
       max-columns-per-target: 2000
-      # 图遍历深度上限；请求的 depth 超过它时报 400（不静默截断）。默认 5。
+      # 图遍历默认最多 5 层，超限返回 HTTP 400。
       max-depth: 5
-      # 单次图查询返回节点数上限（服务端硬上限 2000，这里配的是默认档位）。默认 500。
+      # 单次图查询默认最多返回 500 个节点，服务端硬上限为 2000。
       max-nodes: 500
-      # 过期 run 的清理节拍（cron，秒 分 时 日 月 周）。默认每天 03:30。
       # 注意：这个键在 LineageRetentionJob 的 @Scheduled 占位符里还出现一次，
       # 改默认值时两处要同步（占位符在 bean 绑定前解析，注入不了本对象）。
+      # 默认每天 03:30 清理过期运行记录，cron 字段顺序为秒、分、时、日、月、周。
       cleanup-cron: "0 30 3 * * *"
 
     # -----------------------------------------------------------------------
@@ -531,9 +655,11 @@ lakehouse:
     # 这里写 true（与代码默认一致）：yml 与代码要一起改，只改一处会让「缺省值」与
     # 「生效值」分叉。不开放治理的部署显式关掉：--lakehouse.rest.policy.enabled=false
     # -----------------------------------------------------------------------
+    # 行过滤与列脱敏策略管理。
     policy:
       # 是否允许创建 / 修改 / 删除策略（PUT / DELETE）。默认 true。
       # 关掉只锁写入口、读照常；已下发的策略在引擎侧继续执行。
+      # 默认允许写入策略，关闭后仍可查询和执行已有策略。
       enabled: true
 
 # ===========================================================================
@@ -554,26 +680,46 @@ lakehouse:
 # catalog 的 catalogFormat，混在一张表里读不出这条边界。
 # ===========================================================================
 # 关闭 OpenAPI 时同步关闭依赖它的页面，避免 Knife4j 初始化缺少 Springdoc 组件。
+# Knife4j 接口文档页面。
 knife4j:
+  # 默认跟随 springdoc.api-docs.enabled，未设置时开启。
   enable: ${springdoc.api-docs.enabled:true}
+  # Knife4j 页面设置。
   setting:
+    # 界面语言默认简体中文。
     language: zh_cn
 
+# Springdoc 接口描述及文档分组。
 springdoc:
+  # OpenAPI 文档端点。
   api-docs:
+    # 文档默认路径为 /v3/api-docs。
     path: /v3/api-docs
   # 原生 Swagger UI 一起留着：knife4j 的页面出问题（版本不匹配、静态资源 404）
   # 时，至少还有一个能确认「问题在 UI 还是在 OpenAPI 文档本身」的地方
+  # Swagger UI 交互式接口文档。
   swagger-ui:
+    # 默认跟随 springdoc.api-docs.enabled，未设置时开启。
     enabled: ${springdoc.api-docs.enabled:true}
+    # 页面默认入口为 /swagger-ui.html。
     path: /swagger-ui.html
+  # 按控制器所在的包分组，默认包含以下三组。
   group-configs:
+    # Paimon 接口分组标识，默认 paimon。
     - group: paimon
+      # 默认显示名称为 Paimon REST Catalog。
       display-name: Paimon REST Catalog
+      # 默认扫描 Paimon 协议的 Web 控制器包。
       packages-to-scan: io.github.melin.lakehouse.rest.paimon.web
+    # Iceberg 接口分组标识，默认 iceberg。
     - group: iceberg
+      # 默认显示名称为 Iceberg REST Catalog。
       display-name: Iceberg REST Catalog
+      # 默认扫描 Iceberg 协议的 Web 控制器包。
       packages-to-scan: io.github.melin.lakehouse.rest.iceberg.web
+    # 公共管理接口分组标识，默认 management。
     - group: management
+      # 默认显示名称为公共 / 管理与控制台。
       display-name: 公共 / 管理与控制台
+      # 默认扫描服务端公共 Web 控制器包。
       packages-to-scan: io.github.melin.lakehouse.rest.web
