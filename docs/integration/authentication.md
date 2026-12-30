@@ -25,7 +25,7 @@ test -n "$TOKEN" && printf 'Authorization: Bearer %s\n' "$TOKEN" | \
 | 客户端 | 需要核对的设置 |
 | --- | --- |
 | Paimon | bear 原样传递令牌。需要续期时安装 provider，选择 oauth2，配置 oauth2.credential、oauth2.token-endpoint 和 oauth2.refresh-window |
-| Iceberg | rest.auth.type=oauth2，按主体配置 token 或 credential，并核对 scope=PRINCIPAL_ROLE:ALL |
+| Iceberg | rest.auth.type=oauth2，按主体配置 token 或 credential，未绑定策略时可用 `scope=PRINCIPAL_ROLE:ALL`。受管客户端首次取票须指定[获准角色](../frs/role-scope.md)，并确认引擎能传递所需参数 |
 | Spark 管理扩展 | spark.lakehouse.rest.management.credential、spark.lakehouse.rest.management.token-endpoint、spark.lakehouse.rest.management.refresh-window |
 | Lance | header.Authorization 直接传递，应用负责更新身份 |
 

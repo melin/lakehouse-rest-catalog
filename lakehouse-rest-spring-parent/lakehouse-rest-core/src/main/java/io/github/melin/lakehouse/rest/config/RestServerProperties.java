@@ -142,7 +142,10 @@ public class RestServerProperties {
     @Getter
     @Setter
     public static class Auth {
-        // Enable only after all replicas enforce scoped access.
+        /**
+         * 是否允许 OAuth 客户端按角色申请令牌。未配置时默认关闭。
+         * 仅在认证和授权均开启、所有副本均能校验角色范围后启用。
+         */
         private boolean roleScopeEnabled;
 
         private boolean enabled = false;

@@ -123,6 +123,12 @@ lakehouse:
       # 任何人发 Bearer root 就是管理员，下面的授权因此形同虚设——两个开关要么都开、
       # 要么都关，只开授权不认证没有安全意义。本地即用即丢实例（h2 profile）显式关。
       enabled: true
+      # OAuth 角色范围令牌，默认关闭。开启后可用 scope=PRINCIPAL_ROLE:reader 只激活指定角色。
+      # 开启：任务共享服务主体但需要不同权限，或平台需要限制客户端可申请的角色、委托任务访问。
+      # 保持关闭：独立 Spark / Flink 作业已用专用主体隔离权限，或只使用静态令牌。
+      # 生效条件：auth.enabled 和 authorization.enabled 均为 true，所有副本均已升级并统一配置。
+      # 仅开启开关仍允许未绑定策略的客户端申请 ALL。要强制限制角色，需配置 OAuth Client Policy。
+      role-scope-enabled: false
       # 关闭鉴权时请求落到哪个主体名下
       principal: anonymous
       # 静态令牌：给机器用——Spark / Flink 客户端把它写死在配置里，之后不再变更。

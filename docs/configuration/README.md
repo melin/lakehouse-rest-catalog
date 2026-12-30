@@ -14,7 +14,8 @@
 | `lakehouse.rest.path-template` | `{warehouse}/{database}.db/{table}` | 表路径模板 |
 | `lakehouse.rest.default-page-size` | `100` | 默认分页大小 |
 | `lakehouse.rest.max-page-size` | `1000` | 分页大小上限 |
-| `lakehouse.rest.auth.enabled` | `false` | 是否要求数据接口带 Bearer 令牌（`/v1/**`、`/api/catalog/v1/**`、`/api/management/v1/**`） |
+| `lakehouse.rest.auth.enabled` | `true`（服务端 application.yml） | 是否要求数据接口带 Bearer 令牌（`/v1/**`、`/api/catalog/v1/**`、`/api/management/v1/**`） |
+| `lakehouse.rest.auth.role-scope-enabled` | `false` | OAuth 按角色签发令牌。共享主体需按任务收窄权限时开启，专用主体已有合适权限时可保持关闭。需同时启用认证和授权。见[角色范围与客户端授权上限](../frs/role-scope.md)。 |
 | `lakehouse.rest.auth.principal` | `anonymous` | 认证关闭或未带令牌时使用的主体名 |
 | `lakehouse.rest.auth.tokens` | 空 | 允许的静态令牌列表（给机器用）；**配置了才会在登录页出现「静态令牌」页签** |
 | `lakehouse.rest.auth.token-principals` | 空 | 静态令牌 → 主体名映射；未登记时退化为「令牌即主体名」（审计列放不下的长度会记摘要） |

@@ -130,6 +130,8 @@ and function descendants of one database），其余类型只覆盖自身：
 
 ### 2.4 主体解析
 
+`lakehouse.rest.auth.role-scope-enabled` 默认关闭，普通 RBAC 授权仍按 `lakehouse.rest.authorization.enabled` 执行。开启后，未绑定策略的客户端仍可省略 scope 或申请 `PRINCIPAL_ROLE:ALL`。若要求客户端只能申请指定角色，必须同时配置客户端授权上限。
+
 使用[角色范围令牌](frs/role-scope.md)时，对象授权只匹配已激活的角色，主体直授和服务管理员豁免均不参与。行列策略仍按完整身份匹配。以下规则适用于未收窄的身份。
 
 `principal` 在官方语义里是**不透明字符串**，解析是服务端职责。本服务的约定是三条候选串：
@@ -335,6 +337,7 @@ catalog 存在但主体无权时仍返回 403。
 
 | 配置 | 默认值 | 说明 |
 | --- | --- | --- |
+| `lakehouse.rest.auth.role-scope-enabled` | `false` | 按角色申请 OAuth 令牌，要求认证和授权同时开启。见[启用与回退](frs/role-scope.md#启用和回退)。 |
 | `lakehouse.rest.auth.enabled` | `true` | 是否要求 `Authorization: Bearer <token>`；h2 / 测试 profile 显式为 `false` |
 | `lakehouse.rest.auth.principal` | `anonymous` | 认证关闭或未带令牌时使用的主体名 |
 | `lakehouse.rest.auth.tokens` | 空 | 允许的静态令牌列表 |
