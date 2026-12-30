@@ -104,6 +104,8 @@ lakehouse:
     default-warehouse: file:///tmp/paimon-warehouse
     # 默认开启，允许自动登记未注册的目录前缀。
     auto-create-catalog: true
+    # 新建目录未指定格式时默认使用 PAIMON，可选 ICEBERG 或 LANCE。不会转换已有目录。
+    default-catalog-format: PAIMON
     # 表路径默认按 {warehouse}/{database}.db/{table} 生成，三个占位符分别为仓库路径、数据库名和表名。
     path-template: "{warehouse}/{database}.db/{table}"
     # 请求未指定分页大小时默认每页 100 条。
@@ -190,6 +192,8 @@ lakehouse:
       access-token:
         # 访问令牌默认有效期为 1 小时。
         ttl: 1h
+        # 同一令牌续期链的最长时长，默认 0 秒表示不限制。达到上限后拒绝换票，已签发的令牌仍按各自期限过期。
+        max-session: 0s
         # JWT 签发者 iss，默认 paimon-rest。
         issuer: paimon-rest
         # HMAC-SHA256 签名密钥，Base64，解码后至少 32 字节。生成：openssl rand -base64 48
@@ -372,12 +376,16 @@ lakehouse:
       bootstrap-principal-role: service_admin
     # 存储临时凭据签发、重试和限流。
     credential:
+      # 实例 UUID 与 Realm ID 用短横线连接，映射到允许的存储根 URI 列表。默认空映射，托管域未配置根路径时拒绝签发。
+      realm-roots: {}
+      # 临时凭据缓存保留比例，默认 0.15。非正数回退到默认值，大于 1 按 1 处理。
+      cache-expire-ratio: 0.15
       # 临时存储凭据的请求有效期默认 3600 秒，实际到期时间以签发结果为准。
       ttl-seconds: 3600
       # 签发者名单，默认启用这三家：s3-token（AWS STS）/ azure-sas（Azure 用户委托 SAS）/
       # oss-sts（阿里云 RAM STS）。默认开是为了让「填了 roleArn」不再静默退回转发永久密钥；
       # 代价是读表路径上多一次远程调用，roleArn 填错时会 503 而不是「看起来能读」。
-      # 要回到只有 relay（只转发、不调云），显式写 providers: []。
+      # 显式写 providers: [] 可禁用签发器。依赖角色签发的目录不会因此回退到长期密钥。
       # gcs-downscope 不在默认名单里（排障入口与另外三家不同），要用请显式补上。
       # 名字写错会在启动时失败，而不是悄悄不生效——一个拼错的 provider 名
       # 会让「我明明开了签发」变成「一直下发长期密钥」，而两者在日志里都只有一行正常。
@@ -419,6 +427,42 @@ lakehouse:
     # -----------------------------------------------------------------------
     # 存储客户端参数与目录凭据加密密钥。
     storage:
+      # 存储认证方式和允许访问的范围。只配置身份来源、文件路径及授权规则。
+      authentication:
+        # 默认允许按存储策略使用静态凭据。禁止长期密钥直发时设为 false。
+        allow-static-credentials: true
+        # 默认禁止旧管理客户端导入缺少身份信息的历史元数据，仅在迁移无凭据记录时按需开启。
+        allow-legacy-identity-import: false
+        # 默认禁止使用平台工作负载身份。启用后仍须配置对应云的身份来源与授权范围。
+        allow-workload-identity: false
+        # 默认禁止自定义存储端点。开启后仍须匹配端点白名单。
+        allow-custom-endpoint: false
+        # 默认禁止自定义端点使用明文 HTTP，受信内网确需兼容时才开启。
+        allow-http-endpoint: false
+        # 默认要求角色会话附带权限策略，禁止客户端自行省略策略。
+        require-session-policy: true
+        # AWS 工作负载身份来源，默认留空。可选 IRSA、EKS_POD_IDENTITY 或 EC2。
+        workload-provider: ""
+        # 阿里云 OSS 工作负载身份来源，默认留空。可选 ACK_RRSA 或 ECS_RAM。
+        oss-workload-provider: ""
+        # 华为云 OBS 使用的 IAM 令牌文件路径，默认留空。由部署方挂载并轮换。
+        obs-iam-token-file: ""
+        # 腾讯云 COS 使用的 CAM 临时凭据 JSON 文件路径，默认留空。由部署方挂载并轮换。
+        cos-cam-credentials-file: ""
+        # 默认不使用 Azure 托管身份。
+        azure-managed-identity: false
+        # 默认不使用 GKE 工作负载身份。
+        gke-workload-identity: false
+        # 自定义端点的完整 URL 白名单，默认空列表。地址须包含协议。
+        allowed-endpoints: []
+        # 自定义 STS 端点白名单，默认空列表。端点还须位于 allowed-endpoints 中。
+        allowed-sts-endpoints: []
+        # 按“实例 UUID-Realm ID”限定可用端点 URL 列表，默认空映射。托管域必须显式授权。
+        realm-endpoints: {}
+        # 平台身份授权标识到允许访问的存储根 URI 列表，默认空映射。角色和路径须成对授权。
+        role-locations: {}
+        # 按“实例 UUID-Realm ID”限定可用的角色或授权标识，默认空映射。托管域不继承其他域的授权。
+        tenant-roles: {}
       # 以下连接参数当前只做取值校验与启动日志输出：JDK 的 HttpClient 没有
       # 对应的调节项，保留它们是为了配置面与 Polaris 一一对应
       # 存储客户端缓存容量配置值，默认 100 个。
@@ -446,6 +490,16 @@ lakehouse:
       # 配了它却没有 credential-secret-key、或两把填成一样，启动即失败。
       # 上一把解密密钥默认留空，轮换完成后应清空。
       credential-secret-key-previous: ""
+    # 仓库文件浏览。
+    file-browser:
+      # 默认允许有权限的调用者浏览仓库文件，关闭后不影响引擎读写。
+      enabled: true
+      # 仓库目录单次列举默认最多返回 1000 项，超出部分截断。
+      max-entries: 1000
+    # 存储连接探测限速。
+    storage-probe:
+      # 每个主体在滑动 60 秒窗口内默认最多探测 6 次，失败也计数。
+      per-minute: 6
     # 执行集群 KubernetesClient 缓存，各服务实例独立维护。
     execution-client-cache:
       # 默认最多缓存 32 个客户端，超限按最近最少使用顺序淘汰。
@@ -477,6 +531,8 @@ lakehouse:
       prefix: paimon
       # 初始目录的仓库默认指向本地 /tmp/paimon-warehouse，与默认仓库分别配置。
       warehouse: file:///tmp/paimon-warehouse
+      # 预置目录的表格式，默认留空，继承 default-catalog-format。仅创建时生效。
+      format: ""
       # 启动时在初始目录中预置的数据库列表。
       databases:
         # 默认创建名为 default 的数据库。
@@ -542,14 +598,13 @@ lakehouse:
     # -----------------------------------------------------------------------
     # 敏感数据识别（docs/sensitive-data-design.md）。
     #
-    # 这里只放**服务端级的两类东西**：扫描的执行位置默认值（三层覆盖的第一层）
+    # 这里配置服务端级的内置类型、扫描默认值、标签传播规则
     # 与自建调度的节拍。逐 catalog 的治理设置（defaultExecution / maxConcurrentScans /
     # propagationMaxDepth）不在这里——它们是 catalog 属性，走
     #   GET|PUT /api/management/v1/catalogs/{catalog}/sensitivity-settings
     # 与 table-default.* 同一套做法。
     #
-    # 「代码默认 / 本文件 / 部署覆盖（环境变量或 ConfigMap）」这三层要一起改：
-    # 只改一处会让「缺省值」与「生效值」分叉，而用例绿的通常只是后者。
+    # 代码默认值、本文件与部署覆盖（环境变量或 ConfigMap）应分别核对。
     # 本部署的 ConfigMap（deploy/kubernetes）今天不带这几个键——与 optimization 段同一现状：
     # 默认值就地生效，要覆盖时再加对应的 LAKEHOUSE_REST_SENSITIVITY_* 变量。
     # -----------------------------------------------------------------------
@@ -581,6 +636,12 @@ lakehouse:
         # 反而多一次作业调度开销（设计稿 §5.6.1）。要开是刻意的选择，不是配置省略。
         # 默认不允许仅检查元数据的扫描下推到 Spark。
         allow-metadata-on-spark: false
+      # 敏感标签的血缘传播规则。
+      propagation:
+        # 敏感标签沿列血缘向下游传播的默认上限为 5 跳，可通过目录级设置覆盖。
+        max-depth: 5
+        # 每传播一跳，置信度默认乘以 0.9。
+        confidence-decay: 0.9
       # 自建调度的节拍（设计稿 §5.6.3）。没有独立的 enabled 开关：
       # 「服务端有没有定时任务」由 lakehouse.rest.optimization.scheduler-enabled 一处决定，
       # 两个 @EnableScheduling 没有意义。

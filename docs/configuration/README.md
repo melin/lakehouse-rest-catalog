@@ -2,7 +2,11 @@
 
 [文档首页](../README.md) · [生产环境变量](../operations/README.md#生产配置) · [对象存储接入](../integration/object-storage.md) · [Realm 部署](../realm-provisioning.md)
 
-以下列出常用配置。各运行环境的覆盖值见[服务端配置文件](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/resources)。
+下表按 [RestServerProperties.java](../../lakehouse-rest-spring-parent/lakehouse-rest-core/src/main/java/io/github/melin/lakehouse/rest/config/RestServerProperties.java) 的字段列出 `lakehouse.rest` 配置。默认值取自[随包 application.yml](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/resources/application.yml)，部署时可由环境配置或启动参数覆盖。`[]` 在路径中表示列表元素，映射按一个配置项列出。Java 字段初始值只在没有外部绑定时适用。
+
+例如，认证、授权和 OIDC 在 Java 中初始为关闭，随包配置均开启。部署前请替换开发账号、管理员名单、存储加密密钥和 OIDC 本机地址。已有密文的数据库应按密钥轮换流程迁移。
+
+各运行环境的覆盖值见[服务端配置文件](../../lakehouse-rest-spring-parent/lakehouse-rest-server/src/main/resources)。
 
 ## 目录与认证
 
@@ -11,6 +15,7 @@
 | `lakehouse.rest.default-prefix` | `paimon` | `GET /v1/config` 未指定 warehouse 时的 prefix |
 | `lakehouse.rest.default-warehouse` | `file:///tmp/paimon-warehouse` | 默认仓库位置 |
 | `lakehouse.rest.auto-create-catalog` | `true` | 未登记 prefix 是否自动登记 |
+| `lakehouse.rest.default-catalog-format` | `PAIMON` | 新建目录未指定格式时采用的表格式，可选 PAIMON、ICEBERG、LANCE。已有目录保持原格式。 |
 | `lakehouse.rest.path-template` | `{warehouse}/{database}.db/{table}` | 表路径模板 |
 | `lakehouse.rest.default-page-size` | `100` | 默认分页大小 |
 | `lakehouse.rest.max-page-size` | `1000` | 分页大小上限 |
@@ -19,26 +24,68 @@
 | `lakehouse.rest.auth.principal` | `anonymous` | 认证关闭或未带令牌时使用的主体名 |
 | `lakehouse.rest.auth.tokens` | 空 | 允许的静态令牌列表（给机器用）；**配置了才会在登录页出现「静态令牌」页签** |
 | `lakehouse.rest.auth.token-principals` | 空 | 静态令牌 → 主体名映射；未登记时退化为「令牌即主体名」（审计列放不下的长度会记摘要） |
-| `lakehouse.rest.auth.access-token.ttl` | `1h` | 控制台签发的访问令牌有效期（唯一能限制令牌泄露窗口的参数） |
+| `lakehouse.rest.auth.access-token.ttl` | `1h` | 单张访问令牌的默认有效期。 |
+| `lakehouse.rest.auth.access-token.issuer` | `paimon-rest` | 令牌的签发者 iss。 |
+| `lakehouse.rest.auth.access-token.max-session` | `0s` | 整条续期链的最长时长，0 表示不限。超时后拒绝换票，已有令牌仍按各自期限到期。 |
 | `lakehouse.rest.auth.access-token.signing-key` | 空 | HS256 签名密钥，Base64 且解码后 ≥32 字节；**留空则每次启动随机生成**（多实例互不认、重启掉线），生产必须配 |
 | `lakehouse.rest.auth.access-token.signing-key-id` | 空 | 上面那把钥匙的标识，写进令牌头部当 `kid`。**留空则头部不写 `kid`**（单密钥部署不需要）；配了它才能做到「轮换不停服」，见 9.1「轮换签名密钥」 |
 | `lakehouse.rest.auth.access-token.verify-only-keys` | 空 | 只验不签的旧钥匙 `kid → Base64`。**只在轮换窗口里配**，旧票全部到期后删掉 |
 | `lakehouse.rest.auth.console.required` | `true` | 浏览器进控制台是否必须先登录。**只作用于控制台界面与 `/api/console/v1/**`，不是安全边界** |
 | `lakehouse.rest.auth.console.password.enabled` | `true` | 允许用配置里的用户名 + 密码换访问令牌 |
 | `lakehouse.rest.auth.console.password.users` | `admin: admin` | 控制台账号表（明文，可写 `${ENV_VAR}`）；**生产必须改**，启动日志会告警 |
-| `lakehouse.rest.auth.console.password.principals` | 空（仓库自带 `admin: root`） | 账号名 → 主体名映射；未登记时两者同名。自带配置映射到服务管理员 `root`，使本地开发能看到 catalog 列表；**生产要删掉这行**（详见 [`console-auth.md`](../console-auth.md) §9） |
-| `lakehouse.rest.auth.console.password.rate-limit.max-failures` / `.window` | `5` / `1m` | 该方式的失败限速（比客户端凭据更严：猜的是人定的密码） |
+| `lakehouse.rest.auth.console.password.principals` | `admin: root`（Java 初始为空） | 账号名 → 主体名映射；未登记时两者同名。自带配置映射到服务管理员 `root`，使本地开发能看到 catalog 列表；**生产要删掉这行**（详见 [`console-auth.md`](../console-auth.md) §9） |
+| `lakehouse.rest.auth.console.password.rate-limit.enabled` | `true` | 启用该登录方式的失败限速。 |
+| `lakehouse.rest.auth.console.password.rate-limit.window` | `1m` | 失败次数统计窗口。 |
+| `lakehouse.rest.auth.console.password.rate-limit.max-failures` | `5` | 一个窗口允许的失败次数。Java 初始值为 10。 |
 | `lakehouse.rest.auth.console.client-credentials.enabled` | `true` | 允许用主体 `clientId` / `clientSecret` 换访问令牌 |
-| `lakehouse.rest.auth.console.client-credentials.rate-limit.max-failures` / `.window` | `10` / `1m` | 该方式的失败限速 |
-| `lakehouse.rest.auth.console.oidc.*` | 关闭 | 外部身份提供方（OIDC + PKCE）登录，见 [`console-auth.md`](../console-auth.md) |
+| `lakehouse.rest.auth.console.client-credentials.rate-limit.enabled` | `true` | 启用该登录方式的失败限速。 |
+| `lakehouse.rest.auth.console.client-credentials.rate-limit.window` | `1m` | 失败次数统计窗口。 |
+| `lakehouse.rest.auth.console.client-credentials.rate-limit.max-failures` | `10` | 一个窗口允许的失败次数。 |
+| `lakehouse.rest.credential.realm-roots` | `{}` | 按实例与域分配允许的存储根 URI 列表。键为 `<实例 UUID>-<Realm ID>`。托管域缺少根路径时拒绝签发。 |
 | `lakehouse.rest.credential.ttl-seconds` | `3600` | 数据访问令牌有效期 |
-| `lakehouse.rest.credential.providers` | `s3-token, azure-sas, oss-sts` | 启用的签发器。默认这三家：填了 `roleArn` 的 catalog 会去换短期票。**写成 `[]` 才回到「只转发长期密钥」**（那时 `roleArn` 是个不被读的字段）。`gcs-downscope` 不在默认里，要用显式加。写错名字启动即失败 |
-| `lakehouse.rest.credential.cache-expire-ratio` | `0.15` | 短期票在缓存里留多久（占寿命的比例）。只对短期票生效 |
+| `lakehouse.rest.credential.providers` | `["s3-token", "azure-sas", "oss-sts"]` | 凭据签发器列表。GCS 需显式加入 `gcs-downscope`。关闭前检查依赖目录，已声明角色的目录不能靠禁用签发器恢复长期密钥转发。 |
+| `lakehouse.rest.credential.cache-expire-ratio` | `0.15` | 临时凭据缓存保留比例。非正数回退到 0.15，超过 1 按 1 计算。 |
 | `lakehouse.rest.credential.session-tags` | `false` | AssumeRole 时带 `lh:principal` / `lh:scope` / `lh:access`。**开启前**角色信任策略要放行 `sts:TagSession` |
 | `lakehouse.rest.credential.retry-attempts` | `3` | 云侧**限流**时的尝试次数（含第一次）。权限错 / 网络错不重试 |
 | `lakehouse.rest.credential.retry-backoff-millis` | `200` | 限流重试的首次退避，之后翻倍，单次上限 2s |
 | `lakehouse.rest.credential.throttle-cooldown-seconds` | `10` | 重试耗尽的冷却：这段时间该 provider 直接 503、不再打云。连续失败翻倍（上限 6 倍），一次成功清零 |
-| `lakehouse.rest.credential.require-catalog-signer` | `false` | 为 `true` 时，配了 `roleArn` 却自带 AK/SK 为空的 catalog **直接 503**，不允许退回服务进程的默认凭据链（身份分层，见设计稿 §11.1） |
+| `lakehouse.rest.credential.require-catalog-signer` | `false` | 开启时要求目录自带签发身份，不能回退到服务进程的工作负载身份。 |
+
+## 控制台 OIDC 登录
+
+| 配置 | 默认值 | 说明 |
+| --- | --- | --- |
+| `lakehouse.rest.auth.console.oidc.enabled` | `true` | 启用外部身份提供方登录，详见[控制台认证](../console-auth.md)。 |
+| `lakehouse.rest.auth.console.oidc.issuer-uri` | `http://localhost:8081/realms/master` | 签发者地址，服务端从此处发现登录端点和公钥地址。 |
+| `lakehouse.rest.auth.console.oidc.client-id` | `lakehouse-rest-catalog` | 身份提供方登记的公开客户端标识。 |
+| `lakehouse.rest.auth.console.oidc.redirect-uri` | `http://localhost:8080/console/auth/callback` | 登录回调地址，须与客户端登记值一致。 |
+| `lakehouse.rest.auth.console.oidc.post-logout-redirect-uri` | `http://localhost:8080/console/login` | 登出后的浏览器返回地址。 |
+| `lakehouse.rest.auth.console.oidc.scope` | `openid profile email` | 请求的身份范围，以空格分隔。 |
+| `lakehouse.rest.auth.console.oidc.principal-claim` | `sub` | 作为主体标识的声明。 |
+| `lakehouse.rest.auth.console.oidc.audience` | 空字符串 | 预期受众，留空时不额外限制 aud。 |
+| `lakehouse.rest.auth.console.oidc.metadata-cache-ttl` | `10m` | 发现文档缓存时间。 |
+| `lakehouse.rest.auth.console.oidc.jwks-cache-ttl` | `1h` | 验签公钥集缓存时间。 |
+| `lakehouse.rest.auth.console.oidc.clock-skew` | `60s` | 校验令牌有效时间时允许的时钟偏差。 |
+| `lakehouse.rest.auth.console.oidc.group-claim` | `groups` | 用户组声明。 |
+| `lakehouse.rest.auth.console.oidc.display-name-claim` | `email` | 显示名来源，不用于授权。 |
+| `lakehouse.rest.auth.console.oidc.sync-mode` | `on-login` | 登录时同步组与角色。 |
+| `lakehouse.rest.auth.console.oidc.auto-provision` | `true` | 首次登录时自动创建主体。 |
+| `lakehouse.rest.auth.console.oidc.allow-adopt-local` | `false` | 允许接管同名本地主体，默认禁止。 |
+| `lakehouse.rest.auth.console.oidc.allowed-email-domains` | `[]` | 允许的邮箱域名，空列表表示不限。 |
+| `lakehouse.rest.auth.console.oidc.default-roles` | `[]` | 单点登录用户的基线角色。 |
+
+## 预置目录与仓库访问
+
+| 配置 | 默认值 | 说明 |
+| --- | --- | --- |
+| `lakehouse.rest.initial-catalog.prefix` | `paimon` | 预置目录前缀，留空则不预置。 |
+| `lakehouse.rest.initial-catalog.warehouse` | `file:///tmp/paimon-warehouse` | 预置目录的仓库位置，与默认仓库分别配置。 |
+| `lakehouse.rest.initial-catalog.format` | 空字符串 | 留空继承 default-catalog-format，仅创建时生效。 |
+| `lakehouse.rest.initial-catalog.databases[].name` | `default` | 预置数据库名。 |
+| `lakehouse.rest.initial-catalog.databases[].options` | `{owner: paimon}` | 预置数据库的属性映射。 |
+| `lakehouse.rest.file-browser.enabled` | `true` | 允许授权用户浏览仓库。关闭不影响引擎读写。 |
+| `lakehouse.rest.file-browser.max-entries` | `1000` | 单次目录列举返回的条目上限。 |
+| `lakehouse.rest.storage-probe.per-minute` | `6` | 每个主体在滑动 60 秒窗口内的探测上限，失败也计数。 |
 
 ## 表元数据物化
 
@@ -59,19 +106,44 @@ HDFS、腾讯云 COSN、华为云 OBS 的配置项、服务端插件、取票限
 
 | 配置 | 默认值 | 说明 |
 | --- | --- | --- |
-| `lakehouse.rest.authorization.enabled` | `false` | 是否对 `/api/management/v1/**` 与 `/v1/**` 启用权限判定 |
-| `lakehouse.rest.authorization.service-admins` | `[root]` | 服务管理员主体名单：可管理主体与 principal role，并可在任意 catalog 上操作角色与授权 |
+| `lakehouse.rest.authorization.enabled` | `true` | 启用接口授权校验，须配合认证。 |
+| `lakehouse.rest.authorization.service-admins` | root、admin、开发环境 OIDC 主体 | 服务管理员名单，Java 初始仅含 root。生产环境请覆盖整个列表。 |
 | `lakehouse.rest.authorization.bootstrap-principal` | `root` | 启动时预置的引导主体；留空则不预置 |
 | `lakehouse.rest.authorization.bootstrap-principal-role` | `service_admin` | 启动时预置的引导角色链 |
 
 管理面启动时会预置：引导主体、引导 principal role，以及各 catalog 的 `catalog_admin` 角色。
 没有这条引导链，全新部署里没有任何主体能创建第一个主体。
 
+## 存储认证与访问边界
+
+| 配置 | 默认值 | 说明 |
+| --- | --- | --- |
+| `lakehouse.rest.storage.authentication.allow-static-credentials` | `true` | 默认允许按存储策略使用静态凭据。禁止长期密钥直发时设为 false。 |
+| `lakehouse.rest.storage.authentication.allow-legacy-identity-import` | `false` | 默认禁止旧管理客户端导入缺少身份信息的历史元数据，仅在迁移无凭据记录时按需开启。 |
+| `lakehouse.rest.storage.authentication.allow-workload-identity` | `false` | 默认禁止使用平台工作负载身份。启用后仍须配置对应云的身份来源与授权范围。 |
+| `lakehouse.rest.storage.authentication.allow-custom-endpoint` | `false` | 默认禁止自定义存储端点。开启后仍须匹配端点白名单。 |
+| `lakehouse.rest.storage.authentication.allow-http-endpoint` | `false` | 默认禁止自定义端点使用明文 HTTP，受信内网确需兼容时才开启。 |
+| `lakehouse.rest.storage.authentication.require-session-policy` | `true` | 默认要求角色会话附带权限策略，禁止客户端自行省略策略。 |
+| `lakehouse.rest.storage.authentication.workload-provider` | 空字符串 | AWS 工作负载身份来源，默认留空。可选 IRSA、EKS_POD_IDENTITY 或 EC2。 |
+| `lakehouse.rest.storage.authentication.oss-workload-provider` | 空字符串 | 阿里云 OSS 工作负载身份来源，默认留空。可选 ACK_RRSA 或 ECS_RAM。 |
+| `lakehouse.rest.storage.authentication.obs-iam-token-file` | 空字符串 | 华为云 OBS 使用的 IAM 令牌文件路径，默认留空。由部署方挂载并轮换。 |
+| `lakehouse.rest.storage.authentication.cos-cam-credentials-file` | 空字符串 | 腾讯云 COS 使用的 CAM 临时凭据 JSON 文件路径，默认留空。由部署方挂载并轮换。 |
+| `lakehouse.rest.storage.authentication.azure-managed-identity` | `false` | 默认不使用 Azure 托管身份。 |
+| `lakehouse.rest.storage.authentication.gke-workload-identity` | `false` | 默认不使用 GKE 工作负载身份。 |
+| `lakehouse.rest.storage.authentication.allowed-endpoints` | `[]` | 自定义端点的完整 URL 白名单，默认空列表。地址须包含协议。 |
+| `lakehouse.rest.storage.authentication.allowed-sts-endpoints` | `[]` | 自定义 STS 端点白名单，默认空列表。端点还须位于 allowed-endpoints 中。 |
+| `lakehouse.rest.storage.authentication.realm-endpoints` | `{}` | 按“实例 UUID-Realm ID”限定可用端点 URL 列表，默认空映射。托管域必须显式授权。 |
+| `lakehouse.rest.storage.authentication.role-locations` | `{}` | 平台身份授权标识到允许访问的存储根 URI 列表，默认空映射。角色和路径须成对授权。 |
+| `lakehouse.rest.storage.authentication.tenant-roles` | `{}` | 按“实例 UUID-Realm ID”限定可用的角色或授权标识，默认空映射。托管域不继承其他域的授权。 |
+
+自定义 STS 地址须同时满足通用端点、STS 端点及适用的 Realm 限制。启用 HTTP 不会绕过白名单。
+`realm-endpoints` 和 `tenant-roles` 使用与 `credential.realm-roots` 相同的键。平台身份还需通过 `role-locations` 授权目标路径，启用 `credential.require-catalog-signer` 时不能依靠平台工作负载身份签发。
+
 ## 存储与凭据
 
-对应 Polaris 1.8.0 配置参考的
+部分配置参考 Polaris 1.8.0 的
 [Storage & Credentials](https://polaris.apache.org/releases/1.8.0/configuration/configuration-reference/#storage--credentials)
-一节，键名逐项对应，只把前缀从 `polaris` 换成 `lakehouse.rest`：
+一节。以下使用本服务的配置前缀 `lakehouse.rest`。
 
 > **对象存储凭据不在配置文件里。** AK/SK、Azure 的服务主体（`clientId` / `clientSecret`
 > 与 `authority` / `scope`）、GCS 的服务账号 JSON、OSS 要 assume 的 `roleArn` 与
@@ -85,16 +157,16 @@ HDFS、腾讯云 COSN、华为云 OBS 的配置项、服务端插件、取票限
 
 | 配置 | 默认值 | 说明 |
 | --- | --- | --- |
-| `lakehouse.rest.storage.credential-secret-key` | 空 | catalog 自带凭据的落库加密密钥，Base64 且解码后**恰好 32 字节**；留空则关闭凭据落库，见下方说明 |
+| `lakehouse.rest.storage.credential-secret-key` | 已配置（开发值） | catalog 自带凭据的落库加密密钥，Base64 且解码后**恰好 32 字节**；留空则关闭凭据落库，见下方说明 |
 | `lakehouse.rest.storage.credential-secret-key-previous` | 空 | 上一把加密密钥，只在**轮换期间**配置，仅用于解密旧密文 |
-| `lakehouse.rest.storage.clients-cache-max-size` | 空 | 保留项，见下方说明 |
-| `lakehouse.rest.storage.max-http-connections` | 空 | 保留项，见下方说明 |
-| `lakehouse.rest.storage.read-timeout` | 空 | 读取超时；正数校验 |
-| `lakehouse.rest.storage.connect-timeout` | 空 | 建连超时；正数校验 |
-| `lakehouse.rest.storage.connection-acquisition-timeout` | 空 | 保留项，见下方说明 |
-| `lakehouse.rest.storage.connection-max-idle-time` | 空 | 保留项，见下方说明 |
-| `lakehouse.rest.storage.connection-time-to-live` | 空 | 保留项，见下方说明 |
-| `lakehouse.rest.storage.expect-continue-enabled` | 空 | 保留项，见下方说明 |
+| `lakehouse.rest.storage.clients-cache-max-size` | `100` | 保留项，见下方说明 |
+| `lakehouse.rest.storage.max-http-connections` | `20` | 保留项，见下方说明 |
+| `lakehouse.rest.storage.read-timeout` | `30s` | 读取超时；正数校验 |
+| `lakehouse.rest.storage.connect-timeout` | `10s` | 建连超时；正数校验 |
+| `lakehouse.rest.storage.connection-acquisition-timeout` | `10s` | 保留项，见下方说明 |
+| `lakehouse.rest.storage.connection-max-idle-time` | `5m` | 保留项，见下方说明 |
+| `lakehouse.rest.storage.connection-time-to-live` | `30m` | 保留项，见下方说明 |
+| `lakehouse.rest.storage.expect-continue-enabled` | `true` | 保留项，见下方说明 |
 | `lakehouse.rest.storage-credential-cache.max-entries` | `10000` | 已下发凭据的复用上限，条目按各自过期时间失效 |
 | `lakehouse.rest.credential-manager.type` | `default` | `default` 下发凭据；`noop` 不下发，读表接口返回 501 |
 | `lakehouse.rest.file-io.type` | `default` | 本部署接入的存储实现：`default`/`s3`/`azure`/`gcs`/`obs`/`oss`/`cosn`/`local` |
@@ -238,3 +310,45 @@ Azure 只下发定位元数据是个明确的缺口：Polaris 的 `polaris.stora
 按 token 吊销的 API。要真正缩短泄露窗口只有三条路：调小 `credential.ttl-seconds`、
 轮换 catalog 上那把钥匙、或在云侧按条件（时间段 / 来源身份 / VPC 端点）拒绝。
 详见 [`docs/credential-vending-design.md`](../credential-vending-design.md) §8 的 P2-3。
+
+## 执行客户端、优化与事件
+
+| 配置 | 默认值 | 说明 |
+| --- | --- | --- |
+| `lakehouse.rest.execution-client-cache.max-entries` | `32` | 单实例可借用的 KubernetesClient 条目上限，超限按 LRU 淘汰。 |
+| `lakehouse.rest.execution-client-cache.idle-timeout` | `10m` | 最后一次归还后的空闲期限。详见[客户端缓存验收](../frs/kubernetes-client-cache.md)。 |
+| `lakehouse.rest.optimization.scheduler-enabled` | `true` | 自动调度开关，关闭后仍可手动触发优化。 |
+| `lakehouse.rest.optimization.scan-interval` | `1m` | 到期优化任务的检查间隔。 |
+| `lakehouse.rest.optimization.dispatch-interval` | `10s` | 优化任务提交和跟踪间隔。 |
+| `lakehouse.rest.event.outbox-enabled` | `false` | 启用事件发件箱异步投递。 |
+| `lakehouse.rest.event.outbox-interval` | `10s` | 启用后轮询待投递事件的间隔。 |
+| `lakehouse.rest.event.outbox-retention-days` | `7` | 已确认事件保留天数。 |
+
+## 敏感识别与传播
+
+| 配置 | 默认值 | 说明 |
+| --- | --- | --- |
+| `lakehouse.rest.sensitivity.seed-builtin-types` | `true` | 初始化内置敏感类型。 |
+| `lakehouse.rest.sensitivity.scan.execution` | `IN_PROCESS` | 默认执行位置，IN_PROCESS 表示进程内执行。 |
+| `lakehouse.rest.sensitivity.scan.max-concurrent` | `2` | 进程内并发扫描任务上限。 |
+| `lakehouse.rest.sensitivity.scan.max-tables-per-scan` | `5000` | 单次扫描的表数上限。 |
+| `lakehouse.rest.sensitivity.scan.sample-size` | `2000` | 每张表默认采样行数。 |
+| `lakehouse.rest.sensitivity.scan.max-sample-size` | `10000` | 单表采样行数上限。 |
+| `lakehouse.rest.sensitivity.scan.allow-metadata-on-spark` | `false` | 允许纯元数据扫描下推到 Spark。 |
+| `lakehouse.rest.sensitivity.propagation.max-depth` | `5` | 沿列血缘传播的最大跳数，可按目录覆盖。 |
+| `lakehouse.rest.sensitivity.propagation.confidence-decay` | `0.9` | 每传播一跳乘以该系数。 |
+| `lakehouse.rest.sensitivity.schedule.tick` | `1m` | 扫描计划到期检查间隔。 |
+| `lakehouse.rest.sensitivity.schedule.dispatch-interval` | `10s` | 扫描派发间隔。 |
+
+## 血缘与行列策略
+
+| 配置 | 默认值 | 说明 |
+| --- | --- | --- |
+| `lakehouse.rest.lineage.enabled` | `true` | 接收血缘上报，关闭后仍可查询历史。 |
+| `lakehouse.rest.lineage.run-retention-days` | `90` | 运行记录保留天数，清理不删除血缘边。 |
+| `lakehouse.rest.lineage.max-runs-per-batch` | `50` | 单次上报的运行记录上限。 |
+| `lakehouse.rest.lineage.max-columns-per-target` | `2000` | 单目标的列级边上限，超出后仅保留表级边并标记截断。 |
+| `lakehouse.rest.lineage.max-depth` | `5` | 血缘图遍历深度上限。 |
+| `lakehouse.rest.lineage.max-nodes` | `500` | 单次图查询返回节点上限。 |
+| `lakehouse.rest.lineage.cleanup-cron` | `0 30 3 * * *` | 过期运行记录清理计划，默认每天 03:30。 |
+| `lakehouse.rest.policy.enabled` | `true` | 允许写入行过滤与列脱敏策略，关闭后仍可读取并执行已有策略。 |
